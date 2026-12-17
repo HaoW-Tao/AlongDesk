@@ -1,0 +1,46 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Protocol.cs" Link="Shared\Protocol.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PipeClient.cs" Link="Shared\PipeClient.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AlongDeskSharedRole)' == 'Client'">
+    <Compile Include="$(MSBuildThisFileDirectory)CommandLine.cs" Link="Shared\CommandLine.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ProcessIdentity.cs" Link="Shared\ProcessIdentity.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ElementModels.cs" Link="Shared\ElementModels.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AlongDeskSharedRole)' == 'Cli' Or '$(AlongDeskSharedRole)' == 'Mcp'">
+    <Compile Include="$(MSBuildThisFileDirectory)Capabilities.cs" Link="Shared\Capabilities.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DiagnosticLog.cs" Link="Shared\DiagnosticLog.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)InteractiveDesktopLauncher.cs" Link="Shared\InteractiveDesktopLauncher.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)CommandLine.cs" Link="Shared\CommandLine.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ProcessIdentity.cs" Link="Shared\ProcessIdentity.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ComputerGateway.cs" Link="Shared\ComputerGateway.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AlongDeskSharedRole)' == 'Cli'">
+    <Compile Include="$(MSBuildThisFileDirectory)..\Mcp\ComputerTools.cs" Link="Shared\ComputerTools.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AlongDeskSharedRole)' == 'Host' Or '$(AlongDeskSharedRole)' == 'Cli' Or '$(AlongDeskSharedRole)' == 'Mcp'">
+    <Compile Include="$(MSBuildThisFileDirectory)ComputerProbe.cs" Link="Shared\ComputerProbe.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ComputerFiles.cs" Link="Shared\ComputerFiles.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ComputerProtocol.cs" Link="Shared\ComputerProtocol.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ElementModels.cs" Link="Shared\ElementModels.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\Client\ClientModels.cs" Link="Client\ClientModels.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\Client\WorkerClient.cs" Link="Client\WorkerClient.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\Client\AlongDeskClient.cs" Link="Client\AlongDeskClient.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AlongDeskSharedRole)' == 'Host' Or '$(AlongDeskSharedRole)' == 'Worker'">
+    <Compile Include="$(MSBuildThisFileDirectory)Capabilities.cs" Link="Shared\Capabilities.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DiagnosticLog.cs" Link="Shared\DiagnosticLog.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ProcessIdentity.cs" Link="Shared\ProcessIdentity.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ProcessTracker.cs" Link="Shared\ProcessTracker.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)LaunchHelper.cs" Link="Shared\LaunchHelper.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AlongDeskSharedRole)' == 'Host'">
+    <Compile Include="$(MSBuildThisFileDirectory)..\Worker\ElementQuery.cs" Link="Shared\ElementQuery.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)InteractiveDesktopLauncher.cs" Link="Shared\InteractiveDesktopLauncher.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)CommandLine.cs" Link="Shared\CommandLine.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AlongDeskSharedRole)' == 'Worker'">
+    <Compile Include="$(MSBuildThisFileDirectory)ElementModels.cs" Link="Shared\ElementModels.cs" />
+  </ItemGroup>
+</Project>

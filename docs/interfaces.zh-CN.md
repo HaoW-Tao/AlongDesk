@@ -1,0 +1,243 @@
+# 命令行与 JSON 接口
+
+[English](interfaces.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md) · [命名约定](interface-naming.zh-CN.md)
+
+适用 AlongDesk 0.9.0（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。
+
+## 调用方式
+
+```powershell
+alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-file FILE | --stdin] [--timeout SECONDS]
+```
+
+`--host-session` 默认为调用进程所在会话，从子会话调用时须显式指定主会话编号。`--timeout` 范围 `1..300` 秒（启动方法默认 `60` 秒，其余默认 `30` 秒）。启动请求超时后会发送取消并等待 Host 确认（发送后最多 65 秒），取消仅撤销尚未提交的启动；其余方法到期停止客户端等待，已完成的操作保留。
+
+输出为单行 UTF-8 JSON；退出码 `0` 表示调用成功，`1` 表示接口或传输错误。`--help` 显示命令摘要。
+
+命名管道为 `AlongDesk-<Windows 用户 SID>-<主会话编号>`，每次连接发送一行无 BOM UTF-8 JSON（单行上限 `262144` 字符，内部换行转义），读取一行响应后关闭。协议实现在 `src/Shared/Protocol.cs`。同一连接可追加 `cancel\n` 请求取消未完成操作（连接断开亦触发取消），每个连接只处理一个请求。
+
+请求：
+
+```json
+{"id":"request-1","method":"session.status","params":{}}
+```
+
+成功响应（示意）：
+
+```json
+{"id":"request-1","ok":true,"result":{"state":"ready","ready":true},"error":null}
+```
+
+失败响应：
+
+```json
+{"id":"request-2","ok":false,"result":null,"error":{"code":"not_ready","message":"子会话尚未就绪，请读取 session.status。"}}
+```
+
+`id` 用于关联响应，`params` 必须为 JSON 对象（无参传 `{}`）。管道按当前登录用户个人 SID 显式设置 DACL，允许同账户下普通权限客户端与已提权宿主互通，拒绝其他账户；服务端通过 [GetNamedPipeClientSessionId](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientsessionid) 校验真实会话编号，仅接受主会话与当前子会话（会话与查看窗控制仅限主会话调用）。
+
+## 会话与程序接口
+
+### 跨进程 Agent 托管接口
+
+`computer.describe` 由 CLI 离线处理；`host.capabilities.computerProtocol` 与本地 `result.computerProtocol` 均为 `1`，并通过四级 `computerFeatures`（离线 `describe`、无句柄 `status`、会话 `open`/`status`）协商生效能力。`computer.open/status/observe/act/control/close` 由主会话经 `alongdeskctl` 或 `alongdesk-mcp --toolset agent` 调用，Host 按管道会话、调用进程身份与当前 Worker 核实归属。托管响应单行上限扩展至 4 Mi 字符，图片通过文件路径或 MCP 图片块传递。调用方需核对 `state`、`dispatch`、`after.status`、`verification`（含 `matchedBefore`/`matchedAfter`）与 `error`，完整说明见[通用 Agent 接入](computer-agent.zh-CN.md)。
+
+已有 `AlongDeskClient`、`worker.bridge` 或经典 MCP 工具集正在驱动子会话时，不应同时开启新的托管任务。
+
+### 本地诊断包
+
+`alongdeskctl diagnostic.export --params '{"outputPath":"C:\\Temp\\AlongDesk.diagnostic.zip"}'` 在本机离线生成脱敏诊断包（父目录须存在，不覆盖已有文件，无需 Host 运行，不接受 `--host-session`）。详见[诊断字段与脱敏说明](diagnostics.zh-CN.md)。
+
+### 能力探测与本机环境
+
+- `alongdeskctl host.capabilities` 返回 Host 版本、协议版本、Host/Worker 方法列表、CLI 本地方法、队列限制、会话状态与 `rdpInput`（`IMsRdpInputSink` 键盘、鼠标、绝对移动、竖向滚轮探测状态；传输参数见[输入接口](input.zh-CN.md)）。
+- `input.forward` 为 Worker → Host 内部接口，用于转发每批 `1..20` 个 `key/move/button/wheel` RDP 事件并在暂停或退出时回收持键状态。
+- `alongdeskctl system.inspect` 不连接 Host、不创建 COM 控件、不修改系统，离线返回本机 Windows 版本/EditionID、架构、当前会话、管理员权限、RDP COM 注册、Child Session 开关与活动子会话编号（不接受 `--host-session`）。
+
+| method | params | 返回语义 |
+| --- | --- | --- |
+| `session.status` | `{}` | 宿主实例、主/子会话、连接与就绪状态、查看窗、分辨率与启动项恢复状态 |
+| `host.start` | `{"connect":false,"hidden":true,"waitReady":false}` | CLI 本机命令：检测或通过交互式计划任务将 `AlongDesk.exe` 拉起至 `WinSta0\Default`（逃逸隔离桌面与 Job Object） |
+| `worker.bridge` | `--allow-any-exe` / `--default-transport` / `--input-method` | CLI 常驻 stdio JSON-RPC 桥，供 Python 或非 .NET 进程经 Worker 直连管道低延迟调用 |
+| `inputMethod.list` | `{"sessionId":42}` | 列出子桌面键盘布局、TSF 文字服务及当前活动项 |
+| `inputMethod.set` | `sessionId,id[,locked:true,scope:"session"\|"worker",clear:false]` | 激活或锁定指定输入法（支持 `"plainLayout"` 按需加载美式英文布局，或 `"none"`/`clear:true` 解除）；无需暂停 Worker，仅要求当前无未释放输入 |
+| `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, summonToCurrentDesktop` | 查询或切换查看窗模式、透明鼠标穿透悬浮窗、局部裁切与暂停接管 |
+| `profile.list` / `profile.delete` | `{"name":"..."}` | 列出或删除按 `profileName` 隔离的应用配置目录 |
+| `session.connect` | `[password, remember:true, prompt:true, clearSavedPassword:false]` | 创建或重连子会话（自动适配空密码、DPAPI 已存凭据及 Microsoft 账户凭据） |
+| `settings.get` | `{}` | 当前运行设置、配置文件路径、读取错误及当次应用的启动策略 |
+| `settings.set` | 见下文 | 保存设置（启动策略仅影响之后新建的子会话） |
+| `session.disconnect` | `{"sessionId":42}` | 断开当前子会话连接，子桌面内程序继续在后台运行 |
+| `session.logoff` | `{"sessionId":42}` | 注销当前子会话并关闭其中所有程序 |
+| `process.launch` | 见下文（可选 `captureOutput:true`、`waitSeconds:1..45` 捕获自动解码的 `stdout`/`stderr`、`outputTruncated` 与 `streamsComplete`） | 在子会话启动程序并返回初始进程身份、状态及可选输出 |
+| `process.get` / `process.wait` | `processToken`；`wait` 可传 `timeoutSeconds:1..90` | 查询或等待本 Host 跟踪的进程（超时不终止应用） |
+| `worker.status` | `{}` | 当前已登记执行器、所属客户端、暂停状态与 `ownerAlive` |
+| `worker.pause` / `worker.resume` / `worker.stop` | `{}` | 控制当前已登记的 Worker；停止后保留应用与子会话 |
+| `application.list` | `{"sessionId":42}` | 当前账户子桌面应用快照（按 EXE 路径分组，断开连接时仍可调用） |
+| `application.terminate` | `{"sessionId":42,"application":<list返回的一组>}` | 核对进程身份后结束所选子桌面应用组，不影响主桌面进程 |
+| `startup.restore` | `{}` | 提前恢复当次抑制的常规启动项或重试遗留恢复（初始化期间返回 `busy`） |
+| `host.quit` | `{}` | 断开连接并退出宿主，不注销子会话（若需彻底清理临时子会话，请先调用 `session.logoff` 再退出） |
+
+注：`42` 仅为示例编号；断开、注销、启动和输入法接口均需传入最新读取的 `childSessionId`，不匹配时返回 `session_changed`。
+
+`inputMethod.list/set` 返回 `{sessionId,activeId,selectedId,foregroundLayout,locked,methods:[{id,name,language,enabled,kind}]}`：
+- `"plainLayout"`（或 `"plain"`）：选用子会话已启用的纯英文键盘布局；若尚未加载，助手仅在子会话内调用 `LoadKeyboardLayoutW("00000409", KLF_ACTIVATE)` 按需激活，不改动主桌面或注册表默认设置。
+- `"none"`（或 `clear: true`）：解除输入法锁定，`selectedId` 恢复为 `null`、`locked: false`。
+- 开启锁定（传 ID 时默认 `locked: true`）后，子会话助手以 400ms 周期并在每次 RDP 按键前核对前台窗口布局（[TSF ActivateProfile](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-activateprofile)、[GetKeyboardLayout](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getkeyboardlayout)）；设为 `scope: "worker"` 时 Worker 退出自动解锁。
+
+`session.status` 主要字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `instanceId` | 宿主运行实例编号；宿主重启后改变，旧消息与事件游标不可沿用 |
+| `hostProcessId` / `hostSessionId` | 宿主 PID 与主会话编号 |
+| `hostDesktop` / `hostDesktopInteractive` | 宿主线程桌面名（正常为 `"Default"` / `true`；在 `exebox-*` 等隔离桌面中为 `false`） |
+| `childSessionId` | 子会话编号，未创建时为 `null` |
+| `state` | `disconnected`、`connecting`、`initializing`、`ready`、`error` |
+| `connected` / `ready` | `connected` 表示 RDP 通道连接中或已连接；`ready: true` 表示子会话登录与初始化完成，可启动程序 |
+| `visible` / `viewer` | 查看窗口是否显示及详情 `{mode,visible,fullScreen,topMost,opacity,clickThrough,takeoverActive,viewerProtected,bounds,crop}` |
+| `auth` | 当前账户脱敏认证状态 `{accountKind:"local"\|"microsoft"\|"domain",blankPassword,savedCredential,passwordlessRestricted}` |
+| `display` | 请求尺寸 `width/height`、RDP 实测 `actualWidth/actualHeight` 与 `smartSizing` |
+| `startupPolicy` / `appliedStartupPolicy` | 新建子会话启动项策略（`normal` / `suppress`）及当次实际应用值（重连已有会话时为 `null`） |
+| `viewOnly` | 查看窗口是否拦截人工键鼠转发（不影响子会话 Worker） |
+| `redirectAudio` / `enableAudioTap` | 扬声器声音开关与静默音频采样开关（`enableAudioTap` 重连生效后改 `redirectAudio` 可即时静音/取消静音宿主进程） |
+| `appliedRedirectAudio` / `audioReconnectRequired` | 当前连接声音配置与是否需重连生效 |
+| `enableFrameStream` / `inputMethodPolicy` | 是否允许 WGC 共享内存流，以及新子会话默认输入法策略（默认 `"preserve"`） |
+| `language` | 宿主界面语言（`zh-CN` 或 `en`） |
+| `connectTimeoutSeconds` / `connectionStartedAt` / `connectionTimedOut` | 连接等待提醒阈值（`5..300` 秒，默认 `60`）及当次计时状态 |
+| `startupRestoreDue` / `startupSettling` | 常规启动项自动恢复时间（就绪后 90 秒）及是否存在待恢复记录 |
+| `settingsError` / `lastError` / `recoveryError` | 配置读取错误、最近运行错误与启动项恢复错误 |
+| `latestEvent` | 最新状态事件序号 |
+
+`host.start`（`alongdeskctl.exe` 本机命令）接受可选参数 `{"connect":true,"hidden":false,"waitReady":true,"timeoutSeconds":60,"viewOnly":false,"suppressStartup":true}`。当主会话宿主未运行时，优先触发同账户按需计划任务 `AlongDesk-OnDemand-<SID>` 免 UAC 将 `AlongDesk.exe` 拉起至 `WinSta0\Default`（未注册按需任务时回退标准 UAC 提权），自动逃逸 `exebox-*` 等隔离桌面和命令行 Job Object。
+
+启动请求示例（`process.launch`）：
+
+```json
+{
+  "sessionId": 42,
+  "executable": "C:\\Windows\\System32\\notepad.exe",
+  "arguments": "",
+  "workingDirectory": "C:\\Windows",
+  "profileName": "work-notepad",
+  "profileRedirectTemp": true,
+  "redirectUserProfile": false
+}
+```
+
+传入 `profileName`（1～64 个 `[A-Za-z0-9._-]` 字符）且宿主开启 `allowProfileIsolation: true` 时，自动在 `%LOCALAPPDATA%\AlongDesk\profiles\<profileName>` 创建独立的 `AppData\Roaming`、`AppData\Local`、`AppData\LocalLow`、`Temp`、`UserProfile`，并为该子进程注入 `APPDATA`、`LOCALAPPDATA`、`TEMP`/`TMP`、`ALONGDESK_PROFILE`（及可选 `USERPROFILE`），实现同款软件多开与配置目录隔离。可通过 `profile.list` 与 `profile.delete` 管理。
+
+`executable` 为目标 EXE 路径（支持环境变量展开，建议传绝对路径）；`arguments` 按原样传给进程，不经 shell 解释。Host 与 Worker 启动默认普通权限，传 `elevated: true` 请求提权，支持单次 `environment` 覆盖。返回 `processToken`、`processId`、`processStartedAt`、`sessionId`、`state`、`exitCode` 与 `accepted: true`（`applicationReady: false` 表示界面就绪需另行观察）。提交前取消返回 `operation_cancelled`；提交后无法确认返回 `launch_unconfirmed`（先查 `application.list`）。
+
+### 跨桌面实例冲突与应用管理
+
+- `process.launch` 默认检查同一 EXE 路径是否已在当前账户其他交互会话中运行，若是则返回 `application_conflict`；确认目标程序支持多开（或已配独立 `profileName` / `--user-data-dir`）时传 `allowExistingInstance: true`。
+- `application.list` 返回按 EXE 分组的 `applications`（含 `name`、`executable`、`processes:[{processId,processStartedAt}]`、`otherSessions`），排除会话 0、Windows 系统目录、Host 与 Worker。
+- `application.terminate` 仅限主会话调用，传入当次 `sessionId` 与 `application.list` 返回的整组对象，逐个复核子会话、PID、启动时间、路径与账户后终止进程，返回 `terminatedProcessIds`、`skippedProcessIds`、`failedProcessIds`。若需关闭整个子桌面全部程序，请调用 `session.logoff`。
+
+## 显示与设置接口
+
+### 持久设置与会话等待
+
+向 `settings.set` 传入任意需要更新的字段（未传字段保持原值）：
+
+```json
+{
+  "startupPolicy": "normal",
+  "viewOnly": false,
+  "connectTimeoutSeconds": 60,
+  "redirectClipboard": false,
+  "redirectAudio": false,
+  "language": "zh-CN",
+  "desktopWidth": 1920,
+  "desktopHeight": 1080,
+  "smartSizing": true,
+  "inputMethodPolicy": "preserve",
+  "defaultViewerMode": "normal",
+  "ghostOpacityPercent": 78,
+  "enableTakeoverHotkey": false,
+  "takeoverHotkey": "Ctrl+Shift+Space",
+  "allowUnrestrictedWorker": true,
+  "enableFrameStream": true,
+  "allowProfileIsolation": true,
+  "enableFlightRecorder": false,
+  "flightRecorderCapacity": 32,
+  "enableAudioTap": false,
+  "enableOnDemandLaunch": true
+}
+```
+
+关键字段说明：
+- `inputMethodPolicy`：`"preserve"`（默认保留用户日常输入法）、`"plainLayout"`（新建子会话默认锁定英文键盘布局）或具体输入法 ID。
+- `defaultViewerMode` / `ghostOpacityPercent`：默认查看模式 `"normal"` / `"pip"` / `"ghost"` 与悬浮不透明度 `20..100`。
+- `enableTakeoverHotkey` / `takeoverHotkey`：全局接管热键开关与组合键（`"Ctrl+Shift+Space"`、`"Ctrl+Alt+Space"`、`"Ctrl+Shift+F12"`），按下即暂停 Worker、唤出查看窗并开放人工输入。
+- `allowUnrestrictedWorker`：是否允许 `--allow-any-exe` 免白名单 Worker。
+- `enableFrameStream` / `allowProfileIsolation`：是否允许 WGC 共享内存视频流与 `profileName` 目录隔离。
+- `enableFlightRecorder` / `flightRecorderCapacity`：Worker 是否默认开启飞行黑匣子及环形缓冲容量（`8..128`）。
+- `enableAudioTap`：开启并重连一次后使子会话保持音频输出端点供 `audio.sample` 静默采样；当 `redirectAudio: false` 时自动将主会话 `AlongDesk.exe` 静音，之后切换 `redirectAudio` 无需重连即可实时生效。
+- `enableOnDemandLaunch`：默认 `true`，维护同账户无自启触发器的按需任务 `AlongDesk-OnDemand-<SID>` 以便普通权限工具调用 `host.start` 免 UAC 唤醒宿主；设为 `false` 立即移除该任务。
+- `clearSavedPassword`（可选动作字段）：传 `true` 立即清除当前用户保存的 DPAPI 子会话凭据（`session-credential.dat`）。
+- `language`：接受 `zh-CN` 或 `en`，立即更新宿主界面文案，无需重连；程序化调用应始终依赖稳定的 `error.code`。
+- `redirectClipboard` / `redirectAudio`：均默认 `false`，在下次连接生效（未开启 `enableAudioTap` 时切换声音需断开等待 `connected: false` 后重连，详见[使用指南](usage.zh-CN.md)与 [AudioRedirectionMode 文档](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings5-audioredirectionmode)）。
+- `virtualDesktopSummon`：支持时，`viewer.show`、接管热键及 `viewer.set`（`visible: true`）会将查看窗移至当前 `Win+Tab` 虚拟桌面（`ghost` 点击穿透模式保持无夺焦显示）；可通过 `summonToCurrentDesktop: false` 关闭单次召唤。
+- `desktopWidth` / `desktopHeight`：默认 `1920×1080`（宽 `640..8192`，高 `480..8192`），`smartSizing` 默认 `true`；已就绪连接保存新尺寸时会通过 [IMsRdpClient9.UpdateSessionDisplaySettings](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclient9) 动态调整分辨率。
+- `alongdeskctl session.wait --timeout 60`：CLI 客户端轮询等待方法（可绑定预期 `instanceId` 与 `sessionId`），不自动创建会话。
+
+### 查看窗口与动态分辨率
+
+| method | params | 行为 |
+| --- | --- | --- |
+| `viewer.get` | `{}` | 查询查看窗 `mode`、可见性、置顶、透明度、鼠标穿透、裁切 `crop`、位置 `bounds`、虚拟桌面状态与接管状态 |
+| `viewer.set` | `mode:"normal"\|"pip"\|"ghost"`, `visible`, `summonToCurrentDesktop`, `topMost`, `opacity:0.2..1.0`, `clickThrough`, `bounds`, `crop`, `clearCrop`, `takeover` | 切换标准窗口、画中画置顶小窗或无边框鼠标穿透幽灵窗（`WS_EX_LAYERED \| WS_EX_TRANSPARENT`），支持局部裁切与 `takeover: true/false` 暂停/恢复接管 |
+| `viewer.show` | `{}` | 显示并激活宿主查看窗，便于人工接管 |
+| `viewer.hide` | `{}` | 隐藏查看窗并保持子会话后台连接（请勿直接向宿主发送外部 `WM_CLOSE`，否则会退出宿主） |
+| `display.set` | `{"smartSizing":true}` 或 `{"width":2560,"height":1440,"live":true}` | 调整查看缩放，或在未连接/已连接（`live: true`）状态下修改子会话分辨率 |
+
+## 状态事件（`event.read`）
+
+向 `event.read` 传入 `{"after":0,"waitMs":5000}`，返回 `instanceId`、`events`、`next`、`latest`、`truncated`、`timedOut`，下次调用将 `next` 作为 `after`。宿主内存保留最近 `128` 条事件（单次最多返回 `32` 条，`waitMs` 范围 `0..25000`）。
+
+事件类型包括：`session.state`、`session.changed`、`session.wait_timeout`、`settings.changed`、`transport.connected`、`transport.disconnected`、`display.requested`、`display.changed`、`viewer.shown`、`viewer.hidden`、`viewer.changed`、`takeover.changed`、`inputMethod.changed`、`audio.muted`、`profile.deleted`、`process.launch_requested`、`startup.active`、`startup.restored`、`startup.restore_failed`、`windows.session_changed`。
+
+## 双向消息（`message.send / receive / ack`）
+
+主子会话之间可通过命名通道交换 JSON 消息（主会话传 `"to": "child"`，子会话传 `"to": "main"`）：
+
+```json
+{
+  "to": "child",
+  "channel": "report-run-001",
+  "payload": {"kind":"task","jobId":"job-001","inputPath":"C:\\Work\\input.csv"}
+}
+```
+
+接收端通过 `message.receive`（`{"channel":"report-run-001","waitMs":1000}`）读取本会话消息，处理完成后调用 `message.ack`（`{"channel":"report-run-001","ids":["<id>"]}`）确认删除。普通队列上限 `256` 条（另有 `32` 条 `control: true` Worker 控制预留槽位），单次最多返回 `8` 条，单条正文上限 `16384` 字符，消息最长保留 2 分钟；大图与批量产物请直接通过共享文件系统路径传递。
+
+## Python 接入示例与常见错误码
+
+需要 Python 3.10+，直接引入仓库内的 `examples/alongdesk_client.py`：
+
+```python
+from alongdesk_client import AlongDeskClient, AlongDeskWorkerBridge, AlongDeskFrameReader
+
+# 1. Host 单次控制调用（确保在交互桌面拉起并连接子桌面）
+desktop = AlongDeskClient(r"D:\AlongDesk\alongdeskctl.exe", host_session=1)
+desktop.call("host.start", hidden=False, connect=True, waitReady=True)
+
+# 2. 常驻 worker.bridge 直连执行器（自动连接 Worker 直连双向命名管道）
+with AlongDeskWorkerBridge(
+    r"D:\AlongDesk\alongdeskctl.exe",
+    host_session=1,
+    allow_any_exe=True,
+    default_transport="rdp",
+    input_method="plainLayout",
+) as bridge:
+    bridge.call("worker.start")
+    windows = bridge.call("window.list")
+    bridge.call("window.select", windowId=windows["windows"][0]["windowId"])
+    cap = bridge.call("window.capture")
+    bridge.call("input.press", key="A", transport="rdp")
+```
+
+如需高帧率零拷贝取帧，可配合 `frame.start` 与 `AlongDeskFrameReader`。完整 C# 客户端示例见[客户端快速开始](client-quickstart.zh-CN.md)。
+
+常见错误码：`host_not_running`、`host_desktop_isolated`、`not_ready`、`session_changed`、`no_session`、`parent_only`、`wrong_session`、`busy`、`recovery_required`、`profile_disabled`、`profile_in_use`、`queue_full`、`live_resize_required`、`invalid_request`、`access_denied`、`timeout`、`operation_failed`。当宿主未运行或对应会话管道不存在时立即返回 `host_not_running`（账户/权限不匹配返回 `access_denied`）；`timeout` 表示连接建立后 RPC 执行超出等待时限。

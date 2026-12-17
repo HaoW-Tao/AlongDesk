@@ -1,0 +1,72 @@
+# Interface Naming Conventions
+
+[README](../README.md) · [Host & CLI Reference](interfaces.md) · [Worker Interface](executor-interface.md)
+
+Applies to AlongDesk 0.9.0 (protocol `0.9`). Method and field names are designed so callers can tell which object an operation targets without redundant aliases.
+
+## Core Rules
+
+1. Methods use `singularObject.action`, such as `window.list` or `input.type`. Object names reflect the domain entity rather than a specific LLM vendor or downstream application.
+2. `viewer` always refers to the RDP viewer window on the main desktop; `window` always refers to an application window inside the child desktop.
+3. Collection queries use `list`, reading state/properties uses `get`, mutating properties uses `set`, lifecycle state uses `status`, and bounded polling uses `wait`.
+4. Input actions use `click`, `hover`, `type`, `press`, `scroll`, `drag`, `move`, `keyDown`, `keyUp`, `mouseDown`, and `mouseUp`. `type` inserts deterministic Unicode text; `press` sends physical keys or key chords. Input routing is selected via `transport` (`"sendInput"` or `"rdp"`), without `rdp.*` or `hid.*` method aliases.
+5. Request payloads use `params` with `lowerCamelCase` JSON keys; error codes use `snake_case`; envelopes consistently use `id`, `method`, `ok`, `result`, and `error`.
+6. New options extend existing methods via explicit parameters unless the target entity or lifecycle differs.
+
+## Method Namespaces and Targets
+
+| Object | Methods | Target |
+| --- | --- | --- |
+| `computer` | `describe` | Local CLI offline capability discovery and synthetic image probe |
+| `computer` | `open / status / observe / act / control / close` | Main-session CLI or MCP `computer_*` -> Host managed runtime ([Managed Agent Protocol](computer-agent.md)) |
+| `session` | `status / connect / disconnect / logoff` | Host |
+| `session` | `wait` | `alongdeskctl` client polling helper over `session.status` |
+| `inputMethod` | `list / set` | Host (queries or locks keyboard layouts / IMEs inside the child session without altering main-desktop defaults) |
+| `viewer` | `show / hide / get / set` | Host viewer window (`normal / pip / ghost` modes, crop, summon, and takeover) |
+| `display` | `set` | Host (session resolution or viewer smart-sizing) |
+| `profile` | `list / delete` | Host per-app isolated profile directories |
+| `host` | `capabilities / quit` (`host.start` is local CLI) | Host (`host.start` launches/escapes `AlongDesk.exe` onto `WinSta0\Default`) |
+| `worker` | `bridge` | `alongdeskctl worker.bridge` persistent stdio JSON-RPC bridge |
+| ` worker` | `status / pause / resume / cancel / stop` | Host (registered Worker control) or direct Worker pipe |
+| `worker` | `register / unregister` | Internal child-to-Host registration |
+| `frame` | `start / status / stop` | Worker zero-copy WGC shared-memory video stream |
+| `recorder` | `status / set / clear / export` | Worker flight recorder |
+| `audio` | `status / sample` | Worker silent child-session WASAPI loopback audio tap |
+| `settings` | `get / set` | Host |
+| `process` | `launch / get / wait` | Host or Worker unified launch & process tracking |
+| `application` | `list / terminate` | Host child-session application groups by executable path |
+| `event` | `read` | Host bounded event ring |
+| `message` | `send / receive / ack` | Host bidirectional session message queue |
+| `startup` | `restore` | Host startup-suppression recovery |
+| `system` | `inspect` | Local CLI read-only environment inspection |
+| `diagnostic` | `export` | Local CLI sanitized diagnostic ZIP export |
+| `window` | `list / wait / select / get / set / capture` | Worker |
+| `element` | `list / get / find / check / wait` | Worker UIA queries |
+| `element` | `invoke / setValue / toggle / select / expand / collapse` | Worker UIA pattern actions |
+| `clipboard` | `get / set` | Worker child-session Unicode clipboard |
+| `input` | `click / hover / type / press / scroll / drag / move / keyDown / keyUp / mouseDown / mouseUp` | Worker (`input.forward` is internal Worker -> Host RDP forwarding) |
+
+## Product and Runtime Identifiers
+
+| Scope | Canonical Identifier |
+| --- | --- |
+| Brand | AlongDesk |
+| Solution / C# Namespace | `AlongDesk.sln` / `AlongDesk` |
+| Executables | `AlongDesk.exe` / `alongdeskctl.exe` / `alongdesk-worker.exe` / `alongdesk-mcp.exe` |
+| Public .NET SDK | `AlongDesk.Client.dll` (`AlongDesk.AlongDeskClient`) |
+| Python Helpers | `AlongDeskClient`, `AlongDeskWorkerBridge`, `AlongDeskFrameReader` in `examples/alongdesk_client.py` |
+| Host Named Pipe | `AlongDesk-<UserSID>-<HostSessionId>` |
+| Direct Worker Pipe | `AlongDesk-Worker-<UserSID>-<WorkerId>` (fallback relay channel `alongdesk-<WorkerId>`) |
+| Data Directory | `%LOCALAPPDATA%\AlongDesk` |
+
+## Identity and Time Fields
+
+- `openRequestId` & `operationId`: caller-generated idempotency keys for opening a managed task and submitting an action.
+- `computerId` & `observationId`: Host-managed task handle and actionable observation handle (`captureId` and `desktopId` belong to direct Worker callers).
+- `instanceId`: unique per Host process run.
+- `hostSessionId` / `childSessionId` / `sessionId`: numeric Windows Session IDs (read dynamically, never hard-coded).
+- `windowId`: composite `HWND:ProcessId:ProcessStartedAtTicks` identity.
+- `processToken`: opaque handle returned by `process.launch` (`processStartedAt` uses UTC ticks; timestamps like `capturedAt`, `deadline`, `releaseAt`, and `expiresAt` use ISO-8601 UTC, while lease timeouts use monotonic clocks).
+- `elementId`: per-observation UIA control handle invalidated on subsequent mutations, window switches, or pause/resume.
+
+Duration parameters always carry explicit unit suffixes such as `timeoutSeconds` or `durationMs`. See [C# Client & Examples](client-quickstart.md) for typed SDK mappings.

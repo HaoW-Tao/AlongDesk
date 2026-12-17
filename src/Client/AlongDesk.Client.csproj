@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>AlongDesk.Client</AssemblyName>
+    <PackageId>AlongDesk.Client</PackageId>
+    <Description>C# client for AlongDesk local Windows desktop APIs.</Description>
+    <RepositoryUrl>https://github.com/HaoW-Tao/AlongDesk</RepositoryUrl>
+    <AlongDeskSharedRole>Client</AlongDeskSharedRole>
+  </PropertyGroup>
+  <Import Project="..\Shared\AlongDesk.Shared.props" />
+</Project>

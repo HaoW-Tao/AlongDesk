@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>interaction-probe</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Host\SettingsForm.cs" Link="SettingsForm.cs" />
+    <Compile Include="..\..\src\Host\HostSettings.cs" Link="HostSettings.cs" />
+    <Compile Include="..\..\src\Host\HostOptions.cs" Link="HostOptions.cs" />
+    <Compile Include="..\..\src\Host\UiText.cs" Link="UiText.cs" />
+    <Compile Include="..\..\src\Shared\Protocol.cs" Link="Protocol.cs" />
+  </ItemGroup>
+</Project>

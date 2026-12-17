@@ -1,0 +1,66 @@
+using System.Security.Principal;
+using System.Text.Json;
+
+namespace AlongDesk;
+
+internal sealed record ApiRequest(string Id, string Method, JsonElement Params)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int PeerProcessId { get; init; }
+}
+internal sealed record ApiError(string Code, string Message)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Dispatch { get; init; }
+}
+internal sealed record ApiResponse(string Id, bool Ok, object? Result, ApiError? Error);
+public sealed class ApiException(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+    internal string? Dispatch { get; init; }
+}
+
+internal static class Protocol
+{
+    // A cold Windows Task Scheduler launch can take most of the former 25-second window.
+    public const int LaunchTimeoutSeconds = 55;
+    public const int LaunchRpcTimeoutSeconds = 60;
+    public const string Version = "0.9";
+    public const string WorkerChannelPrefix = "alongdesk-";
+    public const int MaxLineCharacters = 262144;
+    public const int MaxDirectPipeCharacters = 36 * 1024 * 1024;
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static string PipeName(uint hostSessionId)
+    {
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        return $"AlongDesk-{identity.User!.Value}-{hostSessionId}";
+    }
+
+    public static string WorkerPipeName(string workerId)
+    {
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        return $"AlongDesk-Worker-{identity.User!.Value}-{workerId}";
+    }
+
+    public static async Task<string> ReadLineAsync(StreamReader reader, CancellationToken cancellation,
+        int maxCharacters = MaxLineCharacters)
+    {
+        string? line = await reader.ReadLineAsync(cancellation).ConfigureAwait(false)
+            ?? throw new EndOfStreamException("连接在完整 JSON 行到达前关闭。");
+        if (line.Length > maxCharacters)
+            throw new ApiException("message_too_large", $"单次请求或响应超过 {maxCharacters} 个字符。");
+        return line;
+    }
+
+    public static string ErrorCode(Exception error) => error is ApiException api ? api.Code : error switch
+        {
+            JsonException or ArgumentException => "invalid_request",
+            OperationCanceledException or TimeoutException => "timeout",
+            UnauthorizedAccessException => "access_denied",
+            _ => "operation_failed"
+        };
+
+    public static ApiResponse Failure(string id, Exception error) => new(id, false, null,
+        new ApiError(ErrorCode(error), error.GetBaseException().Message));
+}

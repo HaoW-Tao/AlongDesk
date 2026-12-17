@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Host\VirtualDesktopHelper.cs" Link="Host\VirtualDesktopHelper.cs" />
+    <Compile Include="..\..\src\Host\Computer*.cs" Link="Host\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\Client\AlongDeskClient.cs" Link="AlongDeskClient.cs" />
+    <Compile Include="..\..\src\Client\ClientModels.cs" Link="ClientModels.cs" />
+    <Compile Include="..\..\src\Mcp\*.cs" Exclude="..\..\src\Mcp\Program.cs" Link="Mcp\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\Worker\CaptureEncoding.cs" Link="CaptureEncoding.cs" />
+    <Compile Include="..\..\src\Worker\DesktopReceiver.cs" Link="DesktopReceiver.cs" />
+    <Compile Include="..\..\src\Worker\ManagedWorker.cs" Link="ManagedWorker.cs" />
+    <Compile Include="..\..\src\Worker\NativeDesktop.cs" Link="NativeDesktop.cs" />
+    <Compile Include="..\..\src\Worker\InputSession.cs" Link="InputSession.cs" />
+    <Compile Include="..\..\src\Host\RdpInput.cs" Link="RdpInput.cs" />
+    <Compile Include="..\..\src\Host\RdpInputSink.cs" Link="RdpInputSink.cs" />
+    <ProjectReference Include="..\..\src\Client\AlongDesk.Client.csproj" Aliases="sdk" />
+    <Compile Include="..\..\src\Worker\ElementQuery.cs" Link="ElementQuery.cs" />
+    <Compile Include="..\..\src\Worker\ElementReader*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="..\..\examples\DemoApp\DemoForm.cs" Link="DemoForm.cs" />
+    <Reference Include="AlongDesk.UIAutomation.Interop">
+      <HintPath>..\..\src\Worker\Interop\AlongDesk.UIAutomation.Interop.dll</HintPath>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+    </Reference>
+    <Compile Include="..\..\src\Host\WorkerRegistration.cs" Link="WorkerRegistration.cs" />
+    <Compile Include="..\..\src\Host\ProcessLaunchService.cs" Link="ProcessLaunchService.cs" />
+    <Compile Include="..\..\src\Host\ProfileSandbox.cs" Link="ProfileSandbox.cs" />
+    <Compile Include="..\..\src\Host\ChildSessionProcessLauncher.cs" Link="ChildSessionProcessLauncher.cs" />
+    <Compile Include="..\..\src\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\Host\HostOptions.cs" Link="HostOptions.cs" />
+    <Compile Include="..\..\src\Host\HostSettings.cs" Link="HostSettings.cs" />
+    <Compile Include="..\..\src\Host\SessionAuth.cs" Link="SessionAuth.cs" />
+    <Compile Include="..\..\src\Host\UiText.cs" Link="UiText.cs" />
+    <Compile Include="..\..\src\Host\SettingsForm.cs" Link="SettingsForm.cs" />
+    <Compile Include="..\..\src\Host\ChildSessionApplications.cs" Link="ChildSessionApplications.cs" />
+    <Compile Include="..\..\src\Host\ChildSessionNative.cs" Link="ChildSessionNative.cs" />
+    <Compile Include="..\..\src\Host\MessageRelay.cs" Link="MessageRelay.cs" />
+    <Compile Include="..\..\src\Host\EventBuffer.cs" Link="EventBuffer.cs" />
+    <Compile Include="..\..\src\Host\PipeApiServer.cs" Link="PipeApiServer.cs" />
+    <Compile Include="..\..\src\Cli\DiagnosticBundle.cs" Link="DiagnosticBundle.cs" />
+    <Compile Include="..\..\src\Cli\SystemInspection.cs" Link="SystemInspection.cs" />
+    <Compile Include="..\..\src\Client\WorkerClient.cs" Link="WorkerClient.cs" />
+    <Compile Include="..\..\src\Worker\WorkerPipeServer.cs" Link="WorkerPipeServer.cs" />
+    <Compile Include="..\..\src\Worker\FlightRecorder.cs" Link="FlightRecorder.cs" />
+    <Compile Include="..\..\src\Worker\KeyNames.cs" Link="KeyNames.cs" />
+  </ItemGroup>
+</Project>

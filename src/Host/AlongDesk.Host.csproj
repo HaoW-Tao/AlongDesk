@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>AlongDesk</AssemblyName>
+    <Product>AlongDesk</Product>
+    <AssemblyTitle>AlongDesk</AssemblyTitle>
+    <Description>Companion desktop and background Computer Use runtime for Windows.</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AlongDeskSharedRole>Host</AlongDeskSharedRole>
+  </PropertyGroup>
+  <Import Project="..\Shared\AlongDesk.Shared.props" />
+  <ItemGroup>
+    <Reference Include="MSTSCLib">
+      <HintPath>Interop\MSTSCLib.dll</HintPath>
+      <Private>true</Private>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+    </Reference>
+    <Reference Include="AxMSTSCLib">
+      <HintPath>Interop\AxMSTSCLib.dll</HintPath>
+      <Private>true</Private>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+    </Reference>
+  </ItemGroup>
+</Project>

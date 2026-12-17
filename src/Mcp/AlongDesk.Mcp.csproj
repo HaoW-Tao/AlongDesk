@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>alongdesk-mcp</AssemblyName>
+    <AlongDeskSharedRole>Mcp</AlongDeskSharedRole>
+  </PropertyGroup>
+  <Import Project="..\Shared\AlongDesk.Shared.props" />
+</Project>

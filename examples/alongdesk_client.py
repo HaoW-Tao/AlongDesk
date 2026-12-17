@@ -1,0 +1,146 @@
+"""Python helpers for AlongDesk: CLI client, persistent worker.bridge, and zero-copy MMF reader."""
+
+import ctypes
+import json
+import mmap
+import struct
+import subprocess
+import uuid
+from pathlib import Path
+
+
+class AlongDeskClient:
+    def __init__(self, executable: str | Path, host_session: int):
+        self.executable = str(Path(executable).resolve())
+        self.host_session = host_session
+
+    def call(self, method: str, **parameters):
+        result = subprocess.run(
+            [self.executable, "--host-session", str(self.host_session), method, "--stdin"],
+            input=json.dumps(parameters, ensure_ascii=False),
+            capture_output=True,
+            encoding="utf-8",
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=65,
+        )
+        response = json.loads(result.stdout)
+        if not response["ok"]:
+            error = response["error"]
+            raise RuntimeError(f'{error["code"]}: {error["message"]}')
+        return response["result"]
+
+
+class AlongDeskWorkerBridge:
+    """Persistent stdio JSON-RPC bridge backed by `alongdeskctl worker.bridge`."""
+
+    def __init__(
+        self,
+        executable: str | Path,
+        host_session: int | None = None,
+        allow_any_exe: bool = True,
+        allowed_executables: list[str | Path] | None = None,
+        default_transport: str = "sendInput",
+        input_method: str | None = None,
+        lock_input_method: bool = True,
+    ):
+        self.executable = str(Path(executable).resolve())
+        self.host_session = host_session or int(ctypes.c_uint32().value or 0)
+        if self.host_session == 0:
+            sid = ctypes.c_uint32()
+            ctypes.windll.kernel32.ProcessIdToSessionId(ctypes.windll.kernel32.GetCurrentProcessId(), ctypes.byref(sid))
+            self.host_session = sid.value
+        cmd = [self.executable, "--host-session", str(self.host_session), "worker.bridge"]
+        if allow_any_exe:
+            cmd.append("--allow-any-exe")
+        for exe in allowed_executables or []:
+            cmd.extend(["--allow-exe", str(Path(exe).resolve())])
+        if default_transport != "sendInput":
+            cmd.extend(["--default-transport", default_transport])
+        if input_method:
+            cmd.extend(["--input-method", input_method])
+            if not lock_input_method:
+                cmd.append("--no-lock-input-method")
+        self._proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            bufsize=1,
+        )
+
+    def call(self, method: str, **parameters):
+        req_id = uuid.uuid4().hex
+        assert self._proc.stdin and self._proc.stdout
+        line = json.dumps({"id": req_id, "method": method, "params": parameters}, ensure_ascii=False)
+        self._proc.stdin.write(line + "\n")
+        self._proc.stdin.flush()
+        raw = self._proc.stdout.readline()
+        if not raw:
+            err = self._proc.stderr.read() if self._proc.stderr else ""
+            raise RuntimeError(f"worker.bridge EOF: {err}")
+        response = json.loads(raw)
+        if not response["ok"]:
+            error = response["error"]
+            raise RuntimeError(f'{error["code"]}: {error["message"]}')
+        return response["result"]
+
+    def close(self):
+        if self._proc.poll() is None:
+            try:
+                assert self._proc.stdin
+                self._proc.stdin.close()
+                self._proc.wait(timeout=10)
+            except Exception:
+                self._proc.kill()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+class AlongDeskFrameReader:
+    """Zero-copy double-buffered reader for `Global\\AlongDesk-Frame-<SID>-<workerId>`."""
+
+    HEADER = struct.Struct("<8sIIIIIIiiQqQ")
+
+    def __init__(self, mapping_name: str, total_bytes: int):
+        self.mapping_name = mapping_name
+        self._mm = mmap.mmap(-1, total_bytes, tagname=mapping_name, access=mmap.ACCESS_READ)
+
+    def read_latest(self):
+        for _ in range(4):
+            magic, version, flags, width, height, stride, active_slot, ox, oy, seq1, ticks, slot_bytes = (
+                self.HEADER.unpack_from(self._mm, 0)
+            )
+            if magic != b"ADFRM001" or version != 1:
+                raise RuntimeError("Invalid AlongDesk frame header.")
+            offset = 64 + active_slot * slot_bytes
+            data = self._mm[offset : offset + stride * height]
+            seq2 = struct.unpack_from("<Q", self._mm, 40)[0]
+            if seq1 == seq2:
+                return {
+                    "sequence": seq1,
+                    "running": bool(flags & 1),
+                    "clientOnly": bool(flags & 2),
+                    "width": width,
+                    "height": height,
+                    "stride": stride,
+                    "origin": (ox, oy),
+                    "ticks": ticks,
+                    "bgra": data,
+                }
+        raise RuntimeError("Frame writer contended during read.")
+
+    def close(self):
+        self._mm.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()

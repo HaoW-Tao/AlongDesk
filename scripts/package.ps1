@@ -1,0 +1,93 @@
+param(
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot '../artifacts')
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$outputRoot = [IO.Path]::GetFullPath($OutputDirectory)
+$version = ([xml](Get-Content -LiteralPath (Join-Path $repoRoot 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+$sdk = (Get-Content -LiteralPath (Join-Path $repoRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
+Push-Location $repoRoot
+try {
+    if ((dotnet --version).Trim() -ne $sdk) { throw "Required SDK: $sdk" }
+    New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
+    $zipPath = Join-Path $outputRoot "AlongDesk-$version-win-x64.zip"
+    if (Test-Path -LiteralPath $zipPath) { throw 'Package already exists; choose a fresh OutputDirectory.' }
+    $stage = Join-Path $outputRoot ('stage-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    # All bundled apphosts load one private desktop runtime from the extracted ZIP.
+    $metadata = dotnet msbuild src/Host/AlongDesk.Host.csproj -nologo -getProperty:NetCoreRoot,BundledNETCoreAppPackageVersion
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot locate the SDK runtime.' }
+    $properties = ($metadata -join "`n" | ConvertFrom-Json).Properties
+    $runtimeVersion = $properties.BundledNETCoreAppPackageVersion
+    $runtime = New-Item -ItemType Directory -Path (Join-Path $stage 'runtime')
+    foreach ($component in @('host/fxr', 'shared/Microsoft.NETCore.App', 'shared/Microsoft.WindowsDesktop.App')) {
+        $target = New-Item -ItemType Directory -Force -Path (Join-Path $runtime.FullName $component)
+        Copy-Item -LiteralPath (Join-Path $properties.NetCoreRoot "$component/$runtimeVersion") -Destination $target.FullName -Recurse
+    }
+    foreach ($notice in @('LICENSE.txt', 'ThirdPartyNotices.txt')) {
+        Copy-Item -LiteralPath (Join-Path $properties.NetCoreRoot $notice) -Destination $runtime.FullName
+    }
+    foreach ($project in @('src/Host/AlongDesk.Host.csproj', 'src/Cli/AlongDesk.Cli.csproj', 'src/Worker/AlongDesk.Worker.csproj', 'src/Mcp/AlongDesk.Mcp.csproj')) {
+        dotnet publish $project -c Release --nologo -o $stage -p:ContinuousIntegrationBuild=true -p:AppHostRelativeDotNet=runtime
+        if ($LASTEXITCODE -ne 0) { throw "Publish failed: $project" }
+    }
+    dotnet publish src/Client/AlongDesk.Client.csproj -c Release --nologo -o (Join-Path $stage 'sdk') -p:ContinuousIntegrationBuild=true
+    if ($LASTEXITCODE -ne 0) { throw 'Publish failed: AlongDesk.Client' }
+    foreach ($example in @('DemoApp', 'QuickStart')) {
+        $project = Join-Path $repoRoot "examples/$example/AlongDesk.$example.csproj"
+        $target = Join-Path $stage "examples/$example"
+        dotnet publish $project -c Release --nologo -o $target -p:ContinuousIntegrationBuild=true -p:AppHostRelativeDotNet=../../runtime
+        if ($LASTEXITCODE -ne 0) { throw "Publish failed: $example" }
+        Get-ChildItem -LiteralPath (Join-Path $repoRoot "examples/$example") -File |
+            Where-Object { $_.Extension -in @('.cs', '.csproj') } |
+            Copy-Item -Destination $target
+    }
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'examples/alongdesk_client.py') -Destination (Join-Path $stage 'examples')
+    foreach ($name in @('README.md', 'README.zh-CN.md', 'SKILL.md', 'LICENSE', 'COPYRIGHT', 'THIRD_PARTY.md', 'THIRD_PARTY.zh-CN.md', 'SECURITY.md', 'SECURITY.zh-CN.md')) {
+        Copy-Item -LiteralPath (Join-Path $repoRoot $name) -Destination $stage
+    }
+    # Include portable documentation.
+    $stageDocs = New-Item -ItemType Directory -Path (Join-Path $stage 'docs') -Force
+    foreach ($name in @(
+        'usage.md', 'usage.zh-CN.md',
+        'interfaces.md', 'interfaces.zh-CN.md',
+        'executor-interface.md', 'executor-interface.zh-CN.md',
+        'client-quickstart.md', 'client-quickstart.zh-CN.md',
+        'input.md', 'input.zh-CN.md',
+        'mcp-computer-use.md', 'mcp-computer-use.zh-CN.md',
+        'computer-agent.md', 'computer-agent.zh-CN.md',
+        'interface-naming.md', 'interface-naming.zh-CN.md',
+        'diagnostics.md', 'diagnostics.zh-CN.md',
+        'release.md', 'release.zh-CN.md',
+        'scenarios.md', 'scenarios.zh-CN.md'
+    )) {
+        Copy-Item -LiteralPath (Join-Path $repoRoot "docs/$name") -Destination $stageDocs.FullName
+    }
+    $skill = New-Item -ItemType Directory -Path (Join-Path $stage 'skills/alongdesk') -Force
+    Copy-Item -LiteralPath (Join-Path $stage 'SKILL.md') -Destination $skill.FullName
+    Copy-Item -LiteralPath (Join-Path $stage 'docs') -Destination $skill.FullName -Recurse
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'licenses') -Destination $stage -Recurse
+    # Compress the desktop runtime for distribution.
+    Add-Type -AssemblyName System.IO.Compression
+    $stream = [IO.File]::Open($zipPath, [IO.FileMode]::CreateNew)
+    try {
+        $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $true)
+        try {
+            [string[]]$names = @(Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
+                [IO.Path]::GetRelativePath($stage, $_.FullName).Replace('\','/')
+            })
+            [Array]::Sort($names, [StringComparer]::Ordinal)
+            foreach ($name in $names) {
+                $entry = $zip.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)
+                $entry.LastWriteTime = [DateTimeOffset]::new(1980,1,1,0,0,0,[TimeSpan]::Zero)
+                $entry.ExternalAttributes = 0
+                $source = [IO.File]::OpenRead((Join-Path $stage $name))
+                $destination = $entry.Open()
+                try { $source.CopyTo($destination) } finally { $destination.Dispose(); $source.Dispose() }
+            }
+        } finally { $zip.Dispose() }
+    } finally { $stream.Dispose() }
+    Write-Output "Package: $zipPath"
+    Write-Output "Staging retained: $stage"
+} finally { Pop-Location }

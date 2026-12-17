@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>alongdeskctl</AssemblyName>
+    <AlongDeskSharedRole>Cli</AlongDeskSharedRole>
+  </PropertyGroup>
+  <Import Project="..\Shared\AlongDesk.Shared.props" />
+</Project>

@@ -1,0 +1,122 @@
+# Starting and Using AlongDesk
+
+[README](../README.md) · [Host & CLI Reference](interfaces.md) · [Input & IME](input.md) · [Agent Runbook](../SKILL.md)
+
+Applies to AlongDesk 0.9.0.
+
+## 1. Extract and Launch
+
+Extract `AlongDesk-0.9.0-win-x64.zip` into its own folder on Windows 10 or Windows 11 (x64). The Host (`AlongDesk.exe`), CLI (`alongdeskctl.exe`), Worker (`alongdesk-worker.exe`), MCP Server (`alongdesk-mcp.exe`), and bundled examples share the included .NET 10 desktop runtime under `runtime/`.
+
+Right-click `AlongDesk.exe` on your main desktop and choose **Run as administrator** (or run `alongdeskctl.exe host.start` when invoking from a restricted terminal so the Host starts on `WinSta0\Default`). Opening the Host displays the management window without connecting automatically.
+
+When clicking **Connect desktop**:
+- **Passwordless local accounts** connect directly (temporarily permitting local blank-password sign-in during session creation and restoring the policy right after).
+- **Password-protected local accounts or Microsoft Account + Windows Hello PIN** enable password sign-in compatibility on first connection (without affecting daily PIN sign-in) and prompt once for your account password. By default, the password is encrypted locally via Windows DPAPI so subsequent UI or CLI/MCP connections sign in without prompting; you can clear the saved credential anytime at the bottom of **Settings**.
+
+Settings, temporary captures, isolated app profiles, and logs live under `%LOCALAPPDATA%\AlongDesk`. If an instance is already running, restore it from the system tray rather than launching a second copy.
+
+## 2. Configure and Connect
+
+Open **Settings**:
+
+- **Language**: English or Simplified Chinese (`zh-CN`). Selecting a language previews it in the dialog; clicking **Save** applies it to the main window and tray.
+- **Resolution**: choose `1280×720`, `1600×900`, `1920×1080`, `2560×1440`, `3840×2160`, or custom dimensions, plus **Scale display to fit viewer**. Standard viewer windows automatically fit the child desktop resolution (or scale down proportionally within your monitor's working area). Saving resizes a connected desktop live when supported by Windows/display drivers, or applies on the next connection.
+- **Default child-session input-method policy**: defaults to `preserve` so normal Chinese/regional IMEs work naturally; automation or games can lock a plain US layout (`plainLayout`) via Settings or `inputMethod.set`.
+- **Viewer modes & global takeover hotkey**: supports `normal` window, always-on-top `pip` (picture-in-picture), and borderless click-through `ghost` overlay (`20%–100%` opacity), plus an optional global takeover hotkey.
+- **Automation toggles**: control unrestricted Worker mode (`--allow-any-exe`), shared-memory WGC video streams (`frame.start`), per-app `profileName` sandboxes, UAC-free same-account on-demand wakeup (`enableOnDemandLaunch`, enabled by default without login auto-start), flight recording (`recorder.*`), and silent audio tap (`enableAudioTap`).
+- **Manual interaction**: uncheck **View only** when operating the child desktop with your own mouse and keyboard. While a Worker or managed `computer.*` task is actively running, the toolbar **View only** button automatically checks and locks in memory to prevent accidental clicks (use **Pause and take over** for manual control).
+- **Audio & clipboard**: both default to off and take effect on reconnect (when **Silent child audio tap** is already active, toggling audio playback mutes or unmutes the Host process immediately without reconnecting).
+
+Click **Save**, then **Connect desktop**, and wait until the status shows **Ready**. Press `F11` to toggle full screen (`F11` or `Esc` exits full screen).
+
+To launch and connect in one command from an elevated PowerShell:
+
+```powershell
+.\AlongDesk.exe --connect --interactive --normal-startup --audio --language en
+```
+
+`--audio` enables playback and `--no-audio` mutes for that run (saving Settings afterward persists current values).
+
+Use **Launch app…** on the toolbar for normal privileges, or its dropdown **Launch as administrator…** for elevation. When a Worker is active, use **Pause and take over**, **Resume automation**, or **Stop automation**. Use **Child input method…** to switch layouts or text services for the current connection (see [Keyboard, Mouse, IME & RDP](input.md)).
+
+## 3. Changing Audio Playback
+
+Audio plays through the main desktop's default output device without enabling microphone input or altering system volume. When `enableAudioTap` is off, changing audio playback while connected displays **Reconnect to apply audio**:
+
+1. Pause active automation and save work in child apps.
+2. Click **Disconnect (keep apps)** and wait for the disconnected state.
+3. Click **Connect desktop** and wait for **Ready**.
+4. Restart the Worker if automation is still needed.
+
+## 4. Running Applications, Games, and Scripts
+
+Start applications from the child desktop Start menu or **Launch app…**. You can also open PowerShell, Command Prompt, Python, or AutoHotkey directly inside the child desktop:
+
+```powershell
+python "D:\Scripts\job.py"
+pwsh -NoProfile -File "D:\Scripts\job.ps1"
+```
+
+Input scripts started on the main desktop do not automatically route into the child desktop unless they go through AlongDesk's Worker, CLI, or MCP tools. Within the same child desktop, manual clicks and an active script share one foreground focus—pause automation before taking over manually.
+
+### Single-Instance Applications Across Sessions
+
+Because both sessions share the same Windows user account and filesystem, applications that lock a single user profile or named mutex may forward new launches to an existing window in the other session:
+
+- Launching an executable from the Host warns if the same path is already running in another session (`application_conflict`). For apps that support separate data directories (such as Edge or Chrome), pass `profileName` or an isolated `--user-data-dir` alongside `allowExistingInstance: true`.
+- If an app left open in the child desktop blocks launching on the main desktop, open **Child apps…** from the toolbar or tray, select the app, and click **End selected app…** (works even while disconnected; save unsaved work first). The manager verifies session and process identity so main-desktop processes are never terminated.
+
+## 5. Background Operation and Exit Options
+
+| Action | Behavior |
+| --- | --- |
+| **Hide window** / `×` / Minimize | Hides the viewer to the system tray while keeping the session connected and apps/automation running |
+| **Disconnect (keep apps)** | Closes the display connection and stops the AlongDesk Worker; open child-session apps keep running |
+| **End child desktop** | Signs out the child session and closes all child apps (save work first) |
+| **Exit AlongDesk…** | Prompts whether to end the child desktop and exit, or keep child apps and close only the Host |
+| CLI `host.quit` | Disconnects and exits the Host without signing out the child session (call `session.logoff` before `host.quit` for full teardown) |
+
+Double-click the tray icon or choose **Show window** to bring the viewer back. Keep the session connected (hidden or in `pip`/`ghost` mode) rather than disconnected while GUI automation is running.
+
+## 6. Command-Line Control (Optional)
+
+Run `alongdeskctl.exe` on the **main desktop** under the same Windows account:
+
+```powershell
+.\alongdeskctl.exe system.inspect
+.\alongdeskctl.exe session.status
+.\alongdeskctl.exe settings.get
+
+@{redirectAudio=$true} | ConvertTo-Json -Compress | .\alongdeskctl.exe settings.set --stdin
+
+.\alongdeskctl.exe session.connect
+.\alongdeskctl.exe session.wait --timeout 120
+.\alongdeskctl.exe viewer.hide
+.\alongdeskctl.exe viewer.show
+```
+
+Launching a PowerShell script inside the ready child session from the main desktop:
+
+```powershell
+$reply = .\alongdeskctl.exe session.status | ConvertFrom-Json
+if (-not $reply.ok -or -not $reply.result.ready) { throw 'Connect and wait until the child desktop is ready.' }
+@{
+    sessionId = $reply.result.childSessionId
+    executable = 'pwsh.exe'
+    arguments = '-NoProfile -File "D:\Scripts\job.ps1"'
+    workingDirectory = 'D:\Scripts'
+} | ConvertTo-Json -Compress | .\alongdeskctl.exe process.launch --stdin
+```
+
+Read `childSessionId` dynamically from `session.status` rather than hard-coding session numbers. Full method details are in [Host & CLI Reference](interfaces.md).
+
+## 7. Startup Suppression and Troubleshooting
+
+Enabling **Skip login startup apps when creating a new child desktop** temporarily disables enabled `Run` and Startup folder items before creating a fresh child session, then restores them in the background 90 seconds after ready (or call `startup.restore` to restore immediately). Reconnecting to an existing child session skips this step.
+
+- **Already running prompt**: restore the existing Host from the system tray.
+- **Clicks do not enter the child desktop**: pause any active Worker and uncheck **View only**.
+- **Video without sound**: enable audio playback and reconnect, then check Windows output device and Volume Mixer.
+- **Startup recovery warning**: click **Retry recovery** or run `alongdeskctl startup.restore` before creating a new session.
+- **Diagnostics**: export a local sanitized bundle via [Logs & Diagnostics](diagnostics.md).

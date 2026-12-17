@@ -1,0 +1,243 @@
+# CLI and Host JSON Interface
+
+[README](../README.md) · [Worker Interface](executor-interface.md) · [Naming Conventions](interface-naming.md)
+
+Applies to AlongDesk 0.9.0 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, and Client SDK binaries must come from the same build. This document covers Host JSON RPC and `alongdeskctl`; for Worker methods see [Worker Interface](executor-interface.md), and for method naming rules see [Naming Conventions](interface-naming.md).
+
+## Invocation and Pipe Transport
+
+```powershell
+alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-file FILE | --stdin] [--timeout SECONDS]
+```
+
+`--host-session` defaults to the caller's Windows session ID; callers inside the child session must pass the main session ID explicitly. `--timeout` accepts `1..300` seconds (`60` seconds default for launch methods, `30` seconds otherwise). When a launch request times out, the CLI sends a cancellation signal and waits up to 65 seconds from send for Host confirmation (cancellation aborts only launches not yet submitted); other methods stop waiting on timeout while leaving completed work intact.
+
+`alongdeskctl` writes a single-line UTF-8 JSON object and exits with `0` on `ok: true` or `1` on API/transport errors. `--help` prints available commands.
+
+The Host listens on named pipe `AlongDesk-<WindowsUserSID>-<hostSessionId>`. Each connection sends one newline-terminated UTF-8 (no BOM) JSON line up to `262144` characters, reads one response line, and closes (`src/Shared/Protocol.cs`). Callers may write `cancel\n` on the same open connection (or close the pipe) to request cancellation of the active request.
+
+Request:
+
+```json
+{"id":"request-1","method":"session.status","params":{}}
+```
+
+Success response (abbreviated):
+
+```json
+{"id":"request-1","ok":true,"result":{"state":"ready","ready":true},"error":null}
+```
+
+Error response:
+
+```json
+{"id":"request-2","ok":false,"result":null,"error":{"code":"not_ready","message":"Child session is not ready; check session.status."}}
+```
+
+`id` correlates the response (`params` must be a JSON object, `{}` when empty). The server explicitly ACLs the pipe to the current interactive user's SID—allowing unelevated clients and an elevated Host under the same Windows account to communicate while rejecting all other accounts—and checks [GetNamedPipeClientSessionId](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientsessionid) so only the main session and active child session are accepted (session lifecycle and viewer controls are restricted to the main session).
+
+## Session and Application RPCs
+
+### Cross-Process Managed Agent Protocol
+
+`computer.describe` runs offline in the CLI; both `host.capabilities.computerProtocol` and `result.computerProtocol` report `1` and negotiate active `computerFeatures` across offline `describe`, ID-less `status`, and task-bound `open`/`status`. `computer.open/status/observe/act/control/close` are invoked from the main session via `alongdeskctl` or `alongdesk-mcp --toolset agent`, with ownership verified by pipe session, caller process identity, and active Worker binding. Managed responses support up to 4 Mi characters per line while delivering images via local paths or MCP image blocks. Always inspect `state`, `dispatch`, `after.status`, `verification` (`matchedBefore`/`matchedAfter`), and `error`; see [Managed Agent Protocol](computer-agent.md).
+
+Do not open a managed task against a child session already driven by `AlongDeskClient`, `worker.bridge`, or classic MCP toolsets.
+
+### Local Diagnostic Bundle
+
+`alongdeskctl diagnostic.export --params '{"outputPath":"C:\\Temp\\AlongDesk.diagnostic.zip"}'` writes a redacted offline diagnostic bundle without requiring a running Host (parent directory must exist, existing files are never overwritten, `--host-session` is not accepted). See [Diagnostics and Redaction](diagnostics.md).
+
+### Capabilities and System Inspection
+
+- `alongdeskctl host.capabilities` returns Host/protocol versions, Host and bundled Worker method lists, CLI-local commands, queue limits, session state, and `rdpInput` (`IMsRdpInputSink` availability for keyboard, mouse, absolute pointer, and vertical wheel; see [Input Reference](input.md)).
+- `input.forward` is the internal Worker → Host RPC that forwards batches of `1..20` `key/move/button/wheel` RDP events and releases held RDP inputs on pause or Worker exit.
+- `alongdeskctl system.inspect` runs offline without connecting to the Host, instantiating COM controls, or altering system configuration; it reports Windows build/EditionID, architecture, current session, elevation, RDP COM registration, Child Sessions policy state, and active child session IDs (`--host-session` not accepted).
+
+| Method | Parameters | Behavior |
+| --- | --- | --- |
+| `session.status` | `{}` | Host instance, main/child session IDs, connection & ready state, viewer state, display size, and startup restoration status |
+| `host.start` | `{"connect":false,"hidden":true,"waitReady":false}` | CLI-local command: checks or launches `AlongDesk.exe` onto `WinSta0\Default` via an interactive scheduled task (escaping isolated desktops and Job Objects) |
+| `worker.bridge` | `--allow-any-exe` / `--default-transport` / `--input-method` | CLI persistent stdio JSON-RPC bridge connecting Python/non-.NET callers to the Worker direct pipe |
+| `inputMethod.list` | `{"sessionId":42}` | Lists keyboard layouts, TSF text services, and the active profile in the child session |
+| `inputMethod.set` | `sessionId,id[,locked:true,scope:"session"\|"worker",clear:false]` | Activates or locks an input method (`"plainLayout"` loads US English on demand; `"none"` or `clear: true` unlocks) without pausing the Worker (requires no held inputs) |
+| `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, summonToCurrentDesktop` | Queries or switches viewer mode, transparent click-through HUD, region cropping, and human takeover |
+| `profile.list` / `profile.delete` | `{"name":"..."}` | Lists or deletes isolated per-app profile directories created via `profileName` |
+| `session.connect` | `[password, remember:true, prompt:true, clearSavedPassword:false]` | Creates or reconnects the child session (supports blank-password accounts, DPAPI-saved credentials, and Microsoft accounts) |
+| `settings.get` | `{}` | Current settings, config path, load errors, and applied startup policy |
+| `settings.set` | See below | Persists settings (`startupPolicy` applies to subsequent newly created child sessions) |
+| `session.disconnect` | `{"sessionId":42}` | Disconnects the viewer transport while leaving child-session programs running |
+| `session.logoff` | `{"sessionId":42}` | Logs off the child session and closes all programs inside it |
+| `process.launch` | See below (optional `captureOutput:true`, `waitSeconds:1..45` to capture decoded `stdout`/`stderr`, `outputTruncated`, and `streamsComplete`) | Launches an executable in the child session and returns initial process identity, status, and optional output |
+| `process.get` / `process.wait` | `processToken`; `wait` accepts `timeoutSeconds:1..90` | Queries or waits on a Host-tracked process without killing it on timeout |
+| `worker.status` | `{}` | Active registered Worker, owning client, pause state, and `ownerAlive` |
+| `worker.pause` / `worker.resume` / `worker.stop` | `{}` | Controls the registered Worker; stopping preserves child-session apps and session state |
+| `application.list` | `{"sessionId":42}` | Snapshot of current-user child-session applications grouped by executable path (works while disconnected) |
+| `application.terminate` | `{"sessionId":42,"application":<groupFromList>}` | Verifies process identity and terminates the selected child-session app group without touching main-desktop processes |
+| `startup.restore` | `{}` | Restores suppressed login startup entries early or retries pending recovery (`busy` during initialization) |
+| `host.quit` | `{}` | Disconnects and exits the Host without logging off the child session (call `session.logoff` first if full teardown of a temporary child session is desired) |
+
+Note: `42` is an example ID; disconnect, logoff, launch, and IME calls must pass the current `childSessionId` (`session_changed` on mismatch).
+
+`inputMethod.list/set` return `{sessionId,activeId,selectedId,foregroundLayout,locked,methods:[{id,name,language,enabled,kind}]}`:
+- `"plainLayout"` (or `"plain"`): selects an enabled plain US/Latin keyboard layout inside the child session, calling `LoadKeyboardLayoutW("00000409", KLF_ACTIVATE)` inside the child session on demand without modifying main-desktop or registry defaults.
+- `"none"` (or `clear: true`): releases the IME keeper lock (`selectedId: null`, `locked: false`).
+- When locked (`locked: true` by default when an ID is given), the child-session helper re-verifies foreground window layout every 400 ms and before each RDP keystroke ([TSF ActivateProfile](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-activateprofile), [GetKeyboardLayout](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getkeyboardlayout)); `scope: "worker"` unlocks automatically when that Worker exits.
+
+Key `session.status` fields:
+
+| Field | Meaning |
+| --- | --- |
+| `instanceId` | Host run instance ID; changes on Host restart (invalidating prior message/event cursors) |
+| `hostProcessId` / `hostSessionId` | Host PID and main Windows session ID |
+| `hostDesktop` / `hostDesktopInteractive` | Host thread desktop name (`"Default"` / `true` normally; `false` on isolated desktops such as `exebox-*`) |
+| `childSessionId` | Active child session ID, or `null` when none exists |
+| `state` | `disconnected`, `connecting`, `initializing`, `ready`, or `error` |
+| `connected` / `ready` | `connected` indicates RDP transport state; `ready: true` means child login and startup settling are ready for launches |
+| `visible` / `viewer` | Viewer visibility and `{mode,visible,fullScreen,topMost,opacity,clickThrough,takeoverActive,viewerProtected,bounds,crop}` |
+| `auth` | Redacted account authentication summary `{accountKind:"local"\|"microsoft"\|"domain",blankPassword,savedCredential,passwordlessRestricted}` |
+| `display` | Requested `width/height`, RDP-reported `actualWidth/actualHeight`, and `smartSizing` |
+| `startupPolicy` / `appliedStartupPolicy` | Configured policy (`normal` / `suppress`) for future new sessions vs. policy applied to this session (`null` when reconnecting) |
+| `viewOnly` | Whether manual keyboard/mouse forwarding in the viewer window is blocked (does not block Workers) |
+| `redirectAudio` / `enableAudioTap` | Speaker playback toggle and silent loopback tap toggle (once `enableAudioTap` is active after reconnect, toggling `redirectAudio` mutes/unmutes `AlongDesk.exe` live) |
+| `appliedRedirectAudio` / `audioReconnectRequired` | Active connection audio state and whether reconnect is needed |
+| `enableFrameStream` / `inputMethodPolicy` | Whether WGC shared-memory streaming is allowed and default IME policy for new child sessions (default `"preserve"`) |
+| `language` | Host UI language (`zh-CN` or `en`) |
+| `connectTimeoutSeconds` / `connectionStartedAt` / `connectionTimedOut` | Connection reminder threshold (`5..300` s, default `60`) and current timer state |
+| `startupRestoreDue` / `startupSettling` | Scheduled UTC restoration time (90 s after `ready`) and whether suppressed startup entries are pending restoration |
+| `settingsError` / `lastError` / `recoveryError` | Settings load error, latest runtime error, and startup restoration error |
+| `latestEvent` | Latest state event sequence number |
+
+`host.start` (`alongdeskctl.exe` local command) accepts optional `{"connect":true,"hidden":false,"waitReady":true,"timeoutSeconds":60,"viewOnly":false,"suppressStartup":true}`. When the Host is not running in the main session, it triggers the per-user on-demand scheduled task `AlongDesk-OnDemand-<SID>` to wake `AlongDesk.exe` onto `WinSta0\Default` without a UAC prompt (falling back to standard UAC elevation if unregistered), escaping isolated `exebox-*` desktops and CLI Job Objects.
+
+Example `process.launch` request:
+
+```json
+{
+  "sessionId": 42,
+  "executable": "C:\\Windows\\System32\\notepad.exe",
+  "arguments": "",
+  "workingDirectory": "C:\\Windows",
+  "profileName": "work-notepad",
+  "profileRedirectTemp": true,
+  "redirectUserProfile": false
+}
+```
+
+When `profileName` (`1..64` `[A-Za-z0-9._-]` characters) is supplied and `allowProfileIsolation: true` is enabled on the Host, AlongDesk creates dedicated `AppData\Roaming`, `AppData\Local`, `AppData\LocalLow`, `Temp`, and `UserProfile` folders under `%LOCALAPPDATA%\AlongDesk\profiles\<profileName>` and injects `APPDATA`, `LOCALAPPDATA`, `TEMP`/`TMP`, `ALONGDESK_PROFILE` (and optional `USERPROFILE`) into the launched process so single-account apps can run isolated side-by-side profiles. Manage profiles with `profile.list` and `profile.delete`.
+
+`executable` is an EXE path (environment variables expanded; prefer absolute paths) and `arguments` is passed verbatim to Win32 process creation without shell evaluation. Launches default to standard user privileges (`elevated: true` requests elevation) and accept per-launch `environment` overrides. Responses return `processToken`, `processId`, `processStartedAt`, `sessionId`, `state`, `exitCode`, and `accepted: true` (`applicationReady: false` indicates UI readiness must be observed separately). Cancelling before submission returns `operation_cancelled`; uncertain post-submission outcome returns `launch_unconfirmed` (inspect `application.list` before retrying).
+
+### Cross-Session Instance Conflict and Application Management
+
+- `process.launch` checks by default whether the same executable path is already running in another interactive session of the same Windows user and returns `application_conflict` if found; pass `allowExistingInstance: true` when multi-instance execution is intended (for example with `profileName` or browser `--user-data-dir`).
+- `application.list` returns `applications` grouped by executable path (`name`, `executable`, `processes:[{processId,processStartedAt}]`, `otherSessions`), excluding Session 0, Windows system binaries, the Host, and Workers.
+- `application.terminate` (main session only) accepts `sessionId` and an entire group from `application.list`, re-verifies session ID, PID, start timestamp, path, and user account before terminating each process, and reports `terminatedProcessIds`, `skippedProcessIds`, and `failedProcessIds`. Use `session.logoff` to close the entire child desktop.
+
+## Display and Settings RPCs
+
+### Persistent Settings and Session Wait
+
+Pass any subset of fields to `settings.set` (omitted fields keep their current values):
+
+```json
+{
+  "startupPolicy": "normal",
+  "viewOnly": false,
+  "connectTimeoutSeconds": 60,
+  "redirectClipboard": false,
+  "redirectAudio": false,
+  "language": "en",
+  "desktopWidth": 1920,
+  "desktopHeight": 1080,
+  "smartSizing": true,
+  "inputMethodPolicy": "preserve",
+  "defaultViewerMode": "normal",
+  "ghostOpacityPercent": 78,
+  "enableTakeoverHotkey": false,
+  "takeoverHotkey": "Ctrl+Shift+Space",
+  "allowUnrestrictedWorker": true,
+  "enableFrameStream": true,
+  "allowProfileIsolation": true,
+  "enableFlightRecorder": false,
+  "flightRecorderCapacity": 32,
+  "enableAudioTap": false,
+  "enableOnDemandLaunch": true
+}
+```
+
+Field notes:
+- `inputMethodPolicy`: `"preserve"` (default), `"plainLayout"` (lock US English layout on newly connected child sessions), or an explicit IME profile ID.
+- `defaultViewerMode` / `ghostOpacityPercent`: `"normal"`, `"pip"`, or `"ghost"` with opacity `20..100`.
+- `enableTakeoverHotkey` / `takeoverHotkey`: global takeover shortcut (`"Ctrl+Shift+Space"`, `"Ctrl+Alt+Space"`, or `"Ctrl+Shift+F12"`) that pauses the active Worker, shows the viewer, and enables manual input.
+- `allowUnrestrictedWorker`: permits `--allow-any-exe` Workers.
+- `enableFrameStream` / `allowProfileIsolation`: enables WGC shared-memory streaming and `profileName` directory isolation.
+- `enableFlightRecorder` / `flightRecorderCapacity`: enables the Worker flight recorder by default with ring capacity `8..128`.
+- `enableAudioTap`: once enabled and reconnected, keeps RDP `AudioRedirectionMode=0` so `audio.sample` can capture child-session loopback audio while automatically muting `AlongDesk.exe` on the main desktop whenever `redirectAudio: false` (allowing live mute/unmute toggles thereafter without reconnecting).
+- `enableOnDemandLaunch`: `true` by default; maintains the per-user on-demand task `AlongDesk-OnDemand-<SID>` (no logon trigger) so unelevated tools calling `host.start` can wake the Host without UAC prompts; setting `false` deletes the task immediately.
+- `clearSavedPassword` (optional action flag): passing `true` deletes the user's saved DPAPI child-session credential (`session-credential.dat`).
+- `language`: `"zh-CN"` or `"en"`, updating Host UI chrome immediately without reconnecting; callers should always match stable `error.code` strings.
+- `redirectClipboard` / `redirectAudio`: both default to `false` and apply on the next connection (when `enableAudioTap` is off, changing audio requires disconnecting until `connected: false` and reconnecting; see [Usage Guide](usage.md) and [AudioRedirectionMode](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings5-audioredirectionmode)).
+- `virtualDesktopSummon`: when supported, `viewer.show`, takeover hotkeys, and `viewer.set` (`visible: true`) move the viewer window onto the active `Win+Tab` virtual desktop (`ghost` click-through mode uses non-activating display); pass `summonToCurrentDesktop: false` to suppress per call.
+- `desktopWidth` / `desktopHeight`: default `1920×1080` (`640..8192` × `480..8192`), `smartSizing` default `true`; saving new dimensions on a ready session resizes dynamically via [IMsRdpClient9.UpdateSessionDisplaySettings](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclient9).
+- `alongdeskctl session.wait --timeout 60`: CLI polling helper (optionally binding expected `instanceId` and `sessionId`) without creating sessions.
+
+### Viewer Window and Dynamic Display Sizing
+
+| Method | Parameters | Behavior |
+| --- | --- | --- |
+| `viewer.get` | `{}` | Queries viewer `mode`, visibility, topmost state, opacity, click-through, `crop`, `bounds`, virtual desktop status, and takeover state |
+| `viewer.set` | `mode:"normal"\|"pip"\|"ghost"`, `visible`, `summonToCurrentDesktop`, `topMost`, `opacity:0.2..1.0`, `clickThrough`, `bounds`, `crop`, `clearCrop`, `takeover` | Switches between standard window, topmost PiP window, or borderless click-through ghost HUD (`WS_EX_LAYERED \| WS_EX_TRANSPARENT`), with region cropping and `takeover: true/false` |
+| `viewer.show` | `{}` | Shows and activates the viewer window for manual interaction |
+| `viewer.hide` | `{}` | Hides the viewer window while keeping the child session connected in the background (do not send external `WM_CLOSE`, which exits the Host) |
+| `display.set` | `{"smartSizing":true}` or `{"width":2560,"height":1440,"live":true}` | Updates viewer scaling, or sets next-connection / live (`live: true`) child-session pixel dimensions |
+
+## State Events (`event.read`)
+
+Pass `{"after":0,"waitMs":5000}` to `event.read` to receive `instanceId`, `events`, `next`, `latest`, `truncated`, and `timedOut`, feeding `next` back as `after` on subsequent polls. The Host retains the latest `128` events in memory (returning up to `32` per call, `waitMs` `0..25000`).
+
+Event types: `session.state`, `session.changed`, `session.wait_timeout`, `settings.changed`, `transport.connected`, `transport.disconnected`, `display.requested`, `display.changed`, `viewer.shown`, `viewer.hidden`, `viewer.changed`, `takeover.changed`, `inputMethod.changed`, `audio.muted`, `profile.deleted`, `process.launch_requested`, `startup.active`, `startup.restored`, `startup.restore_failed`, `windows.session_changed`.
+
+## Bidirectional Messaging (`message.send / receive / ack`)
+
+Main and child sessions can exchange JSON payloads over named channels (`"to": "child"` from main, `"to": "main"` from child):
+
+```json
+{
+  "to": "child",
+  "channel": "report-run-001",
+  "payload": {"kind":"task","jobId":"job-001","inputPath":"C:\\Work\\input.csv"}
+}
+```
+
+Recipients call `message.receive` (`{"channel":"report-run-001","waitMs":1000}`) and delete processed items via `message.ack` (`{"channel":"report-run-001","ids":["<id>"]}`). The regular queue holds up to `256` messages (plus `32` reserved `control: true` Worker control slots), returning up to `8` per call with `16384`-character max payloads and a 2-minute TTL; pass large images or bulk artifacts by file path across the shared filesystem.
+
+## Python Integration Example and Common Error Codes
+
+Requires Python 3.10+; drop `examples/alongdesk_client.py` next to your script:
+
+```python
+from alongdesk_client import AlongDeskClient, AlongDeskWorkerBridge, AlongDeskFrameReader
+
+# 1. One-shot Host RPC (wake Host on WinSta0\Default and connect child session)
+desktop = AlongDeskClient(r"D:\AlongDesk\alongdeskctl.exe", host_session=1)
+desktop.call("host.start", hidden=False, connect=True, waitReady=True)
+
+# 2. Persistent worker.bridge session (connects directly to Worker 1-hop named pipe)
+with AlongDeskWorkerBridge(
+    r"D:\AlongDesk\alongdeskctl.exe",
+    host_session=1,
+    allow_any_exe=True,
+    default_transport="rdp",
+    input_method="plainLayout",
+) as bridge:
+    bridge.call("worker.start")
+    windows = bridge.call("window.list")
+    bridge.call("window.select", windowId=windows["windows"][0]["windowId"])
+    cap = bridge.call("window.capture")
+    bridge.call("input.press", key="A", transport="rdp")
+```
+
+Pair `frame.start` with `AlongDeskFrameReader` for zero-copy high-FPS frame reads. For full C# examples see [Client Quickstart](client-quickstart.md).
+
+Common error codes: `host_not_running`, `host_desktop_isolated`, `not_ready`, `session_changed`, `no_session`, `parent_only`, `wrong_session`, `busy`, `recovery_required`, `profile_disabled`, `profile_in_use`, `queue_full`, `live_resize_required`, `invalid_request`, `access_denied`, `timeout`, `operation_failed`. Missing Host pipes fail fast with `host_not_running` (`access_denied` on account/ACL mismatch), whereas `timeout` indicates an established RPC exceeded the wait deadline.

@@ -1,0 +1,10 @@
+AlongDesk
+Copyright (C) 2026 HaoW-Tao and AlongDesk contributors
+
+Project-authored source code, scripts and documentation are licensed under
+the GNU General Public License, version 3 only (SPDX: GPL-3.0-only).
+See LICENSE for the full terms. This program comes WITHOUT ANY WARRANTY.
+
+Windows components, generated COM interop assemblies, Microsoft SDK projections
+and .NET runtime components are not relicensed by this notice.
+See THIRD_PARTY.md and licenses/ for their sources and terms.

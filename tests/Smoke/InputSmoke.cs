@@ -1,0 +1,83 @@
+using System.Text.Json;
+using AlongDesk;
+using static AlongDesk.NativeDesktop;
+
+internal static class InputSmoke
+{
+    private static void Check(bool value, string message) { if (!value) throw new Exception(message); }
+    public static async Task RunAsync()
+    {
+        List<(Input Event, string Transport, bool Repeat)> recorded = [];
+        bool failUp = false;
+        InputSession inputs = new((events, transport, repeat, cancellation) =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (failUp && events.Any(e => e.Type == 1 && (e.Data.Keyboard.Flags & 2) != 0)) throw new IOException("fixture release failure");
+            recorded.AddRange(events.Select(e => (e, transport, repeat)));
+            return Task.CompletedTask;
+        });
+        InputKey shift = new(160, 0x2A, false, true), a = new(65, 0x1E, false, true);
+        await inputs.KeyDownAsync(shift, "sendInput", false, default);
+        Check(!inputs.Released && inputs.OwnsVirtualKey(16) && inputs.OwnsVirtualKey(160), "Held modifier ownership");
+        await inputs.KeyDownAsync(a, "rdp", false, default);
+        await inputs.KeyDownAsync(a, "rdp", true, default);
+        Check(recorded[^1].Repeat && recorded[^1].Transport == "rdp", "Explicit repeat uses held transport");
+        await inputs.UpAsync(a.Id);
+        Check(inputs.Owns(shift.Id) && !inputs.Owns(a.Id), "Convenience key release must preserve Shift");
+        int before = recorded.Count;
+        Check(!await inputs.UpAsync("mouse:right") && recorded.Count == before, "Unknown up must not emit input");
+        await inputs.MouseDownAsync("left", "sendInput", default);
+        Check(inputs.OwnsVirtualKey(1), "Mouse ownership across calls");
+        failUp = true;
+        Check(!await inputs.ReleaseAllAsync() && inputs.ReleaseFailed && inputs.Owns(shift.Id), "Failed release remains tracked");
+        Check(!inputs.OwnsVirtualKey(1), "Release failure must not skip the other held inputs");
+        failUp = false;
+        Check(await inputs.ReleaseAllAsync() && !inputs.ReleaseFailed && inputs.Released, "Pause retries pending release");
+        await inputs.KeyDownAsync(a, "rdp", false, default);
+        try { await inputs.KeyDownAsync(a, "sendInput", true, default); throw new Exception("transport changed while held"); }
+        catch (ApiException error) { Check(error.Code == "input_transport_conflict", "Transport conflict code"); }
+        await inputs.ReleaseAllAsync();
+        Check(recorded[^1].Transport == "rdp" && (recorded[^1].Event.Data.Keyboard.Flags & 2) != 0, "Release follows original transport");
+        await inputs.KeyDownAsync(a with { ScanMode = false }, "rdp", false, default);
+        string originalId = inputs.KeyIdForRelease(a with { ScanCode = 0x10 }, raw: false);
+        Check(originalId == a.Id, "Named key release keeps the scan code from before a layout change");
+        await inputs.UpAsync(originalId);
+        Check(recorded[^1].Event.Data.Keyboard.Scan == a.ScanCode &&
+            (recorded[^1].Event.Data.Keyboard.Flags & 8) != 0, "RDP virtual-key request stores its original scan-code up event");
+        using CancellationTokenSource cancelled = new(); cancelled.Cancel();
+        try { await inputs.KeyDownAsync(a, "sendInput", false, cancelled.Token); throw new Exception("cancelled down accepted"); }
+        catch (OperationCanceledException) { Check(inputs.Released, "Cancellation before dispatch must not acquire input"); }
+        JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
+        InputKey left = InputSession.Resolve(Json(new { key = "CONTROL_L", mode = "scanCode" }));
+        InputKey right = InputSession.Resolve(Json(new { key = "CONTROL_R", mode = "scanCode" }));
+        Check(left.ScanCode == right.ScanCode && !left.Extended && right.Extended && left.Id != right.Id, "Left/right control scan codes");
+        Check(InputSession.Resolve(Json(new { key = "KP_ENTER" })).Extended, "Keypad Enter");
+        Check(InputSession.Resolve(Json(new { key = "SHIFT" })).Id == InputSession.Resolve(Json(new { key = "SHIFT_L" })).Id, "Modifier alias has same physical identity");
+        Check((ScanKey(0x1E, false).Data.Keyboard.Flags & 8) != 0 && ScanKey(0x1E, false).Data.Keyboard.Key == 0, "Scan events use KEYEVENTF_SCANCODE and zero virtual key");
+        Check(RelativeMove(-3, 4).Data.Mouse.Flags == 1, "Relative move is not normalized absolute input");
+        RecordingRdp sink = new();
+        RdpInput rdp = new(() => sink);
+        rdp.Forward(Json(new { events = new object[] { new { kind = "move", x = 100, y = 80 },
+            new { kind = "button", button = "left", up = false, x = 100, y = 80 },
+            new { kind = "key", scanCode = 0x1D, extended = true, up = false, repeat = false } } }), false, 1920, 1080);
+        Check(!rdp.Released && sink.Events.SequenceEqual(["move:100:80", "button:0:True:100:80", "key:0:29:False:False:True"]), "RDP event kinds, physical code type, button mapping and remote pixels");
+        Check(rdp.ReleaseAll() && sink.Events[^2] == "button:0:False:100:80" && sink.Events[^1] == "key:0:29:True:False:True", "Host releases original RDP input on owner exit without marking key-up as a repeat");
+        int beforeInvalid = sink.Events.Count;
+        try
+        {
+            rdp.Forward(Json(new { events = new object[] { new { kind = "move", x = 100, y = 80 }, new { kind = "move", x = -1, y = 80 } } }), false, 1920, 1080);
+            throw new Exception("Invalid batch accepted");
+        }
+        catch (ArgumentException) { Check(sink.Events.Count == beforeInvalid, "Validate whole RDP batch before dispatch"); }
+        try { rdp.Forward(Json(new { events = new[] { new { kind = "key", scanCode = 30, extended = false, up = false, repeat = false } } }), true, 1920, 1080); throw new Exception("Paused input accepted"); }
+        catch (ApiException error) { Check(error.Code == "worker_paused", "Paused RDP gate"); }
+    }
+    private sealed class RecordingRdp : IRdpInputSink
+    {
+        public readonly List<string> Events = [];
+        public void SendMouseButtonEvent(int buttonType, bool down, uint x, uint y) => Events.Add($"button:{buttonType}:{down}:{x}:{y}");
+        public void SendMouseMoveEvent(uint x, uint y) => Events.Add($"move:{x}:{y}");
+        public void SendMouseWheelEvent(ushort rotation) => Events.Add($"wheel:{rotation}");
+        public void SendKeyboardEvent(int codeType, ushort keyCode, bool up, bool repeat, bool extended) => Events.Add($"key:{codeType}:{keyCode}:{up}:{repeat}:{extended}");
+    }
+}
