@@ -4,6 +4,12 @@
 
 Use **`-TestMode`** for every authorized live test. It locks login startup suppression and view only, including the tray menu. Login still uses a temporary service, display defaults and startup changes, and can disrupt main desktop audio. Live work requires separate scheduling.
 
+## Main audio
+
+`build.cmd` also runs `tests\AudioPolicy.cpp` with synthetic peaks, device switches, dependency changes and failed service stops. The managed checks cover `-SkipAudioCheck`, JSON parsing and refusal to repeat a restart. These cases do not play a tone or touch services.
+
+For a [real output check](../README.md#main-desktop-audio), run `out\ConsoleAudio.exe check` before connecting, during the session and after exit. Compare the endpoint, mute state, volume, app and output peaks. If recovery was approved, confirm the status of every affected service and rerun the check. Check actual playback and lighting separately. A successful process exit alone cannot verify physical sound.
+
 ## Offline checks
 
 From the source directory in an x64 VS developer prompt run the following commands.

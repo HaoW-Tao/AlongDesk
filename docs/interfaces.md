@@ -6,6 +6,8 @@ Applies to AlongDesk 0.9.1 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, a
 
 `session.status.sessionRoute` is always `"rdp"`. `host.capabilities.fullSession` reports `{installed,automation:false}` for the bundled Full launcher. `AlongDesk.exe --full` opens a separate connection dialog. Host RPCs stay on RDP. See [compatibility and upgrades](session-routes.md).
 
+The standalone [console audio check](../HeadlessSession/README.md#main-desktop-audio) measures the main desktop. Worker `audio.status` and `audio.sample` refer to the RDP child.
+
 ## Invocation and Pipe Transport
 
 ```powershell

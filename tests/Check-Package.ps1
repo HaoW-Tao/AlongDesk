@@ -13,7 +13,7 @@ foreach ($name in 'Private','Runs','App','native','tests') {
     if (Test-Path -LiteralPath (Join-Path $full $name)) { throw "Unexpected Full folder: $name" }
 }
 $files = @('HeadlessSession.exe','HeadlessSession.dll','HeadlessSession.deps.json',
-    'HeadlessSession.runtimeconfig.json','FullBroker.exe','FullHost.dll','Desk2K.dll')
+    'HeadlessSession.runtimeconfig.json','FullBroker.exe','FullHost.dll','Desk2K.dll','ConsoleAudio.exe')
 $diff = Compare-Object $files @(Get-ChildItem -LiteralPath "$full/out" -Name)
 if ($diff) { throw "Unexpected Full payload: $($diff.InputObject)" }
 $description = & "$root/alongdeskctl.exe" computer.describe | ConvertFrom-Json

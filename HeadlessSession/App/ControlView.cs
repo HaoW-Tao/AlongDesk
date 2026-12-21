@@ -48,7 +48,7 @@ sealed partial class ControlView : Form, IMessageFilter
         _ => requested==CaptureMode.Auto ? $"自动 → {engine}" : $"手选 {engine}"
     };
 
-    public ControlView(Sender output,int id,int targetHz,int actualHz,CaptureMode mode,bool readOnly,bool testMode)
+    public ControlView(Sender output,int id,int targetHz,int actualHz,CaptureMode mode,bool readOnly,bool testMode,bool silent)
     {
         channel=output;
         session=id;
@@ -85,7 +85,11 @@ sealed partial class ControlView : Form, IMessageFilter
         ClientSizeChanged+=(_,_)=>{ LayoutView(); if(WindowState==FormWindowState.Minimized)Release(); };
         DpiChanged+=(_,_)=>LayoutView();
         Deactivate+=(_,_)=>Release();
-        Shown+=(_,_)=>{ LayoutView(); poll.Start(); Attach(); };
+        Shown+=(_,_)=>{
+            LayoutView(); poll.Start(); Attach();
+            if(silent)tray.ShowBalloonTip(5000,"主桌面输出为零",
+                "按 F12 或右击托盘图标，选择「检查主桌面声音」可尝试恢复。",ToolTipIcon.Warning);
+        };
         poll.Tick+=(_,_)=>{ TickDisplay(); if(!closing && !asking)TickCheck(); };
         FormClosing+=ClosingView;
         FormClosed+=(_,_)=>done.TrySetResult();
@@ -119,6 +123,14 @@ sealed partial class ControlView : Form, IMessageFilter
         menu.Items.Add(viewOnlyItem);
         menu.Items.Add(showItem);
         menu.Items.Add(linkItem);
+        var sound=menu.Items.Add("检查主桌面声音…",null,async (_,_)=>{
+            if(asking || state==State.Ending || check!=null)return;
+            asking=true;
+            Release();
+            RestoreWindow();
+            try { await ConsoleAudio.Inspect(this,"viewer"); }
+            finally { asking=false; }
+        });
         if(testMode)AddCheckMenu();
         var actions=new ToolStripMenuItem("发送组合键到第二桌面");
         actions.DropDownItems.Add("开始菜单",null,(_,_)=>Chord(0x5B,true));
@@ -148,6 +160,7 @@ sealed partial class ControlView : Form, IMessageFilter
             showItem.Text=Visible && WindowState!=FormWindowState.Minimized?"隐藏到托盘（保持当前状态）":"显示窗口";
             linkItem.Text=state==State.Detached?"重连原桌面":"断开预览（保留应用）";
             linkItem.Enabled=state!=State.Detaching && check==null;
+            sound.Enabled=check==null;
             UpdateCheckMenu();
             actions.Enabled=!viewOnly && state==State.Showing;
         };

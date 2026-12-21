@@ -46,7 +46,7 @@ try {
     $out = Join-Path $full 'out'
     dotnet publish HeadlessSession/App/HeadlessSession.csproj -c Release --nologo -o $out -p:ContinuousIntegrationBuild=true -p:AppHostRelativeDotNet=../../../runtime
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed: HeadlessSession' }
-    foreach ($name in @('FullBroker.exe','FullHost.dll','Desk2K.dll')) {
+    foreach ($name in @('FullBroker.exe','FullHost.dll','Desk2K.dll','ConsoleAudio.exe')) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/out/$name") -Destination $out
     }
     foreach ($name in @('Open.ps1','Open Desktop.cmd','Connect Directly.cmd','View Only Test.cmd',

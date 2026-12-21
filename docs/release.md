@@ -24,7 +24,7 @@ dotnet build .\AlongDesk.sln -c Release
 
 ## CI and Live Child-Session Harnesses
 
-CI builds both routes and runs `tests/Smoke`, `HeadlessSession/tests/Checks.csproj` and `tests/Check-Package.ps1 -Package <stage>` without signing in. Full runs from `HeadlessSession/Runs/Full-<id>` using the shared runtime three directories above. Only the seven published payload files enter the run directory. The `RdpFrameBuffer` smoke group uses a fake control property. Its scope and the outstanding real-session checks are listed in [RDP Child Session compatibility](rdp-child-session.md).
+CI builds both routes and runs `tests/Smoke`, `HeadlessSession/tests/Checks.csproj` and `tests/Check-Package.ps1 -Package <stage>` without signing in. Full runs from `HeadlessSession/Runs/Full-<id>` using the shared runtime three directories above. The eight staged files include the native `ConsoleAudio.exe` helper. Its build runs audio policy tests with simulated meters and services. The `RdpFrameBuffer` smoke group uses a fake control property. Its scope and the outstanding real-session checks are listed in [RDP Child Session compatibility](rdp-child-session.md).
 
 Live child-session tests are opt-in local operations on a prepared interactive Windows machine:
 

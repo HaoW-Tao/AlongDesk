@@ -5,12 +5,13 @@ param(
     [switch]$ViewOnly,
     [switch]$AutoConnect,
     [switch]$TestMode,
+    [switch]$SkipAudioCheck,
     [switch]$Elevated
 )
 $ErrorActionPreference='Stop'
 try {
     $files=@('HeadlessSession.exe','HeadlessSession.dll','HeadlessSession.deps.json',
-             'HeadlessSession.runtimeconfig.json','FullBroker.exe','FullHost.dll','Desk2K.dll')
+             'HeadlessSession.runtimeconfig.json','FullBroker.exe','FullHost.dll','Desk2K.dll','ConsoleAudio.exe')
     $out=Join-Path $PSScriptRoot 'out'
     foreach($item in $files){
         if(![IO.File]::Exists((Join-Path $out $item))){throw "缺少 out\$item。请先在本目录完成 build.cmd 构建。"}
@@ -24,6 +25,7 @@ try {
         if($ViewOnly){$options+=' -ViewOnly'}
         if($AutoConnect){$options+=' -AutoConnect'}
         if($TestMode){$options+=' -TestMode'}
+        if($SkipAudioCheck){$options+=' -SkipAudioCheck'}
         $proc=Start-Process "$env:windir\$sys\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $options -Verb RunAs -WindowStyle Hidden -WorkingDirectory $PSScriptRoot -PassThru -Wait
         exit $proc.ExitCode
     }
@@ -58,6 +60,7 @@ try {
         if($ViewOnly){$options+=' --view-only'}
         if($AutoConnect){$options+=' --auto-connect'}
         if($TestMode){$options+=' --test-mode'}
+        if($SkipAudioCheck){$options+=' --skip-audio-check'}
         $client=Start-Process -FilePath (Join-Path $work 'HeadlessSession.exe') -ArgumentList $options -WorkingDirectory $work -PassThru -Wait -WindowStyle Normal
         $result=$client.ExitCode
         if($result -and !(Test-Path -LiteralPath (Join-Path $work 'reported'))){

@@ -4,7 +4,28 @@
 
 This is the experimental manual viewer in [AlongDesk](../README.md). Open the bundled connection dialog from **Full desktop (experimental)…** or `AlongDesk.exe --full`. Automation stays on RDP. The integrated build passed offline checks. Live sign-in remains unverified.
 
-> **The main desktop may lose sound.** On the prototype machine this persisted after sign-out. A previous Windows Audio restart also restarted ASUS lighting. This project does not restart those services or attempt audio repair.
+> **Main audio loss can persist after sign-out.** Choose **检查主桌面声音…** on the connection page or in the F12 menu. The viewer asks before restarting services.
+
+## Main desktop audio
+
+By default the manager checks after a successful connection and at exit. Clear the checkbox or pass `-SkipAudioCheck` to `Open.ps1` to disable both checks. The viewer warns on a silent result after login. At exit, it offers recovery if the probe twice sees its own signal and zero output. Manual checks work without login. Each sample plays a quiet half-second tone and reads meters without recording, switching devices or changing volume or mute. The manager writes results to `host.log`.
+
+The standalone helper below emits one JSON line. `check` works without elevation. `repair` requires elevation and explicit restart approval. It checks the signal again and needs a separate authorization for each running dependent service. Use the second command only if `dependents` includes `LightingService` and its restart was approved. Omit `--allow-dependent` when there are no running dependents.
+
+```powershell
+.\out\ConsoleAudio.exe check
+.\out\ConsoleAudio.exe repair --allow-dependent LightingService
+```
+
+| Exit | `status` | Meaning |
+| --- | --- | --- |
+| 0 | `output` | Default device has a signal. Other apps may contribute. Confirm the physical speakers separately |
+| 1 | `silent` | Two measurements with a probe signal and zero output |
+| 2 / 3 | `muted` / `unknown` | Muted, volume zero or inconclusive. Restart skipped |
+| 4 | `approvalRequired` | Running dependents lack approval. No service stopped |
+| 5 / 64 | `error` / no output | Operation failed or arguments invalid |
+
+Restarting Windows Audio briefly interrupts system playback and recording. Some apps may need reopening and ASUS lights may come back on. The helper stops only approved running dependents and attempts to restore them in reverse order. Verify `status`, `appPeak`, `outputPeak`, `restarted` and `restoreFailed`. Check any unresolved services in Windows Services. Recovery may work only after Full sign-out and cannot prevent recurrence.
 
 ## Choose a capture method
 

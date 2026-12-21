@@ -4,7 +4,7 @@ enum CaptureMode { Auto, DXGI, WGC }
 enum Command { Start=1, Move, Button, Wheel, Key, Release, Detach, Stop, SetViewOnly }
 enum Reply { Engine=1, Failed, Detached }
 
-internal sealed record LaunchOptions(CaptureMode Capture, int Hz, bool ViewOnly, bool AutoConnect, bool TestMode)
+internal sealed record LaunchOptions(CaptureMode Capture, int Hz, bool ViewOnly, bool AutoConnect, bool TestMode, bool CheckAudio)
 {
     public static readonly int[] Rates = [120,144,240,333];
     public static LaunchOptions? Parse(string[] args)
@@ -14,9 +14,10 @@ internal sealed record LaunchOptions(CaptureMode Capture, int Hz, bool ViewOnly,
             !string.Equals(args[1],mode.ToString(),StringComparison.OrdinalIgnoreCase) ||
             !int.TryParse(args[2],out int hz) || !Rates.Contains(hz)) return null;
         var flags = args[3..];
-        if (flags.Any(f => f is not ("--view-only" or "--auto-connect" or "--test-mode"))) return null;
+        if (flags.Any(f => f is not ("--view-only" or "--auto-connect" or "--test-mode" or "--skip-audio-check"))) return null;
         bool test = flags.Contains("--test-mode");
-        return new(mode,hz,test || flags.Contains("--view-only"),flags.Contains("--auto-connect"),test);
+        return new(mode,hz,test || flags.Contains("--view-only"),flags.Contains("--auto-connect"),test,
+            !flags.Contains("--skip-audio-check"));
     }
 
     public bool SuppressStartup(bool selected) => TestMode || selected;

@@ -15,6 +15,8 @@
 
 **Full login can interrupt main desktop audio even after sign-out.** It uses experimental Windows exports, elevation, a temporary service and temporary display settings. Avoid overlapping logins while either route suppresses shared startup items. Both desktops share the user profile. Save work before ending a session. See the [Full guide](../HeadlessSession/README.md) for controls and recovery.
 
+Use `HeadlessSession\out\ConsoleAudio.exe check` to check main desktop output without a login. Full checks after connecting and at exit by default. `-SkipAudioCheck` disables both. The [recovery prompt](../HeadlessSession/README.md#main-desktop-audio) lists the running services that would also restart. This does not change RDP redirection or audio sampling.
+
 The toolbar opens the Full connection dialog without logging in or changing the RDP target. The standalone `--full` switch takes no other Host flags. To preselect capture and refresh rate, run `powershell.exe -NoProfile -File .\HeadlessSession\Open.ps1 -Capture WGC -Hz 120 -ViewOnly`. Use `-TestMode` for locked view-only checks. Full never becomes the target of `session.*`, `computer.*` or `host.quit`. There is no automatic route switch.
 
 ## Upgrading from 0.9.0

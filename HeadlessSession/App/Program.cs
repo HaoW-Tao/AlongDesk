@@ -32,12 +32,16 @@ static class Program
         return $"{message}\n返回码 {result}。{Alternative}";
     }
 
-    internal static string? WindowsError()
+    internal static string? CreationRecord()
     {
-        string path = Path.Combine(Route.Root, "broker.log");
-        string? line = File.Exists(path) ? File.ReadLines(path).FirstOrDefault(l => l.StartsWith("create=0 ")) : null;
-        return line?.Split(' ').FirstOrDefault(s => s.StartsWith("error="))?[6..];
+        string path=Path.Combine(Route.Root,"broker.log");
+        try { return File.ReadLines(path).FirstOrDefault(line=>line.StartsWith("create=")); }
+        catch(IOException) { return null; }
+        catch(UnauthorizedAccessException) { return null; }
     }
+
+    internal static string? WindowsError() =>
+        CreationRecord()?.Split(' ').FirstOrDefault(s=>s.StartsWith("error="))?[6..];
 
     static string CreateFailure()
     {
@@ -102,6 +106,7 @@ sealed class ConnectForm : Form
     readonly ComboBox rate = new() { DropDownStyle=ComboBoxStyle.DropDownList };
     readonly CheckBox viewOnly = new() { Text="仅查看", AutoSize=true };
     readonly CheckBox suppress = new() { Text="登录时跳过常规自启动项", Checked=true, AutoSize=true };
+    readonly CheckBox audio = new() { Text="登录和结束时检查主桌面声音（轻声测试）", AutoSize=true };
     readonly TextBox password = new() { UseSystemPasswordChar=true, PlaceholderText="当前 Windows 账户密码（非 PIN）" };
     readonly Button connect = new() { Text="连接桌面" };
     readonly Label status = new() { ForeColor=Color.Firebrick };
@@ -121,7 +126,7 @@ sealed class ConnectForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new(556,482);
+        ClientSize = new(556,510);
         void Place(Control item,int x,int y,int width,int height=32)
         {
             item.SetBounds(x,y,width,height);
@@ -151,12 +156,28 @@ sealed class ConnectForm : Form
         viewOnly.Enabled=suppress.Enabled=!options.TestMode;
         Place(suppress,24,269,262);
         Place(viewOnly,292,269,125);
-        status.Text="本机曾在登录后出现主桌面失声，注销后仍可能持续。\n程序不会重启音频或灯效服务。";
+        audio.Checked=options.CheckAudio;
+        Place(audio,24,304,500);
+        status.Text="Full 可能导致主桌面失声。也可从预览菜单检查声音。\n重启音频服务前会列出受影响的服务并请求确认。";
         if(options.TestMode)status.Text+="\n只读测试锁定自启动抑制和仅查看，可在预览菜单启动三模式检查。";
-        Place(status,24,313,512,88);
+        Place(status,24,346,512,88);
         var cancel = new Button { Text="取消" };
-        Place(cancel,294,420,100,36);
-        Place(connect,406,420,124,36);
+        var sound = new Button { Text="检查主桌面声音…" };
+        Place(sound,24,448,182,36);
+        Place(cancel,294,448,100,36);
+        Place(connect,406,448,124,36);
+        sound.Click+=async (_,_)=>{
+            if(busy)return;
+            busy=true;
+            sound.Enabled=connect.Enabled=clear.Enabled=false;
+            try { await ConsoleAudio.Inspect(this,"manual"); }
+            finally {
+                busy=false;
+                sound.Enabled=true;
+                connect.Enabled=support==0;
+                UpdateCredentialControls();
+            }
+        };
         AcceptButton=connect;
         CancelButton=cancel;
         cancel.Click+=(_,_)=>Close();
@@ -276,7 +297,13 @@ sealed class ConnectForm : Form
                 }
                 finally { save=null; }
                 var channel=new Sender(pipe,new InputPolicy(options.TestMode,readOnly));
-                using var viewer=new ControlView(channel,peer.Session,hz,peer.Hz,requested,readOnly,options.TestMode);
+                AudioReport? initial=null;
+                if(audio.Checked) {
+                    status.Text="正在检查主桌面声音…";
+                    initial=await ConsoleAudio.Measure("connected");
+                }
+                using var viewer=new ControlView(channel,peer.Session,hz,peer.Hz,requested,readOnly,options.TestMode,
+                    initial?.CanRepair==true);
                 Hide();
                 await viewer.Run();
                 status.Text="等待会话退出并核对清理结果…";
@@ -297,6 +324,13 @@ sealed class ConnectForm : Form
                     {
                         Result=await lifetime;
                         Route.Note("host.log",$"serviceResult={Result}");
+                        // A successful Windows login can affect audio even if the seat never connected.
+                        if(audio.Checked && (handshake.IsCompletedSuccessfully ||
+                            Program.CreationRecord()?.StartsWith("create=1 ")==true)) {
+                            if(!Visible)Show();
+                            status.Text="正在复查主桌面声音…";
+                            await ConsoleAudio.Inspect(this,"exit",automatic:true);
+                        }
                         if(Result!=0)
                         {
                             if(usedSaved && Result==32)

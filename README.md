@@ -4,7 +4,7 @@
 
 AlongDesk 0.9.1 offers two ways to open a second desktop. **Connect desktop** uses the RDP child session by default, retaining 0.9.0 preferences, credentials and automation. Existing integrations can keep using `alongdeskctl.exe`, the SDK or MCP.
 
-**Full desktop (experimental)…** or `AlongDesk.exe --full` opens a [separate manual viewer](HeadlessSession/README.md) with its own login and no Worker API. Signing in can disrupt main desktop audio even after sign-out.
+**Full desktop (experimental)…** or `AlongDesk.exe --full` opens a [separate manual viewer](HeadlessSession/README.md) with its own login and no Worker API. Full can interrupt main audio even after sign-out. Use **检查主桌面声音…** on the connection page or in the viewer menu, or run `HeadlessSession\out\ConsoleAudio.exe check`. [Audio checks and recovery](HeadlessSession/README.md#main-desktop-audio) require no Full login.
 
 ## RDP preview options
 

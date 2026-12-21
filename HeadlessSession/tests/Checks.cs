@@ -152,6 +152,14 @@ static class Checks
 
     static void Main()
     {
+        Expect(LaunchOptions.Parse(["--connect","Auto","144"])!.CheckAudio,"audio check default");
+        Expect(!LaunchOptions.Parse(["--connect","Auto","144","--skip-audio-check"])!.CheckAudio,"audio opt out");
+        var audio=AudioReport.Parse("""{"status":"silent","appPeak":0.00128,"outputPeak":0,"volume":0.39,"restarted":false,"error":"0x00000000","dependents":["LightingService"],"restoreFailed":[]}""");
+        Expect(audio.CanRepair && audio.Dependents.SequenceEqual(["LightingService"]),"show affected service");
+        foreach(string status in new[]{"muted","unknown","output","approvalRequired","error"})
+            Expect(!(audio with {Status=status}).CanRepair,"never restart on "+status);
+        Expect(!(audio with {Restarted=true}).CanRepair,"no restart loop");
+        Expect((audio with {RestoreFailed=["Example"]}).Details.Contains("Example"),"report failed restoration");
         OptionsAndInput();
         StartupCases();
         InputState();
