@@ -1,8 +1,8 @@
 # Keyboard, Mouse, IME, and RDP Input
 
-[README](../README.md) · [Worker Interface](executor-interface.md) · [Managed Agent Protocol](computer-agent.md)
+**English** · [简体中文](input.zh-CN.md) · [README](../README.md) · [Worker Interface](executor-interface.md) · [Managed Agent Protocol](computer-agent.md)
 
-Applies to AlongDesk 0.9.0 (protocol `0.9`). Ensure the child desktop is `ready` (with the Host running on the interactive `WinSta0\Default` desktop) before starting a Worker and selecting a target window. Pointer coordinates use pixels from the latest `window.capture` PNG.
+Applies to AlongDesk 0.9.1 (protocol `0.9`). Ensure the child desktop is `ready` (with the Host running on the interactive `WinSta0\Default` desktop) before starting a Worker and selecting a target window. Pointer coordinates use pixels from the latest `window.capture` PNG.
 
 ## 1. Two Input Transports
 

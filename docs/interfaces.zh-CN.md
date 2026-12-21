@@ -2,7 +2,9 @@
 
 [English](interfaces.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md) · [命名约定](interface-naming.zh-CN.md)
 
-适用 AlongDesk 0.9.0（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。
+适用 AlongDesk 0.9.1（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。
+
+`session.status.sessionRoute` 固定为 `"rdp"`。`host.capabilities.fullSession` 返回 `{installed,automation:false}`，只检测发行包内的 Full 入口。`AlongDesk.exe --full` 打开独立连接页。现有 RPC 不会切换到 Full。[兼容性与升级](session-routes.zh-CN.md)
 
 ## 调用方式
 
@@ -62,6 +64,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `inputMethod.list` | `{"sessionId":42}` | 列出子桌面键盘布局、TSF 文字服务及当前活动项 |
 | `inputMethod.set` | `sessionId,id[,locked:true,scope:"session"\|"worker",clear:false]` | 激活或锁定指定输入法（支持 `"plainLayout"` 按需加载美式英文布局，或 `"none"`/`clear:true` 解除）；无需暂停 Worker，仅要求当前无未释放输入 |
 | `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, summonToCurrentDesktop` | 查询或切换查看窗模式、透明鼠标穿透悬浮窗、局部裁切与暂停接管 |
+| `viewer.benchmark` | `fps?, modes?` | 在可见且空闲的子桌面上[对比画面](#查看窗画面对比)，命令行超时建议设为 75 秒。 |
 | `profile.list` / `profile.delete` | `{"name":"..."}` | 列出或删除按 `profileName` 隔离的应用配置目录 |
 | `session.connect` | `[password, remember:true, prompt:true, clearSavedPassword:false]` | 创建或重连子会话（自动适配空密码、DPAPI 已存凭据及 Microsoft 账户凭据） |
 | `settings.get` | `{}` | 当前运行设置、配置文件路径、读取错误及当次应用的启动策略 |
@@ -101,6 +104,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `viewOnly` | 查看窗口是否拦截人工键鼠转发（不影响子会话 Worker） |
 | `redirectAudio` / `enableAudioTap` | 扬声器声音开关与静默音频采样开关（`enableAudioTap` 重连生效后改 `redirectAudio` 可即时静音/取消静音宿主进程） |
 | `appliedRedirectAudio` / `audioReconnectRequired` | 当前连接声音配置与是否需重连生效 |
+| `enableFrameBufferRedirection` / `frameBufferRedirection` | 保存的选择及[本次连接的 FBR 状态](#rdp-帧缓冲区重定向) |
 | `enableFrameStream` / `inputMethodPolicy` | 是否允许 WGC 共享内存流，以及新子会话默认输入法策略（默认 `"preserve"`） |
 | `language` | 宿主界面语言（`zh-CN` 或 `en`） |
 | `connectTimeoutSeconds` / `connectionStartedAt` / `connectionTimedOut` | 连接等待提醒阈值（`5..300` 秒，默认 `60`）及当次计时状态 |
@@ -147,6 +151,10 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
   "connectTimeoutSeconds": 60,
   "redirectClipboard": false,
   "redirectAudio": false,
+  "enableFrameBufferRedirection": null,
+  "gpuPreview": false,
+  "gpuPreviewMode": "wgc",
+  "rdpFrameIntervalMs": 0,
   "language": "zh-CN",
   "desktopWidth": 1920,
   "desktopHeight": 1080,
@@ -182,6 +190,55 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 - `desktopWidth` / `desktopHeight`：默认 `1920×1080`（宽 `640..8192`，高 `480..8192`），`smartSizing` 默认 `true`；已就绪连接保存新尺寸时会通过 [IMsRdpClient9.UpdateSessionDisplaySettings](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclient9) 动态调整分辨率。
 - `alongdeskctl session.wait --timeout 60`：CLI 客户端轮询等待方法（可绑定预期 `instanceId` 与 `sessionId`），不自动创建会话。
 
+### 查看窗画面对比
+
+从主会话运行 `alongdeskctl.exe viewer.benchmark --params '{"fps":144}' --timeout 75`。仅在已连接的空闲子桌面运行。可选 `fps` 为 60、120、144（默认）或 240。可选 `modes` 为不重复的非空数组，默认 `["rdp","wgc","dxgi","dxgiSync","eco"]`。每档预热后采样 3 秒，使用同一个连接、分辨率、FBR 和帧间隔。测试中可从 `session.status.preview.benchmarkMode` 查询当前档，隐藏查看窗可取消。需要可见、无遮挡、不透明、无裁切的智能缩放窗口。禁止自动化或手工接管并行。测试期间显示滚动图并临时仅查看，结束恢复原预览。命令不保存设置。
+
+结果含目标帧率、子显示器 Hz、连接偏好、窗口与子桌面尺寸。每个 `results` 项中，`sourceFps` 为实际提交速率，`visibleFps` 按桌面合成中匹配的不同帧号计数，`medianMs` 和 `p95Ms` 统计提交至主桌面合成的毫秒数，`missed` 为读屏合并更新数。仅取样标记条，不保存截图。遮挡、取样失败、回退等会标记 `error`，保留该行并跳过其无效测量值。
+
+`rdpInputFps`、`rdpOutputFps` 和 `serverSkippedFps` 为 RemoteFX 图形输入、输出与服务端跳帧率。图形输入与键鼠无关。计数器不可用或有多个实例时相应列为空。`cpuPercent` 为整机 CPU，`gpuPercent` 为最忙 GPU 引擎的利用率，包含测试工具及其他应用。`highestVisibleFps` 与 `lowestP95Ms` 分别为所有有效结果中的最高可见帧率和最低 P95 延迟，含省电档。无有效数据时对应字段为空。没有帧率门槛，所有并列项均标出。为兼容旧客户端，保留 `recommended` 字段，值为 `null`。用 `settings.set` 显式采用选定模式。
+
+### GPU 预览和 RDP 连接帧间隔
+
+`settings.set` 接受 `gpuPreview` 布尔值和 `rdpFrameIntervalMs` 整数。前者保存后实时切换。后者可选 0（系统默认）、15、8、4、3，非零时在连接和重连时临时修改机器级帧间隔。重连保留桌面应用，自动化 Worker 需要重新启动。两个字段均可省略。示例 `{"gpuPreview":true,"rdpFrameIntervalMs":0}`。
+
+可用 `settings.set {"gpuPreview":true,"gpuPreviewMode":"eco","viewOnly":true}` 实时切换。`gpuPreviewMode` 支持 `wgc`（默认）、`dxgi`（立即提交）、`dxgiSync`（同步提交）、`eco`（WGC 仅查看省电）。仅最后一档在仅查看、无 Worker、未接管且输入已释放时请求暂停原生画面。可能降帧或丢失子窗口焦点。退出条件后恢复输出。
+
+`settings.get`、`settings.set` 和 `session.status` 返回 `result.preview`。查看 `gpuRequested`、`gpuPreviewMode`、`path`（`rdp` 或 `gpu`）、`activeMode`（首帧前及原生路径为 null）、`starting`、`fallback`、`inputReleased`。`rdpPauseRequested` 仅记录控件请求，判断实际停帧需采样 RDP 输出。DXGI 出错后优先试 WGC，`fallback` 保留失败原因。隐藏、裁切、幽灵窗或关闭智能缩放时回到 RDP。可订阅 `preview.started`、`preview.dxgiFailed` 和 `preview.fallback`。
+
+`presentedFrames` 是本次 GPU 预览已提交的帧数，`refreshHz` 为子显示器报告值。两者均无法单独证明可见帧率。`rdpFrameIntervalMs` 为偏好，`interval` 包含 `state`（idle/default/requested/fallback）、本次请求 `requested`、是否待恢复 `held` 和 `error`。详见[实测](rdp-child-session.zh-CN.md)。
+
+### RDP 帧缓冲区重定向
+
+修改前先确认 `session.status` 返回 `result.frameBufferRedirection`。旧版 Host 可能忽略不认识的字段。主会话可传入以下任一值。省略字段会保留原选择，字符串和数字无效。
+
+| `settings.set` 参数 | 下次连接的行为 |
+| --- | --- |
+| `{"enableFrameBufferRedirection":null}` | 系统默认。旧配置缺少此项也按默认处理，不访问可选属性。 |
+| `{"enableFrameBufferRedirection":true}` | 请求 RDP 控件启用重定向。 |
+| `{"enableFrameBufferRedirection":false}` | 明确请求 RDP 控件关闭重定向。 |
+
+`settings.get` 和 `settings.set` 在 `result.settings.enableFrameBufferRedirection` 返回偏好，`session.status` 在 `result.enableFrameBufferRedirection` 返回偏好。三者都返回 `result.frameBufferRedirection`。另可从 `host.capabilities` 的 `session` 及 `transport.connected` 事件数据中读取它。连接就绪后请再次查询最终读回值。
+
+```json
+{"state":"verified","requested":true,"applied":true,"reconnectRequired":true}
+```
+
+上例中本次请求开启，控件读回为开，随后用户改了偏好。`reconnectRequired` 只比较已保存的选择与本次连接请求，无法据此判断设置是否被拒绝，也不会触发自动重连。`requested` 为本次请求，默认或空闲时为 null。`applied` 为连接后实际读回的布尔值，没有可靠读数时为 null。
+
+| `state` | 含义 |
+| --- | --- |
+| `idle` | 当前没有可报告的连接请求。断开或出错时清空上次状态。 |
+| `default` | 本次未指定开关。 |
+| `unavailable` | 初次读取失败或返回非布尔值，跳过写入。 |
+| `fallback` | 写入失败或连接前无法确认，换用默认设置的新控件。 |
+| `pending` | 连接前写入并读回一致，等待连接后确认。 |
+| `verified` | 连接后读回与请求一致。 |
+| `mismatch` | 连接后读回与请求不符，实际读数见 `applied`。 |
+| `unknown` | 连接后读取失败或返回非布尔值。 |
+
+读回只能反映控件属性。实际图形通道、帧率和闪屏还要另行验证。读回不符或未知时继续保留连接，Host 不会为了 FBR 重试登录。详见[操作说明](usage.zh-CN.md#rdp-帧缓冲区重定向)和[验证范围](rdp-child-session.zh-CN.md)。
+
 ### 查看窗口与动态分辨率
 
 | method | params | 行为 |
@@ -196,7 +253,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 
 向 `event.read` 传入 `{"after":0,"waitMs":5000}`，返回 `instanceId`、`events`、`next`、`latest`、`truncated`、`timedOut`，下次调用将 `next` 作为 `after`。宿主内存保留最近 `128` 条事件（单次最多返回 `32` 条，`waitMs` 范围 `0..25000`）。
 
-事件类型包括：`session.state`、`session.changed`、`session.wait_timeout`、`settings.changed`、`transport.connected`、`transport.disconnected`、`display.requested`、`display.changed`、`viewer.shown`、`viewer.hidden`、`viewer.changed`、`takeover.changed`、`inputMethod.changed`、`audio.muted`、`profile.deleted`、`process.launch_requested`、`startup.active`、`startup.restored`、`startup.restore_failed`、`windows.session_changed`。
+事件类型包括：`session.state`、`session.changed`、`session.wait_timeout`、`settings.changed`、`transport.connected`、`transport.disconnected`、`display.requested`、`display.changed`、`preview.started`、`preview.fallback`、`viewer.shown`、`viewer.hidden`、`viewer.changed`、`takeover.changed`、`inputMethod.changed`、`audio.muted`、`profile.deleted`、`process.launch_requested`、`startup.active`、`startup.restored`、`startup.restore_failed`、`windows.session_changed`。
 
 ## 双向消息（`message.send / receive / ack`）
 

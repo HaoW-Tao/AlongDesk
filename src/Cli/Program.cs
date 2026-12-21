@@ -19,11 +19,15 @@ if (args.Length == 0 || args.Contains("--help"))
         session.status       会话、连接、窗口与启动状态
         session.connect      创建或重新连接子会话（异步，随后查询状态）
         session.wait         等待子会话就绪；超时只停止等待，不改会话
-        settings.get         读取持久配置和当前运行设置
+        settings.get         读取持久配置及当前连接的 frameBufferRedirection 状态
         settings.set         保存语言、分辨率、缩放、输入法策略、查看窗口模式等配置
+                             enableFrameBufferRedirection 取 true、false 或 null（系统默认），下次连接应用
+                             gpuPreview 为布尔值，实时切换。rdpFrameIntervalMs 为 0（系统默认）、15、8、4 或 3
+                             非默认帧间隔在连接和重连时临时改变机器设置，实际路径见 session.status 的 preview
         profile.list         列出按 profileName 隔离的应用配置目录
         profile.delete       删除指定的隔离配置目录
         viewer.get / set     查询或设置查看窗口模式 (normal/pip/ghost)、裁切、置顶、透传与接管
+        viewer.benchmark     对比当前连接的画面模式（保持窗口可见，建议 --timeout 75）
         worker.bridge        常驻 stdio JSON-RPC 桥接（直连执行器通道，供 Python/非 .NET 调用）
         session.disconnect   断开连接，保留子会话程序
         session.logoff       注销子会话，结束其中的程序
@@ -108,7 +112,8 @@ try
     if (local && args.Contains("--host-session"))
         throw new ArgumentException("Local diagnostics do not accept --host-session.");
     PipeClient client = new(hostSessionId);
-    if (method is "computer.describe" or "host.start") InteractiveDesktopLauncher.RegisterInstallation();
+    // Only a non-portable Host owns installation discovery. The CLI can be run
+    // from an unpacked test bundle while a different installation is active.
     object result = method.StartsWith("computer.", StringComparison.Ordinal)
         ? await ComputerGateway.CallAsync(hostSessionId, method, document.RootElement, null, cancellation.Token)
         : method == "diagnostic.export" ? DiagnosticBundle.Export(document.RootElement, cancellation.Token)

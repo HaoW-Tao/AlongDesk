@@ -1,8 +1,10 @@
 # Third-Party Components
 
-[README](README.md)
+**English** · [简体中文](THIRD_PARTY.zh-CN.md) · [README](README.md)
 
 Project-authored source code, scripts, and documentation are licensed under **GPL-3.0-only**, copyright 2026 HaoW-Tao and AlongDesk contributors. See [LICENSE](LICENSE) and [COPYRIGHT](COPYRIGHT). The project license does not relicense Microsoft components.
+
+The RDP preview library and [Full module](HeadlessSession/THIRD_PARTY.md) use C++/WinRT and statically linked MSVC runtime code.
 
 | Component | Source and usage | Terms / notices |
 | --- | --- | --- |

@@ -1,12 +1,14 @@
 # Starting and Using AlongDesk
 
-[README](../README.md) · [Host & CLI Reference](interfaces.md) · [Input & IME](input.md) · [Agent Runbook](../SKILL.md)
+**English** · [简体中文](usage.zh-CN.md) · [README](../README.md) · [Host & CLI Reference](interfaces.md) · [Input & IME](input.md) · [Agent Runbook](../SKILL.md)
 
-Applies to AlongDesk 0.9.0.
+Applies to AlongDesk 0.9.1.
+
+This guide covers the default RDP route. **Full desktop (experimental)…** and `AlongDesk.exe --full` open a separate manual viewer. Full login may cause persistent main desktop audio loss. See [session routes and upgrades](session-routes.md).
 
 ## 1. Extract and Launch
 
-Extract `AlongDesk-0.9.0-win-x64.zip` into its own folder on Windows 10 or Windows 11 (x64). The Host (`AlongDesk.exe`), CLI (`alongdeskctl.exe`), Worker (`alongdesk-worker.exe`), MCP Server (`alongdesk-mcp.exe`), and bundled examples share the included .NET 10 desktop runtime under `runtime/`.
+Extract `AlongDesk-0.9.1-win-x64.zip` into its own folder on Windows 10 or Windows 11 (x64). The Host (`AlongDesk.exe`), CLI (`alongdeskctl.exe`), Worker (`alongdesk-worker.exe`), MCP Server (`alongdesk-mcp.exe`), and bundled examples share the included .NET 10 desktop runtime under `runtime/`.
 
 Right-click `AlongDesk.exe` on your main desktop and choose **Run as administrator** (or run `alongdeskctl.exe host.start` when invoking from a restricted terminal so the Host starts on `WinSta0\Default`). Opening the Host displays the management window without connecting automatically.
 
@@ -39,6 +41,34 @@ To launch and connect in one command from an elevated PowerShell:
 `--audio` enables playback and `--no-audio` mutes for that run (saving Settings afterward persists current values).
 
 Use **Launch app…** on the toolbar for normal privileges, or its dropdown **Launch as administrator…** for elevation. When a Worker is active, use **Pause and take over**, **Resume automation**, or **Stop automation**. Use **Child input method…** to switch layouts or text services for the current connection (see [Keyboard, Mouse, IME & RDP](input.md)).
+
+### RDP frame buffer redirection
+
+Leave **Settings → RDP frame buffer redirection (FBR)** at **System default** to keep the original viewer path. Select **On** to try redirection or **Off** to request that the control disable it. Click **Save**. The current connection stays up.
+
+To apply a change, save work and pause automation before choosing **Disconnect (keep apps)**. Wait for disconnection, then choose **Connect desktop** and wait for **Ready**. Disconnect stops the Worker. Hiding the viewer keeps the current connection and setting.
+
+The status bar shows the control's readback for explicit requests. A missing or rejected property uses the default path. An unknown or mismatched readback leaves the session connected. To revert, select **System default** and reconnect when convenient. [Readback details](interfaces.md#rdp-frame-buffer-redirection) explain the limits of this signal.
+
+For manual control, activate the viewer and click inside the desktop with **View only** off. If automation owns input, use **Pause and take over** first and wait for input release.
+
+### Compare previews
+
+Connect and choose **Compare previews** on the normal viewer toolbar. Select a scrolling source at 60, 120, 144 or 240 FPS and click **Run comparison**. Use an idle child desktop without automation, manual takeover or focus-sensitive work. The test temporarily enables view-only and draws a pattern for about 20 seconds. Keep the viewer still, unobstructed, uncropped and smart-sized. Click **Stop test** or hide the viewer to cancel.
+
+↑ marks the highest visible FPS and ↓ the lowest P95 latency. Both comparisons include every valid mode, including eco, and mark all ties. No mode is preselected. Hover over a result for source, RDP graphics input and server skip rates. CPU and GPU include other workloads. The viewer requests that the display stay awake during the test. If the main desktop stops updating or sampling is obstructed or interrupted, retry with the screen on. The original mode returns after testing. Select a valid row and click **Apply selected mode** to save it. Eco also enables view-only and can affect foreground focus. Repeat at your usual viewer size.
+
+The test uses this connection without changing its frame interval or FBR. If everything is near 30 FPS, check the child display Hz in the results. To compare a different interval or FBR setting, save it, disconnect and reconnect to the same desktop before rerunning. See [measurements and limits](rdp-child-session.md).
+
+### GPU shared texture preview
+
+Start with WGC. Try **DXGI · Low latency** for immediate submission or **DXGI · Synchronized** to pace presentation. A DXGI error triggers a WGC attempt, with native RDP as the final fallback.
+
+For passive monitoring, enable **View only** and choose **WGC · View-only power saving**. After the first frame the Host requests a pause in native graphics. The child app can lose focus and preview may drop to about 60 FPS. Taking over, disabling view-only, registering a Worker or stopping GPU preview requests a resume. Use normal WGC for tasks that depend on foreground focus. Hiding the viewer stops GPU capture and restores native output.
+
+Select **GPU shared texture preview** and save. When the viewer is visible with smart sizing enabled, the Host switches after receiving the first frame. Turning the option off, hiding, cropping, switching to ghost mode or disabling smart sizing stops capture. RDP maintains the connection. The status bar shows the child display's reported Hz.
+
+To request a higher refresh rate, choose an **RDP connection frame interval**. It applies on connection and reconnection. The system default leaves the interval alone. Other selections temporarily change a machine-wide setting and may affect concurrent remote logins. Reconnecting keeps the existing desktop. Save work before ending a desktop. See [compatibility notes](rdp-child-session.md) for test options.
 
 ## 3. Changing Audio Playback
 

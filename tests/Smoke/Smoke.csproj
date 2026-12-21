@@ -31,6 +31,9 @@
     <Compile Include="..\..\src\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\Host\HostOptions.cs" Link="HostOptions.cs" />
     <Compile Include="..\..\src\Host\HostSettings.cs" Link="HostSettings.cs" />
+    <Compile Include="..\..\src\Host\RdpFrameBuffer.cs" Link="RdpFrameBuffer.cs" />
+    <Compile Include="..\..\src\Host\FrameSample.cs" Link="FrameSample.cs" />
+    <Compile Include="..\..\src\Host\ComparisonForm.cs" Link="ComparisonForm.cs" />
     <Compile Include="..\..\src\Host\SessionAuth.cs" Link="SessionAuth.cs" />
     <Compile Include="..\..\src\Host\UiText.cs" Link="UiText.cs" />
     <Compile Include="..\..\src\Host\SettingsForm.cs" Link="SettingsForm.cs" />

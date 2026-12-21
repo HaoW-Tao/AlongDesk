@@ -9,15 +9,35 @@ internal sealed record HostSettings(string StartupPolicy = "normal", bool ViewOn
     bool EnableTakeoverHotkey = false, string TakeoverHotkey = "Ctrl+Shift+Space",
     bool AllowUnrestrictedWorker = true, bool EnableFrameStream = true, bool AllowProfileIsolation = true,
     bool EnableFlightRecorder = false, int FlightRecorderCapacity = 32, bool EnableAudioTap = false,
-    bool EnableOnDemandLaunch = true)
+    bool EnableOnDemandLaunch = true, bool? EnableFrameBufferRedirection = null,
+    bool GpuPreview = false, int RdpFrameIntervalMs = 0, string GpuPreviewMode = "wgc")
 {
+    public static readonly string[] PreviewModes = ["wgc", "dxgi", "dxgiSync", "eco"];
+    public static readonly int[] Intervals = [0, 15, 8, 4, 3];
+    public static bool Portable => Environment.GetCommandLineArgs().Any(arg => arg is "--portable" or "--preview-test");
+    public bool? FrameBufferPreference(JsonElement patch)
+    {
+        if (!patch.TryGetProperty("enableFrameBufferRedirection", out JsonElement value))
+            return EnableFrameBufferRedirection;
+        return value.ValueKind switch
+        {
+            JsonValueKind.Null => null,
+            JsonValueKind.True or JsonValueKind.False => value.GetBoolean(),
+            _ => throw new ArgumentException("enableFrameBufferRedirection must be true, false or null.")
+        };
+    }
+
     public static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "AlongDesk", "settings.json");
+        "AlongDesk", Portable ? "rdp-lab.json" : "settings.json");
 
     public void Validate()
     {
         UiText.ValidateLanguage(Language);
+        if (!PreviewModes.Contains(GpuPreviewMode))
+            throw new ArgumentException("gpuPreviewMode must be wgc, dxgi, dxgiSync or eco.");
+        if (!Intervals.Contains(RdpFrameIntervalMs))
+            throw new ArgumentException("rdpFrameIntervalMs must be 0, 15, 8, 4 or 3.");
         HostOptions.ValidateSize(DesktopWidth, DesktopHeight);
         if (StartupPolicy is not ("normal" or "suppress"))
             throw new ArgumentException(UiText.Choose("startupPolicy 只能是 normal 或 suppress。", "startupPolicy must be normal or suppress."));

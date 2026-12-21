@@ -158,7 +158,11 @@ try
     await Input("input.move", new { path = new[] { new { x = x + 80, y = y + 25 }, new { x = x + 140, y } }, durationMs = 350, transport = "rdp" });
     await Result("input.mouseUp");
     await Input("input.scroll", new { x, y, delta = 120, transport = "rdp" });
-    var rdpMouse = await State(); Save("rdp-mouse.json", rdpMouse);
+    // Input delivery and the probe's JSON snapshot are asynchronous. Only
+    // wait for the original wheel event, never send the gesture twice.
+    var rdpMouse = await WaitState(state => state.GetProperty("wheel").GetInt32() !=
+        beforeRdpMouse.GetProperty("wheel").GetInt32(), "RDP wheel event not observed");
+    Save("rdp-mouse.json", rdpMouse);
     Check(rdpMouse.GetProperty("down").GetInt32() == beforeRdpMouse.GetProperty("down").GetInt32() + 1 &&
         rdpMouse.GetProperty("up").GetInt32() == beforeRdpMouse.GetProperty("up").GetInt32() + 1, "RDP mouse button mapping");
     Check(rdpMouse.GetProperty("wheel").GetInt32() == 480, "RDP wheel delta");

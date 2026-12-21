@@ -65,6 +65,7 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
                     if (Guid.TryParse(id, out Guid parsedId)) correlation = parsedId.ToString("N");
                     method = request.Method;
                     if (method == "process.wait") limit.CancelAfter(TimeSpan.FromSeconds(100));
+                    if (method == "viewer.benchmark") limit.CancelAfter(TimeSpan.FromSeconds(75));
                     if (method is "computer.act" or "computer.observe" or "computer.close") limit.CancelAfter(TimeSpan.FromSeconds(135));
                     if (method == "session.connect") limit.CancelAfter(TimeSpan.FromSeconds(120));
                     if (method == "process.launch")
@@ -119,7 +120,7 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
 
     public void Dispose() => _stop.Cancel();
 
-    private static NamedPipeServerStream CreateSameUserPipe(string pipeName)
+    internal static NamedPipeServerStream CreateSameUserPipe(string pipeName)
     {
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
         PipeSecurity security = new();
@@ -134,7 +135,7 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetNamedPipeClientSessionId(SafePipeHandle pipe, out uint clientSessionId);
+    internal static extern bool GetNamedPipeClientSessionId(SafePipeHandle pipe, out uint clientSessionId);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

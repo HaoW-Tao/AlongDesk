@@ -1,8 +1,10 @@
 # CLI and Host JSON Interface
 
-[README](../README.md) · [Worker Interface](executor-interface.md) · [Naming Conventions](interface-naming.md)
+**English** · [简体中文](interfaces.zh-CN.md) · [README](../README.md) · [Worker Interface](executor-interface.md) · [Naming Conventions](interface-naming.md)
 
-Applies to AlongDesk 0.9.0 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, and Client SDK binaries must come from the same build. This document covers Host JSON RPC and `alongdeskctl`; for Worker methods see [Worker Interface](executor-interface.md), and for method naming rules see [Naming Conventions](interface-naming.md).
+Applies to AlongDesk 0.9.1 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, and Client SDK binaries must come from the same build. This document covers Host JSON RPC and `alongdeskctl`; for Worker methods see [Worker Interface](executor-interface.md), and for method naming rules see [Naming Conventions](interface-naming.md).
+
+`session.status.sessionRoute` is always `"rdp"`. `host.capabilities.fullSession` reports `{installed,automation:false}` for the bundled Full launcher. `AlongDesk.exe --full` opens a separate connection dialog. Host RPCs stay on RDP. See [compatibility and upgrades](session-routes.md).
 
 ## Invocation and Pipe Transport
 
@@ -62,6 +64,7 @@ Do not open a managed task against a child session already driven by `AlongDeskC
 | `inputMethod.list` | `{"sessionId":42}` | Lists keyboard layouts, TSF text services, and the active profile in the child session |
 | `inputMethod.set` | `sessionId,id[,locked:true,scope:"session"\|"worker",clear:false]` | Activates or locks an input method (`"plainLayout"` loads US English on demand; `"none"` or `clear: true` unlocks) without pausing the Worker (requires no held inputs) |
 | `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, summonToCurrentDesktop` | Queries or switches viewer mode, transparent click-through HUD, region cropping, and human takeover |
+| `viewer.benchmark` | `fps?, modes?` | [Compare previews](#viewer-benchmark) on a visible, idle session. Allow 75 seconds for the CLI call. |
 | `profile.list` / `profile.delete` | `{"name":"..."}` | Lists or deletes isolated per-app profile directories created via `profileName` |
 | `session.connect` | `[password, remember:true, prompt:true, clearSavedPassword:false]` | Creates or reconnects the child session (supports blank-password accounts, DPAPI-saved credentials, and Microsoft accounts) |
 | `settings.get` | `{}` | Current settings, config path, load errors, and applied startup policy |
@@ -101,6 +104,7 @@ Key `session.status` fields:
 | `viewOnly` | Whether manual keyboard/mouse forwarding in the viewer window is blocked (does not block Workers) |
 | `redirectAudio` / `enableAudioTap` | Speaker playback toggle and silent loopback tap toggle (once `enableAudioTap` is active after reconnect, toggling `redirectAudio` mutes/unmutes `AlongDesk.exe` live) |
 | `appliedRedirectAudio` / `audioReconnectRequired` | Active connection audio state and whether reconnect is needed |
+| `enableFrameBufferRedirection` / `frameBufferRedirection` | Saved preference and [FBR status for this connection](#rdp-frame-buffer-redirection) |
 | `enableFrameStream` / `inputMethodPolicy` | Whether WGC shared-memory streaming is allowed and default IME policy for new child sessions (default `"preserve"`) |
 | `language` | Host UI language (`zh-CN` or `en`) |
 | `connectTimeoutSeconds` / `connectionStartedAt` / `connectionTimedOut` | Connection reminder threshold (`5..300` s, default `60`) and current timer state |
@@ -147,6 +151,10 @@ Pass any subset of fields to `settings.set` (omitted fields keep their current v
   "connectTimeoutSeconds": 60,
   "redirectClipboard": false,
   "redirectAudio": false,
+  "enableFrameBufferRedirection": null,
+  "gpuPreview": false,
+  "gpuPreviewMode": "wgc",
+  "rdpFrameIntervalMs": 0,
   "language": "en",
   "desktopWidth": 1920,
   "desktopHeight": 1080,
@@ -182,6 +190,55 @@ Field notes:
 - `desktopWidth` / `desktopHeight`: default `1920×1080` (`640..8192` × `480..8192`), `smartSizing` default `true`; saving new dimensions on a ready session resizes dynamically via [IMsRdpClient9.UpdateSessionDisplaySettings](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclient9).
 - `alongdeskctl session.wait --timeout 60`: CLI polling helper (optionally binding expected `instanceId` and `sessionId`) without creating sessions.
 
+### Viewer benchmark
+
+From the main session run `alongdeskctl.exe viewer.benchmark --params '{"fps":144}' --timeout 75` on an idle connected desktop. Optional `fps` accepts 60, 120, 144 (default) or 240. Optional `modes` takes a nonempty array of distinct names, defaulting to `["rdp","wgc","dxgi","dxgiSync","eco"]`. Each mode gets three seconds after warmup on the same connection, resolution, FBR and interval. Check `session.status.preview.benchmarkMode` for progress. Hide the viewer to cancel. Keep the smart-sized viewer visible, opaque, uncropped and unobstructed. End automation and manual takeover first. The scrolling pattern runs in temporary view-only mode. The original preview returns afterwards without saving settings.
+
+The report includes the target rate, child Hz, connection preferences and both sizes. Each `results` row reports source submissions in `sourceFps`, distinct matched desktop frames in `visibleFps`, submission-to-composition times in `medianMs` and `p95Ms`, and coalesced desktop updates in `missed`. Only the marker strip is sampled. No screenshot is saved. Obstruction, sampling errors and fallback populate `error` and keep the row visible without using its measurements.
+
+`rdpInputFps`, `rdpOutputFps` and `serverSkippedFps` are RemoteFX graphics input, output and server-side skips per second. Graphics input is unrelated to keyboard and mouse events. Unavailable or ambiguous counters are null. `cpuPercent` is total CPU usage and `gpuPercent` measures the busiest GPU engine, including the test and other applications. `highestVisibleFps` and `lowestP95Ms` report the highest visible rate and lowest P95 latency across all valid rows, including eco. Each is null when no value is available. There is no FPS cutoff. The viewer marks all ties. The legacy `recommended` field remains present with a value of `null`. Use `settings.set` to explicitly apply a choice.
+
+### GPU preview and frame interval
+
+`settings.set` accepts optional `gpuPreview` (boolean, live) and `rdpFrameIntervalMs` (integer, 0 for the system default, or 15, 8, 4, 3). Custom intervals temporarily change a machine value on every connection and reconnection. Reattachment preserves desktop apps. Restart the automation Worker after reconnecting. Example request `{"gpuPreview":true,"rdpFrameIntervalMs":0}`.
+
+Switch live with `settings.set {"gpuPreview":true,"gpuPreviewMode":"eco","viewOnly":true}`. Select `wgc` (default), `dxgi` (immediate), `dxgiSync` (synchronized) or `eco` (view-only WGC power saving). Only `eco` requests a native graphics pause, with view-only enabled, no Worker, no takeover and all input released. The child can lose focus and preview can slow down. Leaving this state requests a resume.
+
+`settings.get`, `settings.set` and `session.status` return `result.preview`. Inspect `gpuRequested`, `gpuPreviewMode`, `path` (`rdp` or `gpu`), `activeMode` (null before the first frame and on RDP), `starting`, `fallback` and `inputReleased`. The `rdpPauseRequested` field records the request only. Measure RDP output to confirm suppression. DXGI errors trigger a WGC attempt and leave a reason in `fallback`. Hiding, cropping, ghost mode and disabling smart sizing return to RDP. Events include `preview.started`, `preview.dxgiFailed` and `preview.fallback`.
+
+`presentedFrames` counts submissions for this GPU viewer. `refreshHz` reports the child display frequency. Measure distinct visible frames separately. `rdpFrameIntervalMs` is the preference. `interval` includes `state` (idle/default/requested/fallback), `requested`, `held` for pending restoration and `error`. See [measurements](rdp-child-session.md).
+
+### RDP frame buffer redirection
+
+On this build, check for `result.frameBufferRedirection` in `session.status` before changing the preference. An older Host may ignore unknown fields. Pass one of the following values from the main session. Omission preserves the saved value. Strings and numbers are invalid.
+
+| `settings.set` parameters | Next connection |
+| --- | --- |
+| `{"enableFrameBufferRedirection":null}` | System default. Also used for legacy settings files. No optional property access. |
+| `{"enableFrameBufferRedirection":true}` | Ask the RDP control to enable redirection. |
+| `{"enableFrameBufferRedirection":false}` | Explicitly request that the control disable it. |
+
+`settings.get` and `settings.set` return the preference under `result.settings.enableFrameBufferRedirection`. In `session.status` it appears directly under `result`. All three return a `result.frameBufferRedirection` object. The Host also includes it in `host.capabilities` under `session` and in the `transport.connected` event data. Check again at `ready` for the final readback.
+
+```json
+{"state":"verified","requested":true,"applied":true,"reconnectRequired":true}
+```
+
+Here the current connection requested and read back `true`, then the preference changed. `reconnectRequired` compares the saved preference with the request captured for the current attempt. It does not signal a failed request or initiate a reconnect. `requested` can be null for default or idle. `applied` is the boolean read after connection, or null when unavailable.
+
+| `state` | Meaning |
+| --- | --- |
+| `idle` | No current attempt to report. Disconnect and error clear the previous status. |
+| `default` | No override requested. |
+| `unavailable` | Initial read failed or returned a non-boolean. The Host skips the write. |
+| `fallback` | The write failed or could not be confirmed before connection. The Host uses a fresh control with defaults. |
+| `pending` | The pre-connection read matched. Waiting for a connected readback. |
+| `verified` | Readback matches the request. |
+| `mismatch` | Readback differs. See `applied` for the reported value. |
+| `unknown` | Connected readback failed or returned a non-boolean. |
+
+Readback describes a control property. Actual frame delivery, performance and display artifacts need separate measurement. The Host keeps an established connection on mismatch or unknown status. It never retries login for FBR. See [viewer instructions](usage.md#rdp-frame-buffer-redirection) and [verification scope](rdp-child-session.md).
+
 ### Viewer Window and Dynamic Display Sizing
 
 | Method | Parameters | Behavior |
@@ -196,7 +253,7 @@ Field notes:
 
 Pass `{"after":0,"waitMs":5000}` to `event.read` to receive `instanceId`, `events`, `next`, `latest`, `truncated`, and `timedOut`, feeding `next` back as `after` on subsequent polls. The Host retains the latest `128` events in memory (returning up to `32` per call, `waitMs` `0..25000`).
 
-Event types: `session.state`, `session.changed`, `session.wait_timeout`, `settings.changed`, `transport.connected`, `transport.disconnected`, `display.requested`, `display.changed`, `viewer.shown`, `viewer.hidden`, `viewer.changed`, `takeover.changed`, `inputMethod.changed`, `audio.muted`, `profile.deleted`, `process.launch_requested`, `startup.active`, `startup.restored`, `startup.restore_failed`, `windows.session_changed`.
+Event types: `session.state`, `session.changed`, `session.wait_timeout`, `settings.changed`, `transport.connected`, `transport.disconnected`, `display.requested`, `display.changed`, `preview.started`, `preview.fallback`, `viewer.shown`, `viewer.hidden`, `viewer.changed`, `takeover.changed`, `inputMethod.changed`, `audio.muted`, `profile.deleted`, `process.launch_requested`, `startup.active`, `startup.restored`, `startup.restore_failed`, `windows.session_changed`.
 
 ## Bidirectional Messaging (`message.send / receive / ack`)
 

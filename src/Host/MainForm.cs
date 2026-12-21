@@ -6,12 +6,12 @@ using MSTSCLib;
 
 namespace AlongDesk;
 
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
     private const int WmHotKey = 0x0312, WmSysCommand = 0x0112, ScMinimize = 0xF020;
     private const int WmWtsSessionChange = 0x02B1, HotKeyId = 0x424447, TakeoverHotKeyId = 0x424448;
     private const int GwlExStyle = -20;
-    private const long WsExTransparent = 0x00000020L, WsExLayered = 0x00080000L;
+    private const long WsExTransparent = 0x00000020L, WsExLayered = 0x00080000L, WsExNoActivate = 0x08000000L;
     private HostSettings _settings;
     private readonly uint _parentSessionId;
     private readonly ComputerSessions _computers;
@@ -19,11 +19,14 @@ internal sealed class MainForm : Form
     private readonly string _hostDesktopName;
     private readonly bool _hostDesktopInteractive;
     private readonly string _instanceId = Guid.NewGuid().ToString("N");
-    private readonly AxMsRdpClient10NotSafeForScripting _rdp = new();
+    private AxMsRdpClient10NotSafeForScripting _rdp = new();
+    private readonly RdpFrameBuffer _frameBuffer = new();
+    private FrameBufferStatus FrameBuffer => _frameBuffer.Status(_settings.EnableFrameBufferRedirection);
     private readonly Panel _viewport = new() { Dock = DockStyle.Fill, BackColor = Color.Black };
     private readonly ToolStrip _toolbar = new() { GripStyle = ToolStripGripStyle.Hidden, LayoutStyle = ToolStripLayoutStyle.Flow };
     private readonly StatusStrip _statusBar = new() { ShowItemToolTips = true };
     private readonly ToolStripButton _connect = new();
+    private readonly ToolStripButton _fullDesktop = new();
     private readonly ToolStripButton _disconnect = new();
     private readonly ToolStripButton _endSession = new(), _applications = new();
     private readonly ToolStripButton _pauseWorker = new(), _resumeWorker = new(), _stopWorker = new();
@@ -40,6 +43,13 @@ internal sealed class MainForm : Form
     private readonly MessageRelay _relay = new();
     private readonly WorkerRegistration _worker;
     private readonly RdpInput _rdpInput;
+    private readonly RdpInput _viewerInput;
+    private readonly RdpRefresh _refresh = new();
+    private readonly bool _previewTest;
+    private GpuPreview? _gpu;
+    private string? _gpuError;
+    private bool _outputPauseRequested;
+    private DateTimeOffset? _intervalDeadline;
     private readonly ProcessLaunchService _launches = new();
     private readonly SessionInputMethods _inputMethods = new();
     private readonly System.Windows.Forms.Timer _workerTimer = new() { Interval = 1000 };
@@ -93,6 +103,7 @@ internal sealed class MainForm : Form
         _events = new(_instanceId);
         _worker = new(_relay, parentSessionId, _instanceId);
         _rdpInput = new(GetRdpControl, () => (_hostDesktopName, _hostDesktopInteractive));
+        _viewerInput = new(GetRdpControl);
         _computers = new(parentSessionId, _instanceId, ManagedWorkerPath(), channel =>
             !IsDisposed && (bool)Invoke(() => _worker.Current is { } other && other.Channel != channel || _rdpInput.ReleaseAll()),
             () =>
@@ -104,7 +115,8 @@ internal sealed class MainForm : Form
                     catch (InvalidOperationException) { }
                 }
             });
-        try { _settings = HostSettings.Load(HostSettings.FilePath); }
+        _previewTest = options.PreviewTest;
+        try { _settings = _previewTest ? new(InputMethodPolicy: "plainLayout") : HostSettings.Load(HostSettings.FilePath); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
             _settings = new();
@@ -133,18 +145,16 @@ internal sealed class MainForm : Form
         ClientSize = new Size(1280, 760);
         MinimumSize = new Size(200, 120);
         _viewOnly.Checked = _settings.ViewOnly;
-        _toolbar.Items.AddRange([_connect, _disconnect, _endSession, _hide, _applications, _launch, _inputMethod,
-            _pauseWorker, _resumeWorker, _stopWorker, _fullScreenButton, _viewOnly, _settingsButton, _restore]);
+        _toolbar.Items.AddRange([_connect, _fullDesktop, _disconnect, _endSession, _hide, _applications, _launch, _inputMethod,
+            _pauseWorker, _resumeWorker, _stopWorker, _fullScreenButton, _viewOnly, _settingsButton, _compareButton, _restore]);
         _statusBar.Items.Add(_status);
-        ((ISupportInitialize)_rdp).BeginInit();
-        _rdp.Dock = DockStyle.Fill;
-        _viewport.Controls.Add(_rdp);
         Controls.Add(_viewport);
         Controls.Add(_toolbar);
         Controls.Add(_statusBar);
-        ((ISupportInitialize)_rdp).EndInit();
 
         _connect.Click += async (_, _) => await UiActionAsync(ConnectAsync);
+        _fullDesktop.Visible = FullSessionLauncher.Installed;
+        _fullDesktop.Click += (_, _) => UiAction(FullSessionLauncher.Open);
         _disconnect.Click += (_, _) => UiAction(Disconnect);
         _endSession.Click += async (_, _) => await UiActionAsync(ConfirmEndSessionAsync);
         _applications.Click += (_, _) => UiAction(ChooseApplications);
@@ -157,6 +167,7 @@ internal sealed class MainForm : Form
         _stopWorker.Click += async (_, _) => await UiActionAsync(() => ControlWorkerAsync("worker.stop"));
         _viewOnly.Click += (_, _) => UiAction(() => ApplySettings(_settings with { ViewOnly = !_settings.ViewOnly }));
         _settingsButton.Click += (_, _) => UiAction(ChooseSettings);
+        _compareButton.Click += async (_, _) => await UiActionAsync(CompareFromToolbarAsync);
         _restore.Click += async (_, _) => await UiActionAsync(RecoverStartupAsync);
         _hide.Click += (_, _) => HideViewer();
         _fullScreenButton.Click += (_, _) => ToggleFullScreen();
@@ -174,52 +185,7 @@ internal sealed class MainForm : Form
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => ShowViewer();
 
-        _rdp.OnConnecting += (_, _) => SetState("connecting");
-        _rdp.OnConnected += (_, _) => { SyncAudioMute(); AddEvent("transport.connected", new { }); };
-        _rdp.OnLoginComplete += async (_, _) => await InitializeChildAsync();
-        _rdp.OnDisconnected += (_, e) =>
-        {
-            _computers.Interrupt(lost: true);
-            if (!_ready) InvalidateRejectedPassword("disconnected");
-            CancelSetup();
-            _ready = false;
-            _actualWidth = _actualHeight = null;
-            _appliedRedirectClipboard = null;
-            _appliedRedirectAudio = null;
-            RestoreGuard();
-            SetState("disconnected");
-            AddEvent("transport.disconnected", new { reason = e.discReason });
-        };
-        _rdp.OnFatalError += (_, e) =>
-        {
-            _computers.Interrupt(lost: true);
-            CancelSetup();
-            _ready = false;
-            RestoreGuard();
-            _lastError = UiText.Choose($"RDP 错误 {e.errorCode}", $"RDP error {e.errorCode}");
-            SetState("error");
-        };
-        _rdp.OnLogonError += (_, e) =>
-        {
-            if (e.lError != -2 && _usingSavedCredential)
-            {
-                _usingSavedCredential = false;
-                if (SessionAuth.ClearSavedPassword()) AddEvent("auth.cleared", new { reason = "logon_error", code = e.lError });
-            }
-            AddEvent("transport.logon_notice", new { code = e.lError });
-        };
-        _rdp.OnRequestContainerMinimize += (_, _) => HideViewer();
-        _rdp.OnRequestGoFullScreen += (_, _) => SetFullScreen(true);
-        _rdp.OnRequestLeaveFullScreen += (_, _) => SetFullScreen(false);
-        _rdp.OnRemoteDesktopSizeChange += (_, e) =>
-        {
-            _actualWidth = e.width;
-            _actualHeight = e.height;
-            if (_viewerCrop.HasValue) ApplyViewportLayout();
-            else if (!_customViewerBounds && _viewerMode != "pip" && _fittedDesktopSize != new Size(e.width, e.height))
-                FitViewerToDesktop(desktopWidth: e.width, desktopHeight: e.height);
-            AddEvent("display.changed", new { width = e.width, height = e.height });
-        };
+        AttachRdpControl(_rdp);
         Activated += (_, _) => { RegisterShortcut(); SetInputGate(true); };
         Deactivate += (_, _) => { UnregisterShortcut(); SetInputGate(false); };
         _shortcuts = new HostShortcutFilter(this);
@@ -240,6 +206,7 @@ internal sealed class MainForm : Form
         _workerTimer.Tick += async (_, _) =>
         {
             _computers.Tick();
+            if (_refresh.Held && _intervalDeadline <= DateTimeOffset.UtcNow) _refresh.Restore();
             // Reattaching to an existing desktop may not raise OnLoginComplete.
             if (_reconnectingSession.HasValue && !_ready && _state != "error") await InitializeChildAsync();
             if (_startupRestoreDue is { } due && DateTimeOffset.UtcNow >= due && _guard is { } held)
@@ -268,7 +235,7 @@ internal sealed class MainForm : Form
             if (!_customViewerBounds && !_viewerCrop.HasValue && _viewerMode != "pip")
                 FitViewerToDesktop(centerOnScreen: true);
             SyncTakeoverHotkey();
-            _ = Task.Run(() => InteractiveDesktopLauncher.SyncOnDemandTask(_settings.EnableOnDemandLaunch));
+            if (!HostSettings.Portable) _ = Task.Run(() => InteractiveDesktopLauncher.SyncOnDemandTask(_settings.EnableOnDemandLaunch));
             await UiActionAsync(RecoverStartupAsync);
             UiAction(RefreshChild);
             if (options.Hidden) HideViewer();
@@ -354,6 +321,136 @@ internal sealed class MainForm : Form
         _inputMethods.Dispose();
         ReleaseBlankPasswordGuard();
         base.OnFormClosed(e);
+    }
+
+    private void AttachRdpControl(AxMsRdpClient10NotSafeForScripting control)
+    {
+        ((ISupportInitialize)control).BeginInit();
+        control.Dock = DockStyle.Fill;
+        _viewport.Controls.Add(control);
+        ((ISupportInitialize)control).EndInit();
+
+        // A retired control must never cancel the new attempt or invalidate
+        // its credentials, even if disposal delivers a final notification.
+        control.OnConnecting += (_, _) => { if (control == _rdp) SetState("connecting"); };
+        control.OnConnected += (_, _) =>
+        {
+            if (control != _rdp) return;
+            _frameBuffer.ReadAfterConnect(ReadFrameBuffer);
+            SyncAudioMute();
+            AddEvent("transport.connected", new { frameBufferRedirection = FrameBuffer });
+        };
+        control.OnLoginComplete += async (_, _) => { if (control == _rdp) await InitializeChildAsync(); };
+        control.OnDisconnected += (_, e) =>
+        {
+            if (control != _rdp) return;
+            _computers.Interrupt(lost: true);
+            if (!_ready) InvalidateRejectedPassword("disconnected");
+            CancelSetup();
+            _ready = false;
+            _actualWidth = _actualHeight = null;
+            _appliedRedirectClipboard = null;
+            _appliedRedirectAudio = null;
+            RestoreGuard();
+            SetState("disconnected");
+            AddEvent("transport.disconnected", new { reason = e.discReason });
+        };
+        control.OnFatalError += (_, e) =>
+        {
+            if (control != _rdp) return;
+            _computers.Interrupt(lost: true);
+            CancelSetup();
+            _ready = false;
+            RestoreGuard();
+            _lastError = UiText.Choose($"RDP 错误 {e.errorCode}", $"RDP error {e.errorCode}");
+            SetState("error");
+        };
+        control.OnLogonError += (_, e) =>
+        {
+            if (control != _rdp) return;
+            if (e.lError != -2 && _usingSavedCredential)
+            {
+                _usingSavedCredential = false;
+                if (SessionAuth.ClearSavedPassword()) AddEvent("auth.cleared", new { reason = "logon_error", code = e.lError });
+            }
+            AddEvent("transport.logon_notice", new { code = e.lError });
+        };
+        control.OnRequestContainerMinimize += (_, _) => { if (control == _rdp) HideViewer(); };
+        control.OnRequestGoFullScreen += (_, _) => { if (control == _rdp) SetFullScreen(true); };
+        control.OnRequestLeaveFullScreen += (_, _) => { if (control == _rdp) SetFullScreen(false); };
+        control.OnRemoteDesktopSizeChange += (_, e) =>
+        {
+            if (control != _rdp) return;
+            bool changed = (_actualWidth ?? _width) != e.width || (_actualHeight ?? _height) != e.height;
+            _actualWidth = e.width;
+            _actualHeight = e.height;
+            if (changed && _ready)
+            {
+                StopGpu();
+                // The ActiveX may keep reporting SmartSizing=true while drawing
+                // 1:1 after a live display switch. Reapply once after its event.
+                BeginInvoke(() => UiAction(() =>
+                {
+                    if (control != _rdp || !_ready || !_smartSizing || _viewerCrop.HasValue) return;
+                    var settings = control.AdvancedSettings9;
+                    settings.SmartSizing = false;
+                    settings.SmartSizing = true;
+                }));
+                SyncGpu();
+            }
+            if (_viewerCrop.HasValue) ApplyViewportLayout();
+            else if (!_customViewerBounds && _viewerMode != "pip" && _fittedDesktopSize != new Size(e.width, e.height))
+                FitViewerToDesktop(desktopWidth: e.width, desktopHeight: e.height);
+            AddEvent("display.changed", new { width = e.width, height = e.height });
+        };
+    }
+
+    private object? ReadFrameBuffer() =>
+        ((IMsRdpExtendedSettings)GetRdpControl()).get_Property(RdpFrameBuffer.Property);
+
+    private void WriteFrameBuffer(bool enabled)
+    {
+        object value = enabled;
+        ((IMsRdpExtendedSettings)GetRdpControl()).set_Property(RdpFrameBuffer.Property, ref value);
+    }
+
+    private void ConfigureRdp(bool fresh, string userName)
+    {
+        if (fresh)
+        {
+            // Only before Connect. Recreate the viewer even when reconnecting
+            // from the tray, where CreateControl alone can defer handle creation.
+            var previous = _rdp;
+            _rdp = new();
+            previous.Dispose();
+            AttachRdpControl(_rdp);
+            _ = _rdp.Handle;
+        }
+        _rdp.CreateControl();
+        _rdp.Server = "localhost";
+        _rdp.UserName = userName;
+        _rdp.DesktopWidth = _width;
+        _rdp.DesktopHeight = _height;
+        _rdp.ColorDepth = 32;
+        IMsRdpClientAdvancedSettings8 settings = _rdp.AdvancedSettings9;
+        settings.SmartSizing = _smartSizing;
+        settings.EnableCredSspSupport = true;
+        settings.NegotiateSecurityLayer = true;
+        settings.RedirectClipboard = _settings.RedirectClipboard;
+        _appliedRedirectClipboard = _settings.RedirectClipboard;
+        settings.RedirectDrives = false;
+        settings.RedirectPrinters = false;
+        settings.RedirectSmartCards = false;
+        // RDP: 0 = play through this computer, 2 = do not play.
+        bool redirectAudio = _settings.RedirectAudio || _settings.EnableAudioTap;
+        _audioRedirectionActive = redirectAudio;
+        settings.AudioRedirectionMode = redirectAudio ? 0u : 2u;
+        _appliedRedirectAudio = _settings.RedirectAudio;
+        _rdp.SecuredSettings3.KeyboardHookMode = 0;
+        IMsRdpExtendedSettings extended = (IMsRdpExtendedSettings)GetRdpControl();
+        object child = true;
+        extended.set_Property("ConnectToChildSession", ref child);
+        if (fresh && _viewerCrop.HasValue) ApplyViewportLayout();
     }
 
     private Task ConnectAsync() => ConnectAsync(null);
@@ -445,7 +542,7 @@ internal sealed class MainForm : Form
         {
             ChildSessionNative.EnableIfNeeded();
             RefreshChild();
-            _reconnectingSession = _childSessionId;
+            uint? existingSession = _childSessionId;
             SetState("connecting");
             if (resolvedPassword.Length == 0 && account.IsBlankPassword)
                 _blankPasswordGuard = SessionAuth.AcquireBlankPasswordGuard();
@@ -467,38 +564,23 @@ internal sealed class MainForm : Form
                 }
             }
             preparation.ThrowIfCancellationRequested();
-            _rdp.CreateControl();
-            _rdp.Server = "localhost";
-            _rdp.UserName = account.WindowsUserName;
-            _rdp.DesktopWidth = _width;
-            _rdp.DesktopHeight = _height;
-            _rdp.ColorDepth = 32;
-            IMsRdpClientAdvancedSettings8 settings = _rdp.AdvancedSettings9;
-            settings.SmartSizing = _smartSizing;
-            settings.EnableCredSspSupport = true;
-            settings.NegotiateSecurityLayer = true;
-            settings.ClearTextPassword = resolvedPassword;
-            settings.RedirectClipboard = _settings.RedirectClipboard;
-            _appliedRedirectClipboard = _settings.RedirectClipboard;
-            settings.RedirectDrives = false;
-            settings.RedirectPrinters = false;
-            settings.RedirectSmartCards = false;
-            // RDP: 0 = play through this computer, 2 = do not play.
-            bool redirectAudio = _settings.RedirectAudio || _settings.EnableAudioTap;
-            _audioRedirectionActive = redirectAudio;
-            settings.AudioRedirectionMode = redirectAudio ? 0u : 2u;
-            _appliedRedirectAudio = _settings.RedirectAudio;
-            _rdp.SecuredSettings3.KeyboardHookMode = 0;
-            IMsRdpExtendedSettings extended = (IMsRdpExtendedSettings)GetRdpControl();
-            object child = true;
-            extended.set_Property("ConnectToChildSession", ref child);
-            if (redirectAudio && !_settings.RedirectAudio)
+            _frameBuffer.Prepare(_settings.EnableFrameBufferRedirection,
+                fresh => ConfigureRdp(fresh, account.WindowsUserName),
+                ReadFrameBuffer, WriteFrameBuffer);
+            // Only the final control receives credentials, once per attempt.
+            _rdp.AdvancedSettings9.ClearTextPassword = resolvedPassword;
+            if (_audioRedirectionActive && !_settings.RedirectAudio)
                 ProcessAudioMute.SetProcessMute(Environment.ProcessId, true);
             SetInputGate(ContainsFocus && Visible);
             _systemCredentialPromptSeen = false;
             _baselineCredentialBrokers = CurrentSessionCredentialBrokers();
             SetState("connecting");
             _connectionTimer.Start();
+            _intervalDeadline = DateTimeOffset.UtcNow.AddSeconds(20);
+            _refresh.Begin(_settings.RdpFrameIntervalMs);
+            // Replacing a hidden ActiveX can pump UI timers. Arm the reconnect
+            // check only after the final control has been initialized.
+            _reconnectingSession = existingSession;
             _rdp.Connect();
             ObserveSystemCredentialPrompt();
             SyncAudioMute();
@@ -529,7 +611,7 @@ internal sealed class MainForm : Form
         CancellationToken cancellation = _setup.Token;
         try
         {
-            if (_reconnectingSession is { } original && (_rdp.Connected != 1 ||
+            if (_reconnectingSession is { } original && (ConnectionState() != 1 ||
                 ChildSessionNative.GetCurrentChildSessionId() != original || !ChildSessionNative.IsActiveAndUnlocked(original)))
                 return;
             SetState("initializing");
@@ -558,15 +640,21 @@ internal sealed class MainForm : Form
                 _pendingCredentialToSave = null;
             }
             _usingSavedCredential = false;
-            _ready = true;
-            if (_guard is not null && _startupRestoreDue.HasValue)
-                _startupRestoreDue = DateTimeOffset.UtcNow + ReadyHold;
+            // Reattaching can reach ready via the timer. Take the final readback
+            // here as some controls cannot answer during OnConnected.
+            _frameBuffer.ReadAfterConnect(ReadFrameBuffer);
+            _refresh.Restore();
             if (!_settings.InputMethodPolicy.Equals("preserve", StringComparison.OrdinalIgnoreCase))
             {
                 try { await _inputMethods.QueryAsync(sessionId, _settings.InputMethodPolicy, locked: true, cancellation); }
                 catch { /* Optional policy best-effort during connection ready. */ }
+                if (cycle != _connectCycle || cancellation.IsCancellationRequested) return;
             }
+            if (_childSessionId != sessionId || !IsConnected()) return;
             SyncAudioMute();
+            _ready = true;
+            if (_guard is not null && _startupRestoreDue.HasValue)
+                _startupRestoreDue = DateTimeOffset.UtcNow + ReadyHold;
             SetState("ready");
         }
         catch (OperationCanceledException) { }
@@ -588,6 +676,8 @@ internal sealed class MainForm : Form
 
     private void CancelSetup()
     {
+        StopGpu();
+        _refresh.Restore();
         _reconnectingSession = null;
         _inputMethods.Dispose();
         _connectCycle++;
@@ -687,6 +777,7 @@ internal sealed class MainForm : Form
         _recovering = true;
         try
         {
+            _refresh.Restore(recover: true);
             RestoreGuard();
             if (_guard is not null) throw new InvalidOperationException(_restoreError);
             await Task.Run(() =>
@@ -712,6 +803,7 @@ internal sealed class MainForm : Form
         uint? current = ChildSessionNative.GetCurrentChildSessionId();
         Volatile.Write(ref _publishedChildSession, current.HasValue ? (int)current.Value : -1);
         if (current == _childSessionId) return;
+        StopGpu();
         _computers.Interrupt(lost: true);
         uint? previous = _childSessionId;
         _inputMethods.Dispose();
@@ -734,6 +826,7 @@ internal sealed class MainForm : Form
         return new
         {
             instanceId = _instanceId, hostProcessId = Environment.ProcessId, hostSessionId = _parentSessionId,
+            sessionRoute = "rdp",
             hostDesktop = _hostDesktopName, hostDesktopInteractive = _hostDesktopInteractive,
             childSessionId = _childSessionId, state = _state,
             ready = _ready && IsConnected(),
@@ -742,13 +835,16 @@ internal sealed class MainForm : Form
             viewer = ViewerSnapshot(),
             auth = SessionAuth.InspectCurrentAccount().ToPublicStatus(),
             startupPolicy = _settings.StartupPolicy, appliedStartupPolicy = _appliedStartupPolicy,
-            startupSettling = _guard is not null, startupRestoreDue = _startupRestoreDue, viewOnly = _settings.ViewOnly,
+            startupSettling = _guard is not null, startupRestoreDue = _startupRestoreDue, viewOnly = EffectiveViewOnly,
             redirectClipboard = _settings.RedirectClipboard, appliedRedirectClipboard = _appliedRedirectClipboard,
             clipboardReconnectRequired = IsConnected() && _appliedRedirectClipboard != _settings.RedirectClipboard,
             redirectAudio = _settings.RedirectAudio, appliedRedirectAudio = _appliedRedirectAudio,
             enableAudioTap = _settings.EnableAudioTap,
             enableOnDemandLaunch = _settings.EnableOnDemandLaunch,
             enableFrameStream = _settings.EnableFrameStream,
+            enableFrameBufferRedirection = _settings.EnableFrameBufferRedirection,
+            frameBufferRedirection = FrameBuffer,
+            preview = PreviewStatus(),
             audioReconnectRequired = audioReconnect,
             inputMethodPolicy = _settings.InputMethodPolicy,
             connectTimeoutSeconds = _settings.ConnectTimeoutSeconds, connectionStartedAt = _connectionStartedAt,
@@ -833,10 +929,13 @@ internal sealed class MainForm : Form
             "message.send" or "message.receive" or "message.ack" or "worker.register" or "worker.unregister" or
             "process.launch" or "process.get" or "process.wait" or "input.forward"))
             throw new ApiException("parent_only", UiText.Choose("桌面控制操作须由主会话调用。", "Desktop control operations must be called from the parent session."));
+        if (_comparison != null && method is "settings.set" or "viewer.set" or "display.set" or "worker.register")
+            throw new ApiException("benchmark_busy", UiText.Choose("请先停止画面对比。", "Stop the viewer benchmark first."));
         switch (method)
         {
             case "host.capabilities":
                 return new { hostVersion = Capabilities.AssemblyVersion, protocolVersion = Protocol.Version,
+                    fullSession = new { installed = FullSessionLauncher.Installed, automation = false },
                     computerProtocol = ComputerProtocol.Version, computerObservationModes = new[] { "auto", "tree", "image", "both" },
                     computerFeatures = ComputerProtocol.AllFeatures,
                     allowUnrestrictedWorker = _settings.AllowUnrestrictedWorker,
@@ -864,6 +963,7 @@ internal sealed class MainForm : Form
                 return InputMethodAsync(requestedIme, lockIme, imeScope, cancellation);
             case "settings.get": return SettingsStatus();
             case "settings.set":
+                bool? frameBufferPreference = _settings.FrameBufferPreference(p);
                 if (p.TryGetProperty("clearSavedPassword", out JsonElement clearSaved) && clearSaved.GetBoolean())
                 {
                     if (SessionAuth.ClearSavedPassword()) AddEvent("auth.cleared", new { reason = "settings" });
@@ -886,6 +986,10 @@ internal sealed class MainForm : Form
                     TakeoverHotkey = OptionalText(p, "takeoverHotkey") ?? _settings.TakeoverHotkey,
                     AllowUnrestrictedWorker = p.TryGetProperty("allowUnrestrictedWorker", out JsonElement allowUnres) ? allowUnres.GetBoolean() : _settings.AllowUnrestrictedWorker,
                     EnableFrameStream = p.TryGetProperty("enableFrameStream", out JsonElement enableFrame) ? enableFrame.GetBoolean() : _settings.EnableFrameStream,
+                    EnableFrameBufferRedirection = frameBufferPreference,
+                    GpuPreview = p.Bool("gpuPreview") ?? _settings.GpuPreview,
+                    GpuPreviewMode = OptionalText(p, "gpuPreviewMode") ?? _settings.GpuPreviewMode,
+                    RdpFrameIntervalMs = p.Int("rdpFrameIntervalMs") ?? _settings.RdpFrameIntervalMs,
                     AllowProfileIsolation = p.TryGetProperty("allowProfileIsolation", out JsonElement allowProf) ? allowProf.GetBoolean() : _settings.AllowProfileIsolation,
                     EnableFlightRecorder = p.TryGetProperty("enableFlightRecorder", out JsonElement enableRec) ? enableRec.GetBoolean() : _settings.EnableFlightRecorder,
                     FlightRecorderCapacity = p.TryGetProperty("flightRecorderCapacity", out JsonElement recCap) ? recCap.GetInt32() : _settings.FlightRecorderCapacity,
@@ -941,8 +1045,9 @@ internal sealed class MainForm : Form
                 if (p.TryGetProperty("allowAnyExecutable", out JsonElement allowAny) && allowAny.ValueKind == JsonValueKind.True &&
                     !_settings.AllowUnrestrictedWorker)
                     throw new ApiException("app_not_allowed", "Unrestricted Workers (--allow-any-exe) are disabled in Host settings.");
-                if (_worker.Current is null && !_rdpInput.ReleaseAll())
+                if (_worker.Current is null && (!_viewerInput.ReleaseAll() || !_rdpInput.ReleaseAll()))
                     throw new ApiException("input_release_unconfirmed", "Previous RDP input must be released before registering another Worker.");
+                RequestOutputPause(false);
                 object registration = _worker.Register(p, caller);
                 if (_worker.Current is { } changed) _computers.WorkerChanged(changed);
                 UpdateButtons();
@@ -982,6 +1087,7 @@ internal sealed class MainForm : Form
             case "worker.stop":
                 return _worker.ControlAsync(method, cancellation, _computers.Interrupt());
             case "viewer.get": return ViewerSnapshot();
+            case "viewer.benchmark": return CompareFromApiAsync(p, cancellation);
             case "viewer.set": return SetViewerAsync(p, cancellation);
             case "viewer.show": ShowViewer(); return Status();
             case "viewer.hide": HideViewer(); return Status();
@@ -1072,10 +1178,11 @@ internal sealed class MainForm : Form
                 throw new ApiException("live_resize_required", UiText.Choose("在线改分辨率需显式传 live:true，或先断开再设置。", "Pass live:true to resize a connected session, or disconnect first."));
             ((IMsRdpClient9)GetRdpControl()).UpdateSessionDisplaySettings((uint)width, (uint)height, 0, 0, 0, 100, 100);
         }
-        if (_rdp.IsHandleCreated) _rdp.AdvancedSettings9.SmartSizing = smart;
+        if (_rdp.IsHandleCreated) _rdp.AdvancedSettings9.SmartSizing = smart && !_viewerCrop.HasValue;
         _width = width;
         _height = height;
         _smartSizing = smart;
+        SyncGpu();
         _settings = _settings with { DesktopWidth = width, DesktopHeight = height, SmartSizing = smart };
         if (resized && !_fullScreen && !_viewerCrop.HasValue && !_customViewerBounds && _viewerMode != "pip")
             FitViewerToDesktop(desktopWidth: width, desktopHeight: height);
@@ -1140,7 +1247,9 @@ internal sealed class MainForm : Form
             await InputMethodAsync(selected.Id, true, "session", CancellationToken.None);
     }
 
-    private object SettingsStatus() => new { settings = _settings, settingsPath = HostSettings.FilePath,
+    private object SettingsStatus() => new { settings = _settings, settingsPath = _previewTest ? null : HostSettings.FilePath,
+        preview = PreviewStatus(),
+        frameBufferRedirection = FrameBuffer,
         settingsError = _settingsError, appliedStartupPolicy = _appliedStartupPolicy,
         appliedRedirectClipboard = _appliedRedirectClipboard,
         clipboardReconnectRequired = IsConnected() && _appliedRedirectClipboard != _settings.RedirectClipboard,
@@ -1164,7 +1273,8 @@ internal sealed class MainForm : Form
             SetDisplay(settings.DesktopWidth, settings.DesktopHeight, settings.SmartSizing, live: true);
         bool viewerModeChanged = settings.DefaultViewerMode != _settings.DefaultViewerMode ||
             settings.GhostOpacityPercent != _settings.GhostOpacityPercent;
-        settings.Save(HostSettings.FilePath);
+        if (!_previewTest) settings.Save(HostSettings.FilePath);
+        if (settings.GpuPreviewMode != _settings.GpuPreviewMode) StopGpu();
         _settings = settings;
         _settingsError = null;
         if (viewerModeChanged && !_fullScreen)
@@ -1176,7 +1286,9 @@ internal sealed class MainForm : Form
             ApplyViewerLayout();
         }
         SyncTakeoverHotkey();
-        _ = Task.Run(() => InteractiveDesktopLauncher.SyncOnDemandTask(settings.EnableOnDemandLaunch));
+        if (_previewTest) ApplyViewerStyles();
+        if (!HostSettings.Portable) _ = Task.Run(() => InteractiveDesktopLauncher.SyncOnDemandTask(settings.EnableOnDemandLaunch));
+        SyncGpu();
         SyncAudioMute();
         ApplyLanguage();
         if ((resized || viewerModeChanged) && !_fullScreen && !_customViewerBounds && !_viewerCrop.HasValue && _viewerMode != "pip")
@@ -1193,6 +1305,9 @@ internal sealed class MainForm : Form
         Text = UiText.AppName + " — " + UiText.Tagline;
         _tray.Text = UiText.AppName + " · " + UiText.Tagline;
         _connect.Text = UiText.Choose("连接桌面", "Connect desktop");
+        _connect.ToolTipText = UiText.Choose("连接 RDP 子会话，支持人工接管和自动化。", "Connect an RDP child session for manual control and automation.");
+        _fullDesktop.Text = UiText.Choose("Full 第二桌面（实验）…", "Full desktop (experimental)…");
+        _fullDesktop.ToolTipText = UiText.Choose("打开独立连接页，仅供人工操作。登录可能导致主桌面失声。", "Open the separate manual viewer. Signing in may interrupt main desktop audio.");
         _disconnect.Text = UiText.Choose("断开（保留应用）", "Disconnect (keep apps)");
         _endSession.Text = UiText.Choose("结束子桌面", "End child desktop");
         _applications.Text = UiText.Choose("子桌面应用…", "Child apps…");
@@ -1221,13 +1336,16 @@ internal sealed class MainForm : Form
 
     private void HideViewer()
     {
+        StopComparison();
+        StopGpu();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         SetInputGate(false);
         Hide();
         AddEvent("viewer.hidden", new { connected = IsConnected() });
     }
 
-    protected override bool ShowWithoutActivation => _viewerMode == "ghost" && _viewerClickThrough && !_manualTakeoverActive;
+    protected override bool ShowWithoutActivation => !_manualTakeoverActive &&
+        ((_viewerMode == "ghost" && _viewerClickThrough) || (_previewTest && _settings.ViewOnly));
 
     private void ShowViewer(bool summon = true)
     {
@@ -1235,9 +1353,12 @@ internal sealed class MainForm : Form
         if (!Visible) Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         if (summon) VirtualDesktopHelper.SummonToCurrentDesktop(this, noActivate: passiveOverlay);
+        if (passiveOverlay && TopMost)
+            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0013); // HWND_TOPMOST, keep focus and bounds
         if (_pendingViewerFit && !_fullScreen && !_customViewerBounds && !_viewerCrop.HasValue && _viewerMode != "pip")
             FitViewerToDesktop();
         if (!passiveOverlay) Activate();
+        SyncGpu();
         AddEvent("viewer.shown", new { passiveOverlay });
     }
 
@@ -1304,12 +1425,105 @@ internal sealed class MainForm : Form
         !_manualTakeoverActive &&
         (_computers.State is not (null or "paused") || (worker is not null && (!worker.Paused || !worker.InputReleased)));
 
+    private object PreviewStatus() => new
+    {
+        benchmarkMode = _trialMode,
+        gpuRequested = _settings.GpuPreview,
+        gpuPreviewMode = _settings.GpuPreviewMode,
+        activeMode = _gpu?.Active == true ? _gpu.Mode : null,
+        rdpPauseRequested = _outputPauseRequested,
+        path = _gpu?.Active == true ? "gpu" : "rdp",
+        starting = _gpu is { Active: false },
+        fallback = _gpuError,
+        presentedFrames = _gpu?.Frames ?? 0,
+        refreshHz = _gpu?.RefreshHz,
+        rdpFrameIntervalMs = _settings.RdpFrameIntervalMs,
+        interval = _refresh,
+        inputReleased = _viewerInput.Released
+    };
+
+    private void StopGpu()
+    {
+        _gpuError = null;
+        if (_gpu == null) return;
+        var old = _gpu;
+        _gpu = null;
+        RequestOutputPause(false);
+        _viewerInput.ReleaseAll();
+        old.Stop();
+        _rdp.Visible = true;
+        SetInputGate(ContainsFocus && Visible);
+    }
+
+    private void SyncGpu(string? dxgiFailure = null)
+    {
+        if ((_trialMode == null ? !_settings.GpuPreview : _trialMode == "rdp") || !_ready || _state != "ready" || !Visible ||
+            _childSessionId is not uint child || _viewerCrop.HasValue || !_smartSizing || _viewerMode == "ghost")
+        {
+            StopGpu();
+            return;
+        }
+        if (_gpu != null) return;
+        _gpuError = dxgiFailure;
+        if (!_hostDesktopInteractive || !_viewerInput.Available)
+        {
+            _gpuError = "rdp_input_unavailable";
+            return;
+        }
+        Size size = new(_actualWidth ?? _width, _actualHeight ?? _height);
+        GpuPreview? panel = null;
+        string mode = dxgiFailure == null ? _trialMode ?? _settings.GpuPreviewMode : "wgc";
+        panel = new(_viewerInput, size, mode, () =>
+        {
+            if (_gpu != panel) return;
+            panel!.BringToFront();
+            _rdp.Visible = false;
+            UpdateButtons();
+            AddEvent("preview.started", PreviewStatus());
+        }, error =>
+        {
+            if (_gpu != panel) return;
+            StopGpu();
+            if (mode is "dxgi" or "dxgiSync")
+            {
+                AddEvent("preview.dxgiFailed", new { mode, error });
+                SyncGpu(error);
+                return;
+            }
+            _gpuError = error;
+            UpdateButtons();
+            AddEvent("preview.fallback", PreviewStatus());
+        }) { Dock = DockStyle.Fill, TabStop = false };
+        _gpu = panel;
+        _viewport.Controls.Add(panel);
+        panel.SendToBack();
+        SetInputGate(ContainsFocus && Visible);
+        _ = panel.RunAsync(_parentSessionId, child, ManagedWorkerPath());
+    }
+
+    // The notification goes only to our own hidden RDP control. A request
+    // cannot prove that the server stopped sending frames on this OS.
+    private void RequestOutputPause(bool pause)
+    {
+        if (pause == _outputPauseRequested) return;
+        _outputPauseRequested = pause;
+        if (!_rdp.IsHandleCreated || _rdp.IsDisposed) return;
+        var size = _rdp.ClientSize;
+        SendMessage(_rdp.Handle, 5 /* WM_SIZE */, pause ? 1 : 0,
+            pause ? 0 : (size.Width & 0xffff) | (size.Height << 16));
+    }
+
     private void SetInputGate(bool enabled)
     {
         RegisteredWorker? worker = _worker.Current;
-        bool manualAllowed = _manualTakeoverActive || (!_settings.ViewOnly && !IsAutomationShieldActive(worker));
-        if (!_rdp.IsDisposed) _rdp.Enabled = enabled && manualAllowed && _rdpInput.Released &&
+        bool manualAllowed = _comparison == null && (_manualTakeoverActive || (!_settings.ViewOnly && !IsAutomationShieldActive(worker)));
+        bool allow = enabled && manualAllowed && _rdpInput.Released &&
             (worker is null || (worker.Paused && worker.InputReleased));
+        if (!allow) _viewerInput.ReleaseAll();
+        RequestOutputPause(_gpu is { Active: true, Mode: "eco" } && EffectiveViewOnly &&
+            !_manualTakeoverActive && worker == null && _rdpInput.Released && _viewerInput.Released);
+        if (_gpu != null) _gpu.AcceptInput = allow;
+        if (!_rdp.IsDisposed) _rdp.Enabled = allow && _gpu?.Active != true;
     }
     private object ViewerSnapshot()
     {
@@ -1407,6 +1621,7 @@ internal sealed class MainForm : Form
     }
     private async Task SetTakeoverAsync(bool active, CancellationToken cancellation, bool summon = true)
     {
+        if (_comparison != null) { StopComparison(); return; }
         string? step = _computers.Interrupt(takeover: active);
         _manualTakeoverActive = active;
         if (active)
@@ -1418,6 +1633,7 @@ internal sealed class MainForm : Form
         }
         else
         {
+            SetInputGate(false);
             ApplyViewerLayout();
             if (_worker.Current is { Paused: true })
                 await _worker.ControlAsync("worker.resume", cancellation);
@@ -1438,13 +1654,14 @@ internal sealed class MainForm : Form
         if (TopMost != top) TopMost = top;
         double opacity = _viewerMode == "normal" ? 1.0 : Math.Clamp(_viewerOpacity, 0.2, 1.0);
         if (Math.Abs(Opacity - opacity) > 0.001) Opacity = opacity;
-        ApplyClickThroughStyle(_viewerMode == "ghost" && _viewerClickThrough && !_manualTakeoverActive);
+        ApplyViewerStyles();
         if (explicitBounds is { } rect)
         {
             WindowState = FormWindowState.Normal;
             Bounds = rect;
         }
         ApplyViewportLayout(!explicitBounds.HasValue);
+        SyncGpu();
     }
     private void ApplyViewportLayout(bool resizeFormToCrop = false)
     {
@@ -1500,17 +1717,18 @@ internal sealed class MainForm : Form
             : new Point(Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width)),
                 Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
     }
-    private void ApplyClickThroughStyle(bool clickThrough)
+    private void ApplyViewerStyles(bool fullScreen = false)
     {
         if (!IsHandleCreated) return;
         long exStyle = GetWindowLongPtr(Handle, GwlExStyle).ToInt64();
-        long updated = clickThrough
+        long updated = !fullScreen && _viewerMode == "ghost" && _viewerClickThrough && !_manualTakeoverActive
             ? (exStyle | WsExLayered | WsExTransparent)
             : (exStyle & ~WsExTransparent);
+        updated = !fullScreen && ShowWithoutActivation ? updated | WsExNoActivate : updated & ~WsExNoActivate;
         if (updated != exStyle)
         {
             SetWindowLongPtr(Handle, GwlExStyle, new IntPtr(updated));
-            SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0027);
+            SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0037); // frame changed, no activation or movement
         }
     }
     private void SyncAudioMute()
@@ -1526,15 +1744,24 @@ internal sealed class MainForm : Form
     }
     private object GetRdpControl() => _rdp.GetOcx() ?? throw new InvalidOperationException(UiText.Choose("远程桌面控件尚未初始化。", "The Remote Desktop control is not initialized."));
 
-    private bool IsConnected()
+    private bool IsConnected() => ConnectionState() != 0;
+    private int ConnectionState()
     {
-        if (_rdp.IsDisposed || !_rdp.IsHandleCreated) return false;
-        try { return _rdp.Connected != 0; }
-        catch (Exception error) when (error is COMException or InvalidComObjectException) { return false; }
+        if (_rdp.IsDisposed || !_rdp.IsHandleCreated) return 0;
+        try { return _rdp.Connected; }
+        catch (Exception error) when (error is COMException or InvalidComObjectException or AxHost.InvalidActiveXStateException) { return 0; }
     }
     private void SetState(string state)
     {
+        if (state != "ready") StopComparison();
+        if (state is "disconnected" or "error")
+        {
+            StopGpu();
+            _refresh.Reset();
+            _frameBuffer.Clear();
+        }
         _state = state;
+        if (state == "ready") SyncGpu();
         if (state is not ("connecting" or "initializing")) _connectionTimer.Stop();
         if (state == "ready") _connectionTimedOut = false;
         AddEvent("session.state", new { state, sessionId = _childSessionId, error = _lastError });
@@ -1556,6 +1783,11 @@ internal sealed class MainForm : Form
             _status.Text += UiText.Choose("（等待超时，仍在继续；可手动断开）", " (still waiting after timeout; you can disconnect)");
         if (IsConnected() && _appliedRedirectAudio != _settings.RedirectAudio && !(_settings.EnableAudioTap && _audioRedirectionActive))
             _status.Text += UiText.Choose("（声音设置待重连）", " (reconnect to apply audio)");
+        _status.Text += UiText.FrameBufferStatusText(FrameBuffer);
+        if (_gpu?.Active == true) _status.Text += $" · GPU · {_gpu.Mode} · {_gpu.RefreshHz} Hz";
+        if (_outputPauseRequested) _status.Text += UiText.Choose(" · 已请求暂停 RDP 画面", " · RDP display pause requested");
+        if (_gpuError != null) _status.Text += UiText.Choose(" · 已回退 ", " · Fallback to ") + (_gpu == null ? "RDP" : "WGC") + $" ({_gpuError})";
+        if (_refresh.Error != null) _status.Text += " · " + _refresh.Error;
         RegisteredWorker? worker = _worker.Current;
         bool shield = IsAutomationShieldActive(worker);
         _pauseWorker.Enabled = worker is { Paused: false };
@@ -1564,8 +1796,12 @@ internal sealed class MainForm : Form
         if (_computers.State is { } managedState) _status.Text += " · Computer " + managedState;
         if (worker is not null) _status.Text += " · " + UiText.WorkerStatus(worker.Paused, worker.InputReleased, _settings.ViewOnly);
         bool offerTakeover = !shield && !_manualTakeoverActive && worker is { Paused: true, InputReleased: true } && _settings.ViewOnly;
-        _viewOnly.Checked = !_manualTakeoverActive && (_settings.ViewOnly || shield);
-        _viewOnly.Enabled = !shield;
+        _viewOnly.Checked = !_manualTakeoverActive && (EffectiveViewOnly || shield);
+        _viewOnly.Enabled = !shield && _comparison == null;
+        _settingsButton.Enabled = _comparison == null;
+        _compareButton.Enabled = _comparison != null || (_ready && worker == null && !_manualTakeoverActive && _computers.State == null);
+        _compareButton.Text = _trialMode == null ? UiText.Choose("画面对比", "Compare previews") : UiText.Choose("停止测试", "Stop test");
+        if (_trialMode != null) _status.Text = UiText.Choose("正在测试 ", "Testing ") + _trialMode + " · " + _status.Text;
         _viewOnly.Text = UiText.ViewOnlyButton(offerTakeover);
         _viewOnly.ToolTipText = shield
             ? UiText.Choose("自动化运行期间已自动启用仅查看防误触；如需人工操作请点击“暂停并接管”。",
@@ -1664,7 +1900,7 @@ internal sealed class MainForm : Form
             _savedBounds = Bounds;
             _toolbar.Visible = false;
             _statusBar.Visible = false;
-            ApplyClickThroughStyle(false);
+            ApplyViewerStyles(fullScreen: true);
             FormBorderStyle = FormBorderStyle.None;
             WindowState = FormWindowState.Maximized;
         }
@@ -1749,6 +1985,8 @@ internal sealed class MainForm : Form
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(IntPtr window, uint message, nint wParam, nint lParam);
     [DllImport("wtsapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool WTSRegisterSessionNotification(IntPtr window, uint flags);

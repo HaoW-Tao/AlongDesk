@@ -1,8 +1,8 @@
 # Logs and Diagnostic Bundles
 
-[README](../README.md) · [Host & CLI Reference](interfaces.md)
+**English** · [简体中文](diagnostics.zh-CN.md) · [README](../README.md) · [Host & CLI Reference](interfaces.md)
 
-Applies to AlongDesk 0.9.0 (protocol `0.9`). AlongDesk writes structured local metadata logs and provides `alongdeskctl diagnostic.export` with no telemetry or automatic upload.
+Applies to AlongDesk 0.9.1 (protocol `0.9`). AlongDesk writes structured local metadata logs and provides `alongdeskctl diagnostic.export` with no telemetry or automatic upload.
 
 ## Local Logs
 

@@ -8,6 +8,12 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--watch-interval", string id] && Guid.TryParseExact(id, "N", out Guid change))
+        {
+            try { RdpRefresh.Watch(change); }
+            catch (Exception) { Environment.ExitCode = 1; } // Journal remains for recovery.
+            return;
+        }
         if (args.Length == 3 && args[0] == "--input-method-helper")
         {
             try { SessionInputMethods.RunHelper(args[1], uint.Parse(args[2])); }
@@ -22,19 +28,24 @@ internal static class Program
             // This only reads preferences; MainForm reports an unreadable settings file.
             try { UiText.Language = HostSettings.Load(HostSettings.FilePath).Language; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException) { }
+            if (args is ["--full"])
+            {
+                FullSessionLauncher.Open();
+                return;
+            }
             HostOptions options = HostOptions.Parse(args);
             if (options.Language is not null) UiText.Language = options.Language;
             if (args.Contains("--help"))
             {
-                MessageBox.Show("AlongDesk.exe [--connect] [--hidden] [--width 1920] [--height 1080]\n[--suppress-startup | --normal-startup] [--view-only | --interactive] [--connect-timeout 60]\n[--audio | --no-audio] [--language zh-CN|en]\n\n" + UiText.Choose(
-                    "默认只打开管理窗口。设置可保存语言、分辨率、缩放、启动策略、仅查看、剪贴板、声音和等待提醒；命令行覆盖仅作用于本次运行，除非之后保存设置。声音默认关闭，修改后重连生效。启动抑制仅新建子会话生效。子桌面应用可单独结束；结束整个子桌面会注销并关闭全部子桌面应用。\n命令接口使用 alongdeskctl.exe，见 README.zh-CN.md。",
-                    "Opens the management window without connecting. Settings saves language, resolution, scaling, startup policy, view-only mode, clipboard, audio and the reminder. CLI overrides apply to this run unless subsequently saved. Audio defaults off and changes apply on reconnect. Startup suppression affects only new sessions. Child apps can be ended individually; ending the whole child desktop signs it out and closes its apps.\nUse alongdeskctl.exe for the command interface; see README.md."), UiText.AppName);
+                MessageBox.Show("AlongDesk.exe --full (Full 实验版 / experimental Full viewer)\nAlongDesk.exe [--connect] [--hidden] [--width 1920] [--height 1080]\n[--suppress-startup | --normal-startup] [--view-only | --interactive] [--connect-timeout 60]\n[--audio | --no-audio] [--language zh-CN|en] [--portable | --preview-test]\n\n" + UiText.Choose(
+                    "--portable 使用独立偏好并跳过安装登记。--preview-test 隐藏启动，仅查看，临时禁用登录启动项，锁定子桌面纯英文布局，关闭声音重定向，配置仅本次有效。\n默认只打开管理窗口。设置可保存语言、分辨率、缩放、启动策略、仅查看、剪贴板、声音和等待提醒；命令行覆盖仅作用于本次运行，除非之后保存设置。声音默认关闭，修改后重连生效。启动抑制仅新建子会话生效。子桌面应用可单独结束；结束整个子桌面会注销并关闭全部子桌面应用。\n命令接口使用 alongdeskctl.exe，见 README.zh-CN.md。",
+                    "--portable keeps separate preferences and skips registration. --preview-test uses temporary settings, hidden view-only startup, login startup suppression, plain child keyboard layout and no audio redirection.\nOpens the management window without connecting. Settings saves language, resolution, scaling, startup policy, view-only mode, clipboard, audio and the reminder. CLI overrides apply to this run unless subsequently saved. Audio defaults off and changes apply on reconnect. Startup suppression affects only new sessions. Child apps can be ended individually; ending the whole child desktop signs it out and closes its apps.\nUse alongdeskctl.exe for the command interface; see README.md."), UiText.AppName);
                 return;
             }
             using WindowsIdentity identity = WindowsIdentity.GetCurrent();
             if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
                 throw new InvalidOperationException(UiText.Choose("请以管理员身份运行伴随桌面。", "Run AlongDesk as administrator."));
-            InteractiveDesktopLauncher.RegisterInstallation();
+            if (!HostSettings.Portable) InteractiveDesktopLauncher.RegisterInstallation();
             uint parentId = (uint)Process.GetCurrentProcess().SessionId;
             if (parentId == 0) throw new InvalidOperationException(UiText.Choose("请从已登录的交互桌面启动。", "Start from a signed-in interactive desktop."));
             if (!options.AllowIsolatedDesktop && !InteractiveDesktopLauncher.IsInteractiveDefaultDesktop(out string desktopName))

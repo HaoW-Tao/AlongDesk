@@ -1,6 +1,22 @@
 # AlongDesk
 
-**English** · [简体中文](README.zh-CN.md) · [Download](https://github.com/HaoW-Tao/AlongDesk/releases) · [Usage Guide](docs/usage.md)
+**English** · [简体中文](README.zh-CN.md) · [Usage guide](docs/usage.md) · [Session routes and upgrades](docs/session-routes.md)
+
+AlongDesk 0.9.1 offers two ways to open a second desktop. **Connect desktop** uses the RDP child session by default, retaining 0.9.0 preferences, credentials and automation. Existing integrations can keep using `alongdeskctl.exe`, the SDK or MCP.
+
+**Full desktop (experimental)…** or `AlongDesk.exe --full` opens a [separate manual viewer](HeadlessSession/README.md) with its own login and no Worker API. Signing in can disrupt main desktop audio even after sign-out.
+
+## RDP preview options
+
+**Settings → RDP frame buffer redirection (FBR)** offers **System default**, **On** and **Off**. The default leaves the optional property untouched. Changes apply on the next connection. The status bar and [Host API](docs/interfaces.md) report control readback and fallback.
+
+**Toolbar → [Compare previews](docs/usage.md#compare-previews)** runs native RDP, WGC, both DXGI modes and view-only eco on your current child desktop. In about 20 seconds it marks the highest visible FPS and lowest P95 latency. Choose any valid result to apply.
+
+**GPU shared texture preview** defaults off. Choose WGC, low-latency DXGI, synchronized DXGI or view-only WGC power saving. Power saving requests a pause in native graphics during unattended viewing without a Worker. Manual input stays on RDP. A custom connection interval temporarily affects concurrent remote logins on the machine. See [measurements and limits](docs/rdp-child-session.md).
+
+Run `AlongDesk.exe --portable` to keep preferences separate and skip installation and on-demand task registration. `--preview-test` uses temporary test preferences. Builds share the single-instance lock and pipe. Check the active Host before switching builds.
+
+## RDP child sessions
 
 AlongDesk builds on Windows Child Sessions to create a second interactive desktop on the same PC and present it inside an ordinary window.
 
@@ -34,7 +50,7 @@ AlongDesk includes a complete Windows desktop perception and execution layer, en
 
 ## Getting Started
 
-1. Requirements: **Windows 10 or Windows 11 (x64)**. The release archive bundles the .NET 10 desktop runtime—extract `AlongDesk-0.9.0-win-x64.zip` completely and keep the `runtime` folder alongside the executables.
+1. Requirements: **Windows 10 or Windows 11 (x64)**. The release archive bundles the .NET 10 desktop runtime—extract `AlongDesk-0.9.1-win-x64.zip` completely and keep the `runtime` folder alongside the executables.
 2. Right-click `AlongDesk.exe` and select **Run as administrator** (or run `alongdeskctl.exe host.start` when launching from a restricted terminal or isolated desktop environment).
 3. Click **Connect desktop**. Passwordless local accounts connect immediately; accounts using a password or Windows Hello PIN prompt once for the Windows password on first connection (encrypted locally via Windows DPAPI by default for subsequent connections, and clearable anytime in Settings). The desktop is ready once the status reads **Ready**.
 4. Launch applications from the child desktop Start menu or **Launch app…** on the toolbar. To prevent login startup programs from launching again inside the child desktop, enable **Settings → Skip login startup apps when creating a new child desktop** before connecting.
@@ -71,7 +87,7 @@ For routine web tasks, prefer browser tools in the main session. When running a 
 
 ## Build from Source
 
-On Windows x64 with PowerShell 7 and **.NET SDK 10.0.404**, run from the repository root:
+On Windows x64 with PowerShell 7 **.NET SDK 10.0.404**, Visual Studio C++ x64 tools and the Windows SDK, run from the repository root:
 
 ```powershell
 dotnet build .\AlongDesk.sln -c Release

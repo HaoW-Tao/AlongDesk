@@ -4,6 +4,8 @@
 
 本项目自研源码、脚本与文档采用 **GPL-3.0-only** 许可证，版权所有 © 2026 HaoW-Tao 及 AlongDesk 贡献者，详见 [LICENSE](LICENSE) 与 [COPYRIGHT](COPYRIGHT)。本项目许可证不对微软组件重新授权。
 
+RDP 预览库和 [Full 模块](HeadlessSession/THIRD_PARTY.zh-CN.md)使用 C++/WinRT 和静态链接的 MSVC 运行库。
+
 | 组件 | 来源与用途 | 条款与声明 |
 | --- | --- | --- |
 | `MSTSCLib.dll`, `AxMSTSCLib.dll` | Windows RDP ActiveX 控件（`mstscax.dll`）的 COM/ActiveX 互操作程序集 | 生成的互操作包装层；`mstscax.dll` 本体由 Windows 系统提供。 |

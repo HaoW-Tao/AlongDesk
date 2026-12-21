@@ -1,15 +1,19 @@
 # Build and Release
 
-[README](../README.md) · [Third-Party Components](../THIRD_PARTY.md)
+**English** · [简体中文](release.zh-CN.md) · [README](../README.md) · [Third-Party Components](../THIRD_PARTY.md)
 
 Use Windows x64, PowerShell 7 (`pwsh`), and **.NET SDK 10.0.404** pinned in `global.json`.
+
+Packaging requires Visual Studio C++ x64 tools and a Windows SDK with C++/WinRT, `IGraphicsCaptureSession5` and `fxc.exe` (26100 series locally). The script rebuilds both native components and fails if either is missing. Use `dotnet build` for managed projects, `native/build.cmd` for the RDP preview library alone or `HeadlessSession/build.cmd` for a separate Full build.
+
+The toolbar benchmark and `viewer.benchmark` use `Benchmark.cpp` and `FrameProbe.h` in the same native DLL. Include it for benchmarking even if testing the RDP-only viewer. The separate fixture executable is for development only.
 
 ```powershell
 dotnet build .\AlongDesk.sln -c Release
 .\scripts\package.ps1 -OutputDirectory .\artifacts\run-a
 ```
 
-`scripts/package.ps1` publishes the Host, CLI, Worker, and MCP Server, the public client DLL under `sdk/`, runnable examples with source, [SKILL.md](../SKILL.md) (mirrored under `skills/alongdesk/`), license files, and portable documentation into `AlongDesk-0.9.0-win-x64.zip`, retaining the staging folder for inspection. All bundled executables load the single private .NET 10 desktop runtime under `runtime/`.
+`scripts/package.ps1` publishes the Host, CLI, Worker, and MCP Server, the public client DLL under `sdk/`, runnable examples with source, [SKILL.md](../SKILL.md) (mirrored under `skills/alongdesk/`), license files, and portable documentation into `AlongDesk-0.9.1-win-x64.zip`, retaining the staging folder for inspection. All bundled executables load the single private .NET 10 desktop runtime under `runtime/`.
 
 ## Verification and Reproducibility
 
@@ -20,11 +24,11 @@ dotnet build .\AlongDesk.sln -c Release
 
 ## CI and Live Child-Session Harnesses
 
-`.github/workflows/build.yml` runs on `windows-2022` with read-only repository permissions: it builds `AlongDesk.sln`, runs `tests/Smoke`, packages the Windows x64 archive, and uploads it as a 14-day workflow artifact without starting a real Child Session.
+CI builds both routes and runs `tests/Smoke`, `HeadlessSession/tests/Checks.csproj` and `tests/Check-Package.ps1 -Package <stage>` without signing in. Full runs from `HeadlessSession/Runs/Full-<id>` using the shared runtime three directories above. Only the seven published payload files enter the run directory. The `RdpFrameBuffer` smoke group uses a fake control property. Its scope and the outstanding real-session checks are listed in [RDP Child Session compatibility](rdp-child-session.md).
 
 Live child-session tests are opt-in local operations on a prepared interactive Windows machine:
 
-- `dotnet run --project tests/Live -c Release -- --run` (pass `--dist` after extracting a release ZIP into `dist/AlongDesk-0.9.0` to test packaged binaries).
+- `dotnet run --project tests/Live -c Release -- --run` (pass `--dist` after extracting a release ZIP into `dist/AlongDesk-0.9.1` to test packaged binaries).
 - `dotnet run --project tests/InputLive -c Release -- --run` exercises held keys, repeats, mouse paths, drag-and-drop, and both `sendInput` and `rdp` transports via `tests/InteractionProbe`.
 - `.\tests\Live\ComputerUse.ps1 -Package <extracted-path> -Run` exercises multi-process CLI `computer.*` operations against the bundled demo apps.
 

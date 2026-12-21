@@ -1,6 +1,6 @@
 # Managed Agent Protocol (Operating the Child Desktop from the Main Session)
 
-[README](../README.md) · [MCP Guide](mcp-computer-use.md) · [Agent Runbook](../SKILL.md)
+**English** · [简体中文](computer-agent.zh-CN.md) · [README](../README.md) · [MCP Guide](mcp-computer-use.md) · [Agent Runbook](../SKILL.md)
 
 Applies to `computerProtocol: 1`. Run the bundled `alongdeskctl.exe` from the main Windows session (one command per step while the Host retains the task Worker, selected window, and latest observation across CLI invocations), or run `alongdesk-mcp.exe --toolset agent` over stdio MCP with identical JSON parameters and receipts.
 
@@ -10,7 +10,7 @@ Applies to `computerProtocol: 1`. Run the bundled `alongdeskctl.exe` from the ma
 
 - **Isolated focus and escaping sandbox black holes**: Using AlongDesk requires no vendor-specific native Computer Use plugin (such as Codex `@oai/sky`) and never competes for the user's physical cursor or foreground focus. If the agent shell runs inside an isolated sandbox desktop (such as `WinSta0\exebox-*`), never spawn interactive GUI apps directly inside the sandbox shell (where they are invisible and reject `SendInput`); launch and control them inside the child desktop via AlongDesk `process.launch`.
 - **Multi-instance browsers and native file dialogs**: Prefer host browser tools for pure web tasks; when a workflow requires unattended Windows Open/Save file dialogs or cross-app desktop integration, launch the browser in the child session with a dedicated `--user-data-dir` and `allowExistingInstance: true` (for Edge/Chrome, add `--guest --force-renderer-accessibility` to skip first-run sync prompts and expose web DOM nodes in the UIA tree) so single-instance forwarding does not redirect the tab back to the main desktop.
-- **Local binary discovery**: The caller must run under the same Windows account as the Host. Standalone copied skills can locate binaries via `%LOCALAPPDATA%\AlongDesk\install.json` (`home/cli/mcp/host/version/updatedAt`, atomically refreshed by Host startup, `computer.describe`, or `host.start`).
+- **Local binary discovery**: The caller must run under the same Windows account as the Host. Standalone copied skills can locate binaries via `%LOCALAPPDATA%\AlongDesk\install.json` (`home/cli/mcp/host/version/updatedAt`, updated on ordinary Host startup. `--portable`, `--preview-test` and this build’s offline `computer.describe` leave it unchanged).
 - **Semantics first, pixels on demand**: Prefer UI Automation (UIA) structured JSON for standard controls (no vision model required) and request PNG captures for custom canvases, charts, or visual layouts. Child-session image coordinates use child-desktop pixels, independent of main-desktop viewer scaling.
 - **CLI conventions**: Examples below use PowerShell 7 (`pwsh`) with `$ctl` pointing to `alongdeskctl.exe`. Each command prints a single-line UTF-8 JSON envelope (`result` on `ok: true`, `error.code` / `error.message` on failure). Pass input via `--params`, `--json`, `--stdin`, or `--params-file` (`--timeout` `1..300` seconds).
 

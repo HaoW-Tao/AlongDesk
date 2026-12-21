@@ -1,0 +1,322 @@
+// Full session owner. Only the one session returned by this service can be stopped.
+#define SECURITY_WIN32
+#include <windows.h>
+#include <sspi.h>
+#include <secext.h>
+#include <userenv.h>
+#include <wtsapi32.h>
+#include <cstddef>
+#include <memory>
+#include <new>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <cstdio>
+#include <cwchar>
+using namespace std;
+
+// Local x64 binding to the experimental V1 layout in SDK 10.0.28000.3231.
+// Keep system WTS declarations. No import-library dependency on experimental exports.
+namespace full {
+    enum KindValue : ULONG { WTSHeadlessSessionKindFull=1 };
+    struct Params {
+        ULONG Size;
+        KindValue Kind;
+        ULONG LogonTimeoutMs,cbAuthIdentity;
+        SEC_WINNT_AUTH_IDENTITY_EX2* pAuthIdentity;
+        LPWSTR pszInitialProgram;
+        ULONG ParentSessionId;
+    };
+    constexpr ULONG v1=offsetof(Params,ParentSessionId)+sizeof(ULONG);
+    static_assert(sizeof(void*)==8 && v1==36);
+    using Create=BOOL(WINAPI*)(Params*,LONG*);
+    using Stop=BOOL(WINAPI*)(LONG);
+    struct Api {
+        HMODULE dll=LoadLibraryExW(L"wtsapi32.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+        Create create=dll?reinterpret_cast<Create>(GetProcAddress(dll,"EXPERIMENTAL_WTSCreateHeadlessSession")):nullptr;
+        Stop stop=dll?reinterpret_cast<Stop>(GetProcAddress(dll,"EXPERIMENTAL_WTSStopHeadlessSession")):nullptr;
+        ~Api(){if(dll)FreeLibrary(dll);}
+        int status() const {return !create?30:!stop?31:0;}
+    };
+}
+static DWORD selfSession(){
+    DWORD id=MAXDWORD;ProcessIdToSessionId(GetCurrentProcessId(),&id);return id;
+}
+static wstring directory(){
+    WCHAR path[MAX_PATH]{};
+    DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
+    if(!n||n>=MAX_PATH)return {};
+    wstring exe(path);
+    return exe.substr(0,exe.find_last_of(L'\\')+1);
+}
+static WCHAR brokerName[]=L"AlongDeskLabFullSession";
+struct DefaultIdentity {
+    char* bytes=nullptr;
+    ULONG count=0;
+    ~DefaultIdentity() { if(bytes){SecureZeroMemory(bytes,count); LocalFree(bytes);} }
+    bool prepare(full::Params& args,DWORD console) {
+        WCHAR sam[512]{};
+        LPWSTR info=nullptr; DWORD bytesReturned=0;
+        if(!WTSQuerySessionInformationW(nullptr,console,WTSSessionInfo,&info,&bytesReturned))return false;
+        auto w=reinterpret_cast<WTSINFOW*>(info);
+        bool active=bytesReturned>=sizeof(*w) && w->State==WTSActive && w->UserName[0] && w->Domain[0];
+        if(active)swprintf_s(sam,L"%s\\%s",w->Domain,w->UserName);
+        WTSFreeMemory(info);
+        if(!active)return false;
+        auto user=wcschr(sam,L'\\');
+        if(!user || !user[1])return false;
+        *user++=0;
+        // Explicit EX2 layout. SspiMarshalAuthIdentity may emit the legacy 0x200 layout.
+        auto userBytes=static_cast<USHORT>(user?sizeof(WCHAR)*wcslen(user):0);
+        auto domainBytes=static_cast<USHORT>(sizeof(WCHAR)*wcslen(sam));
+        count=sizeof(SEC_WINNT_AUTH_IDENTITY_EX2)+userBytes+domainBytes;
+        bytes=static_cast<char*>(LocalAlloc(LPTR,count));
+        if(!bytes)return false;
+        auto data=reinterpret_cast<SEC_WINNT_AUTH_IDENTITY_EX2*>(bytes);
+        data->Version=SEC_WINNT_AUTH_IDENTITY_VERSION_2;
+        data->cbHeaderLength=sizeof(*data); data->cbStructureLength=count;
+        data->Flags=SEC_WINNT_AUTH_IDENTITY_UNICODE|SEC_WINNT_AUTH_IDENTITY_MARSHALLED;
+        {
+            data->UserOffset=sizeof(*data); data->UserLength=userBytes;
+            data->DomainOffset=sizeof(*data)+userBytes; data->DomainLength=domainBytes;
+            memcpy(bytes+data->UserOffset,user,userBytes);
+            memcpy(bytes+data->DomainOffset,sam,domainBytes);
+        }
+        auto valid=SspiValidateAuthIdentity(reinterpret_cast<PSEC_WINNT_AUTH_IDENTITY_OPAQUE>(bytes));
+        printf("nameOnlyTemplate version=0x%lx validate=0x%08lx noPassword=%d\n",data->Version,valid,data->PackedCredentialsLength==0);
+        if(valid!=SEC_E_OK || data->PackedCredentialsLength) return false;
+        args.cbAuthIdentity=count; args.pAuthIdentity=data;
+        return true;
+    }
+};
+
+#include "login.hpp"
+
+#ifdef FULL_HOST
+#define API extern "C" __declspec(dllexport) int WINAPI
+API CheckFullSupport(){
+    if(!selfSession()||selfSession()!=WTSGetActiveConsoleSessionId())return 60;
+    return full::Api{}.status();
+}
+API WaitForDisplay(DWORD session,DWORD* hz){
+    if(!session||selfSession()!=session||session==WTSGetActiveConsoleSessionId())return 132;
+    for(int i=0;i<150;++i){
+        auto desk=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
+        WCHAR name[64]{};DWORD need=0;
+        if(desk){GetUserObjectInformationW(desk,UOI_NAME,name,sizeof(name),&need);CloseDesktop(desk);}
+        DEVMODEW dm{};dm.dmSize=sizeof(dm);
+        if(!_wcsicmp(name,L"Default") && EnumDisplaySettingsW(nullptr,ENUM_CURRENT_SETTINGS,&dm)){
+            if(dm.dmPelsWidth==2560 && dm.dmPelsHeight==1440){
+                *hz=dm.dmDisplayFrequency;
+                return 0;
+            }
+        }
+        Sleep(200);
+    }
+    return 131;
+}
+struct PendingLogin {
+    WCHAR nonce[40]{};
+    console_login::Channel channel;
+};
+API PrepareLogin(PCWSTR input,PendingLogin** output){
+    if(!output)return 60;
+    *output=nullptr;
+    if(int rc=CheckFullSupport())return rc;
+    if(!input||!*input)return 60;
+    auto login=unique_ptr<PendingLogin>(new(nothrow) PendingLogin());
+    if(!login)return 61;
+    GUID g{};
+    if(FAILED(CoCreateGuid(&g))||!StringFromGUID2(g,login->nonce,_countof(login->nonce)))return 61;
+    if(!login->channel.open(login->nonce,true))return 62;
+    {
+        WCHAR sam[512]{};ULONG count=_countof(sam);
+        if(!GetUserNameExW(NameSamCompatible,sam,&count))return 63;
+        auto user=wcschr(sam,L'\\'); if(!user||!user[1])return 63;
+        *user++=0;
+        SEC_WINNT_AUTH_IDENTITY_W data{};
+        data.Domain=reinterpret_cast<unsigned short*>(sam);data.DomainLength=static_cast<ULONG>(wcslen(sam));
+        data.User=reinterpret_cast<unsigned short*>(user);data.UserLength=static_cast<ULONG>(wcslen(user));
+        data.Password=reinterpret_cast<unsigned short*>(const_cast<PWSTR>(input));
+        data.PasswordLength=static_cast<ULONG>(wcslen(input));data.Flags=SEC_WINNT_AUTH_IDENTITY_UNICODE;
+        if(!console_login::write(login->channel,reinterpret_cast<PSEC_WINNT_AUTH_IDENTITY_OPAQUE>(&data)))return 66;
+    }
+
+    *output=login.release();
+    return 0;
+}
+// Preparation precedes temporary system changes. Release the page if setup is cancelled.
+API DiscardLogin(PendingLogin* prepared){
+    delete prepared;
+    return 0;
+}
+API RunDesktop(PendingLogin* prepared){
+    unique_ptr<PendingLogin> login(prepared);
+    if(!login||selfSession()!=WTSGetActiveConsoleSessionId())return 60;
+    auto dir=directory();
+    if(dir.empty()||dir.find(L"\\Runs\\Full-")==wstring::npos)return 70;
+    auto image=dir+L"FullBroker.exe";
+    if(GetFileAttributesW(image.c_str())==INVALID_FILE_ATTRIBUTES)return 70;
+    auto scm=OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CREATE_SERVICE);
+    if(!scm)return 69;
+    auto svc=CreateServiceW(scm,brokerName,brokerName,SERVICE_START|SERVICE_QUERY_STATUS|DELETE,
+        SERVICE_WIN32_OWN_PROCESS,SERVICE_DEMAND_START,SERVICE_ERROR_NORMAL,
+        (L"\""+image+L"\" --broker").c_str(),nullptr,nullptr,nullptr,nullptr,nullptr);
+    CloseServiceHandle(scm);
+    if(!svc)return 69;
+    PCWSTR args[]={login->nonce};
+    BOOL started=StartServiceW(svc,1,args);
+    BOOL marked=DeleteService(svc);
+    int rc=started?117:116;
+    while(started){
+        SERVICE_STATUS_PROCESS state{};DWORD bytes=0;
+        if(!QueryServiceStatusEx(svc,SC_STATUS_PROCESS_INFO,reinterpret_cast<BYTE*>(&state),sizeof(state),&bytes))break;
+        if(state.dwCurrentState==SERVICE_STOPPED){
+            rc=state.dwWin32ExitCode==ERROR_SERVICE_SPECIFIC_ERROR?static_cast<int>(state.dwServiceSpecificExitCode):
+                state.dwWin32ExitCode==ERROR_SUCCESS?0:118;
+            break;
+        }
+        Sleep(200);
+    }
+    if(!marked&&!DeleteService(svc)&&!rc)rc=119;
+    CloseServiceHandle(svc);
+    return rc;
+}
+#else
+static bool snapshot(const char* stage, vector<DWORD>& ids) {
+    WTS_SESSION_INFOW *all=nullptr; DWORD n=0;
+    if(!WTSEnumerateSessionsW(nullptr,0,1,&all,&n)) {printf("enumError=%lu\n",GetLastError()); return false;}
+    printf("%s console=%lu sessions=",stage,WTSGetActiveConsoleSessionId());
+    ids.clear();
+    for (DWORD i=0;i<n;i++) {
+        ids.push_back(all[i].SessionId);
+        printf("%s%lu(state=%d)",i?",":"",all[i].SessionId,static_cast<int>(all[i].State));
+    }
+    WTSFreeMemory(all);
+    printf("\n");
+    return true;
+}
+
+static bool contains(const vector<DWORD>& ids,DWORD id){return find(ids.begin(),ids.end(),id)!=ids.end();}
+
+// A numeric session ID can be reused. Compare logon times when one was reported.
+static LONGLONG logonTime(DWORD id){
+    LPWSTR buffer=nullptr;DWORD bytes=0;
+    if(!WTSQuerySessionInformationW(nullptr,id,WTSSessionInfo,&buffer,&bytes))return 0;
+    auto info=reinterpret_cast<WTSINFOW*>(buffer);
+    auto time=bytes>=sizeof(WTSINFOW)?info->LogonTime.QuadPart:0;
+    WTSFreeMemory(buffer);
+    return time;
+}
+static int launchSeat(DWORD id){
+    HANDLE token=nullptr;
+    if(!WTSQueryUserToken(id,&token))return 92;
+    DWORD check=0,bytes=0;
+    LPVOID env=nullptr;
+    if(!GetTokenInformation(token,TokenSessionId,&check,sizeof(check),&bytes)||check!=id||
+       !CreateEnvironmentBlock(&env,token,FALSE)){CloseHandle(token);return 93;}
+    auto dir=directory();
+    auto exe=dir+L"HeadlessSession.exe";
+    auto command=L"\""+exe+L"\" --seat "+to_wstring(id);
+    WCHAR desktop[]=L"WinSta0\\Default";
+    STARTUPINFOW startup{};startup.cb=sizeof(startup);startup.lpDesktop=desktop;
+    PROCESS_INFORMATION proc{};
+    BOOL ok=CreateProcessAsUserW(token,exe.c_str(),command.data(),nullptr,nullptr,FALSE,
+        CREATE_UNICODE_ENVIRONMENT|CREATE_NO_WINDOW,env,dir.c_str(),&startup,&proc);
+    DWORD error=ok?0:GetLastError();
+    DestroyEnvironmentBlock(env);CloseHandle(token);
+    if(!ok){printf("seatLaunchError=%lu\n",error);return 94;}
+    CloseHandle(proc.hThread);
+    // Bind the pipe handshake to this specific user process, even if other sessions exist.
+    FILE* peer=nullptr;
+    if(!_wfopen_s(&peer,(dir+L"seat.id").c_str(),L"wx")){
+        fprintf(peer,"%lu %lu",id,proc.dwProcessId);
+        fclose(peer);
+    }else printf("seatMetadataFailed=1\n");
+    DWORD result=95;
+    if(WaitForSingleObject(proc.hProcess,INFINITE)==WAIT_OBJECT_0)GetExitCodeProcess(proc.hProcess,&result);
+    CloseHandle(proc.hProcess);
+    printf("inputWorkerResult=%lu\n",result);
+    return result<=255?static_cast<int>(result):95;
+}
+
+static int run(PCWSTR nonce){
+    full::Api api;
+    if(int rc=api.status())return rc;
+    const auto console=WTSGetActiveConsoleSessionId();
+    vector<DWORD> before,now;
+    if(!console||console==MAXDWORD||!snapshot("before",before)||!contains(before,console))return 44;
+    console_login::Request request;
+    if(!request.read(nonce,console))return 39;
+    full::Params p{};
+    p.Size=full::v1;
+    p.Kind=full::WTSHeadlessSessionKindFull;
+    p.ParentSessionId=console;
+    p.LogonTimeoutMs=30000;
+    p.cbAuthIdentity=request.size;
+    p.pAuthIdentity=reinterpret_cast<SEC_WINNT_AUTH_IDENTITY_EX2*>(request.storage);
+    if(console!=WTSGetActiveConsoleSessionId())return 38;
+    LONG sid=-1;
+    SetLastError(0);
+    BOOL ok=api.create(&p,&sid);
+    DWORD error=ok?0:GetLastError();
+    request.reset();
+    printf("create=%d error=%lu id=%ld\n",ok,error,sid);
+    if(!ok)return 32;
+    const auto id=static_cast<DWORD>(sid);
+    if(sid<=0||id==console||contains(before,id)||id==WTSGetActiveConsoleSessionId())return 33;
+    Sleep(1800);
+    const auto createdAt=logonTime(id);
+    int worker=96;
+    if(snapshot("created",now)&&contains(now,id)&&console==WTSGetActiveConsoleSessionId())
+        worker=launchSeat(id);
+    if(!snapshot("exit",now))return 35;
+    if(!contains(now,id))return worker;
+    if(id==WTSGetActiveConsoleSessionId())return 34;
+    if(createdAt && logonTime(id)!=createdAt){
+        printf("logonTimeMismatch=1\n");
+        return 34;
+    }
+    BOOL closed=api.stop(sid);
+    printf("stop=%d error=%lu\n",closed,closed?0:GetLastError());
+    for(int i=0;i<40;i++){
+        Sleep(500);
+        if(!snapshot("cleanup",now))return 35;
+        if(!contains(now,id))return worker;
+    }
+    return 36;
+}
+static DWORD WINAPI brokerControl(DWORD control,DWORD,LPVOID,LPVOID) {
+    return control==SERVICE_CONTROL_INTERROGATE?NO_ERROR:ERROR_CALL_NOT_IMPLEMENTED;
+}
+static DWORD tryServiceCall(PCWSTR nonce){
+    if(selfSession()!=0||directory().empty())return 41;
+    FILE* log=nullptr;
+    if(_wfreopen_s(&log,(directory()+L"broker.log").c_str(),L"wx",stdout)||!log)return 43;
+    setvbuf(stdout,nullptr,_IONBF,0);
+    int result=run(nonce);
+    printf("serviceResult=%d\n",result);
+    fclose(log);
+    return result;
+}
+static void WINAPI brokerMain(DWORD argc,LPWSTR* argv){
+    auto handle=RegisterServiceCtrlHandlerExW(brokerName,brokerControl,nullptr);
+    if(!handle)return;
+    SERVICE_STATUS state{}; state.dwServiceType=SERVICE_WIN32_OWN_PROCESS;
+    state.dwCurrentState=SERVICE_RUNNING;
+    if(!SetServiceStatus(handle,&state))return;
+    DWORD result=argc==2?tryServiceCall(argv[1]):46;
+    state.dwCurrentState=SERVICE_STOPPED;
+    if(result!=0){
+        state.dwWin32ExitCode=ERROR_SERVICE_SPECIFIC_ERROR;
+        state.dwServiceSpecificExitCode=result;
+    }
+    SetServiceStatus(handle,&state);
+}
+
+int wmain(int argc,wchar_t** argv){
+    if(argc!=2||wcscmp(argv[1],L"--broker"))return 40;
+    SERVICE_TABLE_ENTRYW table[]={{brokerName,brokerMain},{nullptr,nullptr}};
+    return StartServiceCtrlDispatcherW(table)?0:40;
+}
+#endif

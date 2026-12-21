@@ -2,7 +2,7 @@
 
 [English](executor-interface.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [命令行与 Host 接口](interfaces.zh-CN.md) · [输入接口](input.zh-CN.md)
 
-适用 AlongDesk 0.9.0（协议 `0.9`）。Host、Worker、客户端 SDK、CLI 桥接和内置 `alongdesk-mcp.exe` 均属底座组件。完整键鼠参数与 RDP 通道见[输入接口](input.zh-CN.md)，通用 Agent 生命周期见 [SKILL.md](../SKILL.md) 与[通用 Agent 接入](computer-agent.zh-CN.md)。
+适用 AlongDesk 0.9.1（协议 `0.9`）。Host、Worker、客户端 SDK、CLI 桥接和内置 `alongdesk-mcp.exe` 均属底座组件。完整键鼠参数与 RDP 通道见[输入接口](input.zh-CN.md)，通用 Agent 生命周期见 [SKILL.md](../SKILL.md) 与[通用 Agent 接入](computer-agent.zh-CN.md)。
 
 ## 职责与入口
 

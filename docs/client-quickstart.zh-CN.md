@@ -4,9 +4,11 @@
 
 `AlongDesk.Client` 是可直接引用的 .NET 10 Windows 类库（命名空间 `AlongDesk`），无需复制 Host、Worker 或命名管道代码。仓库提供源码，发行包 `sdk/` 目录包含编译好的 `AlongDesk.Client.dll`（未发布至 NuGet.org）。
 
+`session.status.sessionRoute` 固定为 `"rdp"`。`host.capabilities.fullSession` 返回 `{installed,automation:false}`，只检测发行包内的 Full 入口。`AlongDesk.exe --full` 打开独立连接页。现有 RPC 不会切换到 Full。[兼容性与升级](session-routes.zh-CN.md)
+
 ## 1. 运行随包完整示例
 
-1. 解压 `AlongDesk-0.9.0-win-x64.zip`，以管理员身份启动 `AlongDesk.exe`，点击「连接桌面」并等待状态显示「已就绪」。
+1. 解压 `AlongDesk-0.9.1-win-x64.zip`，以管理员身份启动 `AlongDesk.exe`，点击「连接桌面」并等待状态显示「已就绪」。
 2. 在同一 Windows 账户的 PowerShell 中进入解压目录，执行：
 
 ```powershell
@@ -26,7 +28,7 @@ dotnet run --project .\examples\QuickStart -c Release -- .\src\Worker\bin\Releas
 
 ## 2. 自绘启动器与双进程示例
 
-在已就绪的 **0.9.0 Host** 子桌面且无其他客户端占用 Worker 时，可运行视觉与 RDP 扫描码模式：
+在已就绪的 **0.9.1 Host** 子桌面且无其他客户端占用 Worker 时，可运行视觉与 RDP 扫描码模式：
 
 ```powershell
 .\examples\QuickStart\AlongDesk.QuickStart.exe --visual .\alongdesk-worker.exe .\examples\DemoApp\AlongDesk.DemoApp.exe

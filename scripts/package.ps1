@@ -13,6 +13,10 @@ try {
     New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
     $zipPath = Join-Path $outputRoot "AlongDesk-$version-win-x64.zip"
     if (Test-Path -LiteralPath $zipPath) { throw 'Package already exists; choose a fresh OutputDirectory.' }
+    & .\native\build.cmd
+    if ($LASTEXITCODE -ne 0) { throw 'RDP preview build failed.' }
+    & .\HeadlessSession\build.cmd --native-only
+    if ($LASTEXITCODE -ne 0) { throw 'Full session native build failed.' }
     $stage = Join-Path $outputRoot ('stage-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $stage | Out-Null
     # All bundled apphosts load one private desktop runtime from the extracted ZIP.
@@ -34,6 +38,22 @@ try {
     }
     dotnet publish src/Client/AlongDesk.Client.csproj -c Release --nologo -o (Join-Path $stage 'sdk') -p:ContinuousIntegrationBuild=true
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed: AlongDesk.Client' }
+    if (!(Test-Path -LiteralPath (Join-Path $stage 'AlongDesk.Preview.dll'))) { throw 'Missing RDP preview library.' }
+
+    # Open.ps1 starts the manager and seat in HeadlessSession/Runs/Full-<id>/.
+    # The shared runtime is three levels above that directory. Never copy a run or credential store.
+    $full = Join-Path $stage 'HeadlessSession'
+    $out = Join-Path $full 'out'
+    dotnet publish HeadlessSession/App/HeadlessSession.csproj -c Release --nologo -o $out -p:ContinuousIntegrationBuild=true -p:AppHostRelativeDotNet=../../../runtime
+    if ($LASTEXITCODE -ne 0) { throw 'Publish failed: HeadlessSession' }
+    foreach ($name in @('FullBroker.exe','FullHost.dll','Desk2K.dll')) {
+        Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/out/$name") -Destination $out
+    }
+    foreach ($name in @('Open.ps1','Open Desktop.cmd','Connect Directly.cmd','View Only Test.cmd',
+        'README.md','README.zh-CN.md','SKILL.md','COPYRIGHT','LICENSE','THIRD_PARTY.md','THIRD_PARTY.zh-CN.md',
+        'docs','licenses')) {
+        Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/$name") -Destination $full -Recurse
+    }
     foreach ($example in @('DemoApp', 'QuickStart')) {
         $project = Join-Path $repoRoot "examples/$example/AlongDesk.$example.csproj"
         $target = Join-Path $stage "examples/$example"
@@ -51,6 +71,9 @@ try {
     $stageDocs = New-Item -ItemType Directory -Path (Join-Path $stage 'docs') -Force
     foreach ($name in @(
         'usage.md', 'usage.zh-CN.md',
+        'session-routes.md', 'session-routes.zh-CN.md',
+        'rdp-child-session.md', 'rdp-child-session.zh-CN.md',
+        'rdp-evidence.md', 'rdp-evidence.zh-CN.md',
         'interfaces.md', 'interfaces.zh-CN.md',
         'executor-interface.md', 'executor-interface.zh-CN.md',
         'client-quickstart.md', 'client-quickstart.zh-CN.md',
@@ -66,7 +89,12 @@ try {
     }
     $skill = New-Item -ItemType Directory -Path (Join-Path $stage 'skills/alongdesk') -Force
     Copy-Item -LiteralPath (Join-Path $stage 'SKILL.md') -Destination $skill.FullName
-    Copy-Item -LiteralPath (Join-Path $stage 'docs') -Destination $skill.FullName -Recurse
+    $skillDocs = New-Item -ItemType Directory -Path (Join-Path $skill.FullName 'docs')
+    foreach ($doc in Get-ChildItem -LiteralPath $stageDocs.FullName -File) {
+        # The skill mirrors the references, while the guides outside docs/ stay at the package root.
+        $content = [IO.File]::ReadAllText($doc.FullName) -replace '\]\(\.\./(?!SKILL\.md)', '](../../../'
+        [IO.File]::WriteAllText((Join-Path $skillDocs.FullName $doc.Name), $content)
+    }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'licenses') -Destination $stage -Recurse
     # Compress the desktop runtime for distribution.
     Add-Type -AssemblyName System.IO.Compression

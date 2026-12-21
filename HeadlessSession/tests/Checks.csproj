@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../App/FullCredentials.cs;../App/LaunchOptions.cs;../App/PreviewCheck.cs;../App/SessionInput.cs;../App/StartupApproval.cs" />
+  </ItemGroup>
+</Project>

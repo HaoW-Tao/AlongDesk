@@ -1,8 +1,8 @@
 # Worker and Client SDK Interface
 
-[README](../README.md) · [Host RPC & CLI](interfaces.md) · [Input Reference](input.md)
+**English** · [简体中文](executor-interface.zh-CN.md) · [README](../README.md) · [Host RPC & CLI](interfaces.md) · [Input Reference](input.md)
 
-Applies to AlongDesk 0.9.0 (protocol `0.9`). The Host, Worker, Client SDK, CLI bridge, and built-in `alongdesk-mcp.exe` are part of the core runtime. For keyboard/mouse transports and IME locking see [Input Reference](input.md); for agent workflows see [SKILL.md](../SKILL.md) and [Managed Agent Protocol](computer-agent.md).
+Applies to AlongDesk 0.9.1 (protocol `0.9`). The Host, Worker, Client SDK, CLI bridge, and built-in `alongdesk-mcp.exe` are part of the core runtime. For keyboard/mouse transports and IME locking see [Input Reference](input.md); for agent workflows see [SKILL.md](../SKILL.md) and [Managed Agent Protocol](computer-agent.md).
 
 ## Responsibilities and Entrypoints
 

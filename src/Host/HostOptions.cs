@@ -4,11 +4,11 @@ namespace AlongDesk;
 
 internal sealed record HostOptions(bool Connect, bool Hidden, bool? SuppressStartup, int? Width, int? Height,
     bool? ViewOnly, int? ConnectTimeoutSeconds, string? Language = null, bool? RedirectAudio = null,
-    bool AllowIsolatedDesktop = false, bool RelaunchGuard = false)
+    bool AllowIsolatedDesktop = false, bool RelaunchGuard = false, bool PreviewTest = false)
 {
     public static HostOptions Parse(string[] arguments)
     {
-        bool connect = false, hidden = false, allowIsolated = false, relaunchGuard = false, onDemand = false;
+        bool connect = false, hidden = false, allowIsolated = false, relaunchGuard = false, onDemand = false, previewTest = false;
         bool? suppress = null, viewOnly = null, redirectAudio = null;
         int? connectTimeout = null;
         string? language = null;
@@ -19,6 +19,8 @@ internal sealed record HostOptions(bool Connect, bool Hidden, bool? SuppressStar
             switch (arguments[i])
             {
                 case "--connect": connect = true; break;
+                case "--portable": break;
+                case "--preview-test": previewTest = true; break;
                 case "--hidden": hidden = true; break;
                 case "--suppress-startup": suppress = true; break;
                 case "--normal-startup": suppress = false; break;
@@ -48,7 +50,8 @@ internal sealed record HostOptions(bool Connect, bool Hidden, bool? SuppressStar
         }
         ValidateSize(width ?? 1920, height ?? 1080);
         if (connectTimeout is < 5 or > 300) throw new ArgumentException(UiText.Choose("连接等待时间范围为 5～300 秒。", "The connection reminder must be between 5 and 300 seconds."));
-        return new(connect, hidden, suppress, width, height, viewOnly, connectTimeout, language, redirectAudio, allowIsolated, relaunchGuard);
+        if (previewTest) { hidden = true; suppress = true; viewOnly = true; redirectAudio = false; }
+        return new(connect, hidden, suppress, width, height, viewOnly, connectTimeout, language, redirectAudio, allowIsolated, relaunchGuard, previewTest);
     }
 
     public static void ValidateSize(int width, int height)

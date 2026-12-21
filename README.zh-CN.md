@@ -1,6 +1,22 @@
-# 伴随桌面 · AlongDesk
+# 伴随桌面
 
-[English](README.md) · **简体中文** · [下载](https://github.com/HaoW-Tao/AlongDesk/releases) · [使用指南](docs/usage.zh-CN.md)
+[English](README.md) · **简体中文** · [使用指南](docs/usage.zh-CN.md) · [两种会话与旧项目升级](docs/session-routes.zh-CN.md)
+
+AlongDesk 0.9.1 提供两种第二桌面。**「连接桌面」默认使用 RDP 子会话**，沿用 0.9.0 的设置、凭据和自动化接口。旧项目可继续通过 `alongdeskctl.exe`、SDK 或 MCP 操作这条路线。
+
+**「Full 第二桌面（实验）…」** 或 `AlongDesk.exe --full` 打开[独立人工接管窗口](HeadlessSession/README.zh-CN.md)，不接入 Worker。Full 使用单独的登录凭据，登录可能导致主桌面持续失声。
+
+## RDP 画面选项
+
+在「设置 → RDP 帧缓冲区重定向」中可选「系统默认」「开启」「关闭」。系统默认不读写该可选属性。改动在下次连接时应用，状态栏和 [Host 接口](docs/interfaces.zh-CN.md)会显示控件读回值或回退情况。
+
+**工具栏 → [画面对比](docs/usage.zh-CN.md#画面对比)** 在当前子桌面上轮测原生 RDP、WGC、两种 DXGI 和省电模式。约 20 秒后分别标出最高可见帧率和最低 P95 延迟。可选择任一有效结果应用。
+
+**GPU 共享纹理预览**默认关闭。勾选后可在 WGC、DXGI 低延迟、DXGI 同步显示和 WGC 仅查看省电之间切换。省电模式在无人接管且没有 Worker 时请求暂停原生画面，人工输入仍用 RDP。可另选连接帧间隔，非默认值短暂影响机器上同时连接的远程会话。详见[实测和限制](docs/rdp-child-session.zh-CN.md)。
+
+并排保留原版时用 `AlongDesk.exe --portable` 启动，单独保存偏好并跳过安装登记及按需任务同步。`--preview-test` 使用临时测试配置。各版本共用单实例和管道，切换前核对当前 Host。
+
+## RDP 子会话原理
 
 AlongDesk 基于 Windows 原生子会话（Child Sessions）机制，在同一台电脑上建立独立的第二交互桌面，并将其呈现在一个普通窗口中。
 
@@ -34,7 +50,7 @@ AlongDesk 内置完整的 Windows 桌面感知与执行层，使各类 AI Agent 
 
 ## 开始使用
 
-1. 环境要求：**Windows 10 或 Windows 11（x64）**。发行包内置 .NET 10 桌面运行时，将 `AlongDesk-0.9.0-win-x64.zip` 完整解压并保留同目录的 `runtime` 文件夹即可。
+1. 环境要求：**Windows 10 或 Windows 11（x64）**。发行包内置 .NET 10 桌面运行时，将 `AlongDesk-0.9.1-win-x64.zip` 完整解压并保留同目录的 `runtime` 文件夹即可。
 2. 右键 `AlongDesk.exe`，选择「以管理员身份运行」（从受限终端或隔离桌面环境启动时，可执行 `alongdeskctl.exe host.start`）。
 3. 点击「连接桌面」。本地无密码账户将直接建立连接；使用密码或 Windows Hello PIN 的账户首次连接时需输入一次系统密码（默认通过 Windows DPAPI 在本机加密保存，后续可直接连接，也可随时在设置中清除）。状态显示「已就绪」后即可使用。
 4. 通过子桌面开始菜单或工具栏「启动程序…」运行所需应用。若不希望系统开机自启程序在子桌面中重复运行，可在连接前开启「设置 → 新建子桌面时跳过登录自启动」。
@@ -71,7 +87,7 @@ AlongDesk 内置完整的 Windows 桌面感知与执行层，使各类 AI Agent 
 
 ## 从源码构建
 
-在 Windows x64 环境下使用 PowerShell 7 与 **.NET SDK 10.0.404**，于仓库根目录执行：
+在 Windows x64 环境下使用 PowerShell 7 与 **.NET SDK 10.0.404**、Visual Studio C++ x64 工具与 Windows SDK，于仓库根目录执行：
 
 ```powershell
 dotnet build .\AlongDesk.sln -c Release

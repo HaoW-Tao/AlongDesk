@@ -69,6 +69,7 @@ static Process Start(string executable, params string[] arguments)
         }
         return Task.CompletedTask;
     }),
+    ("RdpFrameBuffer", FrameBufferSmoke.RunAsync),
     ("HostSettings & HostOptions", () =>
     {
         string settingsPath = Path.Combine(temporary, "settings.json");
@@ -87,6 +88,9 @@ static Process Start(string executable, params string[] arguments)
         try { HostSettings.Load(settingsPath); throw new Exception("corrupt settings silently accepted"); }
         catch (JsonException) { }
         HostOptions defaults = HostOptions.Parse([]);
+        HostOptions trial = HostOptions.Parse(["--preview-test"]);
+        Check(trial.PreviewTest && trial.SuppressStartup == true && trial.ViewOnly == true && trial.Hidden &&
+            trial.RedirectAudio == false && !trial.Connect && !defaults.PreviewTest, "Quiet preview test preset");
         Check(defaults.SuppressStartup is null && defaults.ViewOnly is null && defaults.RedirectAudio is null, "CLI overrides");
         Check(defaults.Width is null && defaults.Height is null, "CLI resolution default");
         HostOptions options = HostOptions.Parse(["--normal-startup", "--interactive", "--connect-timeout", "30", "--audio"]);

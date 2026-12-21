@@ -5,6 +5,31 @@ description: Operate a Windows child desktop from the main session with AlongDes
 
 # AlongDesk
 
+## Session routes
+
+Use RDP for CLI, SDK, Worker, MCP and Computer Use. `session.status.sessionRoute` is `rdp`. `host.capabilities.fullSession.installed` only indicates that the manual viewer is bundled. `AlongDesk.exe --full` opens its connection dialog. Full has separate credentials and no automation API. Signing in can interrupt main audio even after sign-out. See [session routes](docs/session-routes.md).
+
+自动化沿用默认 RDP 子会话。`AlongDesk.exe --full` 打开独立的 Full 人工接管连接页，凭据单独保存，登录可能导致主桌面持续失声。不要用 `session.*`、Worker 或 MCP 管理 Full。详见[两种会话与升级](docs/session-routes.zh-CN.md)。
+
+## RDP Child Session
+
+- For a user-requested comparison on an idle visible session, run `alongdeskctl.exe viewer.benchmark --params '{"fps":144}' --timeout 75`. A synthetic scroll temporarily covers the child desktop. Keep the viewer unobstructed and avoid automation or takeover. Read [the metrics](docs/interfaces.md#viewer-benchmark). Compare every valid row, including eco. Highest visible FPS and lowest P95 are separate measurements. No mode is preselected or applied automatically.
+- 用户要求比较时，在可见且空闲的连接上使用 `viewer.benchmark`。测试图会暂时覆盖子桌面，避免遮挡、自动化及接管。查看[结果含义](docs/interfaces.zh-CN.md#查看窗画面对比)。所有有效模式（含省电档）分别比较可见帧率和 P95 延迟，无预选或自动应用。
+
+Keep RDP keyboard and mouse input. Set `gpuPreview:true` and choose `gpuPreviewMode` from `wgc` (default), `dxgi`, `dxgiSync` or `eco`. Verify `preview.activeMode`, `fallback` and `rdpPauseRequested`. Use `eco` for passive viewing only. It requests a native display pause during view-only monitoring with no takeover or Worker. The Host requests a resume before automation. Check for fresh frames and foreground focus before input.
+
+保留 RDP 键鼠。用 `settings.set` 设置 `gpuPreview:true`，`gpuPreviewMode` 可选默认 `wgc`、低延迟 `dxgi`、同步显示 `dxgiSync` 和省电 `eco`。核对 `preview.activeMode`、`fallback` 和 `rdpPauseRequested`。省电仅适合被动查看，未接管、无 Worker 的仅查看模式收到 WGC 首帧后才请求暂停原生画面。自动化前 Host 请求恢复，先确认新画面及前台焦点。
+
+Use `session.status` to check that the running Host exposes `frameBufferRedirection`. Builds share a Host pipe. Verify the running Host before changing settings. The optional setting is independent of Worker capture and input.
+
+For an explicit viewer configuration request, use `settings.set` with `{"enableFrameBufferRedirection":true}` for on, `false` for off or `null` for untouched system defaults. Omission preserves the preference. Saving does not reconnect. Disconnecting stops the Worker, so leave an active task connected. After the next ready connection, inspect `frameBufferRedirection.state`, `requested`, `applied` and `reconnectRequired`. Only `verified` confirms a matching ActiveX readback. Leave an unavailable or unconfirmed setting alone during automation. The default viewer uses RDP. For an explicit preview request, set `gpuPreview` live and verify `preview.path` and `fallback`. Only set `rdpFrameIntervalMs` (0, 15, 8, 4, 3) on request. A nonzero value temporarily changes a machine setting on each connection and reconnection. Apply by reconnecting when idle. Sign-out is unnecessary.
+
+Use `AlongDesk.exe --preview-test` for preview testing. Reuse the same test session, keep view-only and the child plain keyboard layout, and let startup entries restore automatically. Do not call `startup.restore` at ready. Check `startupSettling` and `recoveryError` before ending the test.
+
+中文说明见[接口与回退](docs/interfaces.zh-CN.md#rdp-帧缓冲区重定向)。系统默认不读写该属性。保存后等下次连接再核对，任务期间不要为应用设置断开 Worker。读回一致只说明控件属性匹配。`gpuPreview` 可实时切换。`rdpFrameIntervalMs` 非零时临时修改机器级设置，只按用户要求设置，下次连接和重连生效，无需注销。实测使用 `--preview-test`，默认隐藏、仅查看、子桌面纯英文布局、临时禁用常规登录启动项。复用同一测试会话，等待启动项自动还原，不在就绪时调用 `startup.restore`。
+
+[English API](docs/interfaces.md#rdp-frame-buffer-redirection) · [兼容路线与验证进度](docs/rdp-child-session.zh-CN.md)
+
 ## 1. Routing & Context Isolation
 
 - **Do NOT hijack the user's main desktop or strand GUI apps in invisible sandbox desktops**:
@@ -22,7 +47,7 @@ description: Operate a Windows child desktop from the main session with AlongDes
 
 Always invoke `& $ctl` as the leading command with `--json` or `--params-file` (avoid piping `'...' | & $ctl` so command-prefix permission allowlists match cleanly and PowerShell quoting stays simple).
 
-1. Locate `alongdeskctl.exe` beside this file or two directories above the bundled Skill. For a standalone copy, read `%LOCALAPPDATA%\AlongDesk\install.json` and check the `cli` and `mcp` paths. Host startup, `computer.describe` and `host.start` refresh this file for complete installations. Fall back to PATH or the user's installation directory if missing or stale. Verify `computerProtocol` is `1` and inspect `computerFeatures` before opening a task.
+1. Locate `alongdeskctl.exe` beside this file or two directories above the bundled Skill. For a standalone copy, read `%LOCALAPPDATA%\AlongDesk\install.json` and check the `cli` and `mcp` paths. Normal Host startup refreshes this file. Portable and test launches and offline CLI queries leave it unchanged. Fall back to PATH or the user's installation directory if missing or stale. Verify `computerProtocol` is `1` and inspect `computerFeatures` before opening a task.
 
 ```powershell
 $ctl = 'D:\AlongDesk\alongdeskctl.exe'

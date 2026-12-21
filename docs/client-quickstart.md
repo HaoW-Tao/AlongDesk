@@ -1,12 +1,14 @@
 # C# Client and Complete Example
 
-[README](../README.md) · [Worker Interface](executor-interface.md) · [Input & IME](input.md) · [Agent Runbook](../SKILL.md)
+**English** · [简体中文](client-quickstart.zh-CN.md) · [README](../README.md) · [Worker Interface](executor-interface.md) · [Input & IME](input.md) · [Agent Runbook](../SKILL.md)
 
 `AlongDesk.Client` is a standalone .NET 10 Windows class library under the `AlongDesk` namespace. You can reference the source project or the packaged `sdk/AlongDesk.Client.dll` directly without copying Host, Worker, or named-pipe code. (Not published to NuGet.org.)
 
+`session.status.sessionRoute` is always `"rdp"`. `host.capabilities.fullSession` reports `{installed,automation:false}` for the bundled Full launcher. `AlongDesk.exe --full` opens a separate connection dialog. Host RPCs stay on RDP. See [compatibility and upgrades](session-routes.md).
+
 ## 1. Run the Bundled QuickStart
 
-1. Extract `AlongDesk-0.9.0-win-x64.zip`, start `AlongDesk.exe` as administrator, click **Connect desktop**, and wait until the status is **Ready**.
+1. Extract `AlongDesk-0.9.1-win-x64.zip`, start `AlongDesk.exe` as administrator, click **Connect desktop**, and wait until the status is **Ready**.
 2. Open PowerShell under the same Windows account in the extracted directory and run:
 
 ```powershell
@@ -26,7 +28,7 @@ Source files: `examples/QuickStart/Program.cs` and `examples/DemoApp/DemoForm.cs
 
 ## 2. Custom-Painted Launcher and Second-Process Example
 
-With a ready **0.9.0 Host** child desktop and no other active Worker, run QuickStart in visual/RDP mode:
+With a ready **0.9.1 Host** child desktop and no other active Worker, run QuickStart in visual/RDP mode:
 
 ```powershell
 .\examples\QuickStart\AlongDesk.QuickStart.exe --visual .\alongdesk-worker.exe .\examples\DemoApp\AlongDesk.DemoApp.exe

@@ -10,7 +10,7 @@
 
 - **隔离焦点与绕开沙盒黑洞**：通过 AlongDesk 执行桌面操作时无需开启特定厂商自带的原生 Computer Use（如 Codex `@oai/sky`），不会争抢用户当前的物理键鼠与前台窗口焦点。若 Agent 终端运行在 `WinSta0\exebox-*` 等隔离桌面沙盒内，请勿直接在沙盒命令行中启动 GUI 程序（既不可见也无法注入 `SendInput`），应统一通过 AlongDesk `process.launch` 在子桌面启动并控制。
 - **浏览器多实例与原生文件对话框**：纯网页任务优先使用主会话浏览器工具；涉及 Windows 原生打开/保存文件对话框或需与桌面软件协同时，在子桌面启动浏览器请传入独立 `--user-data-dir` 并附带 `allowExistingInstance: true`（Edge / Chrome 建议加 `--guest --force-renderer-accessibility`，既跳过首次账户同步弹窗，又将网页 DOM 暴露到 UIA 控件树），防止单实例机制将窗口转回主会话。
-- **本机路径发现**：主会话调用进程须与宿主运行在同一 Windows 账户下。独立复制的 Skill 可读取 `%LOCALAPPDATA%\AlongDesk\install.json`（含 `home/cli/mcp/host/version/updatedAt`，由 Host 启动、`computer.describe` 或 `host.start` 自动更新）。
+- **本机路径发现**：主会话调用进程须与宿主运行在同一 Windows 账户下。独立复制的 Skill 可读取 `%LOCALAPPDATA%\AlongDesk\install.json`（含 `home/cli/mcp/host/version/updatedAt`，由普通 Host 启动时自动更新。`--portable`、`--preview-test` 和本版离线 `computer.describe` 均不改写安装路径）。
 - **语义优先、按需读图**：常规窗口控件优先读取 UI Automation（UIA）结构化 JSON（无需视觉模型）；自绘画布、图表或复杂排版再读取 PNG 截图。子会话截图使用子桌面实际像素，与主桌面查看窗位置和缩放无关。
 - **CLI 调用约定**：以下示例使用 PowerShell 7（`pwsh`），`$ctl` 指向 `alongdeskctl.exe`。每条命令输出单行 UTF-8 JSON（`ok: true` 读 `result`，否则读 `error.code` / `error.message`），可通过 `--params`、`--json`、`--stdin` 或 `--params-file` 传参，`--timeout` 范围 `1..300` 秒。
 

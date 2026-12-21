@@ -2,7 +2,7 @@
 
 [English](interface-naming.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Host 与命令行接口](interfaces.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md)
 
-适用 AlongDesk 0.9.0（协议 `0.9`）。命名的目标是让调用方仅凭名称即可判断操作对象与作用范围，避免同义别名。
+适用 AlongDesk 0.9.1（协议 `0.9`）。命名的目标是让调用方仅凭名称即可判断操作对象与作用范围，避免同义别名。
 
 ## 命名规则
 
@@ -22,7 +22,7 @@
 | `session` | `status / connect / disconnect / logoff` | Host |
 | `session` | `wait` | `alongdeskctl` 客户端轮询辅助方法 |
 | `inputMethod` | `list / set` | Host（在当前子桌面内查询或锁定输入法/键盘布局，不改动主桌面默认设置） |
-| `viewer` | `show / hide / get / set` | Host 查看窗口（`normal / pip / ghost` 模式、裁切、跨虚拟桌面召唤与接管） |
+| `viewer` | `show / hide / get / set / benchmark` | Host 查看窗口（`normal / pip / ghost` 模式、裁切、跨虚拟桌面召唤与接管） |
 | `display` | `set` | Host（调整子会话分辨率或查看缩放） |
 | `profile` | `list / delete` | Host 应用隔离配置目录管理 |
 | `host` | `capabilities / quit`（`host.start` 为本地命令） | Host（`host.start` 负责将宿主拉起至 `WinSta0\Default` 交互桌面） |

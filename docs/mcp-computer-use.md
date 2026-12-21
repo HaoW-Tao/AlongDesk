@@ -1,6 +1,6 @@
 # MCP Server and Computer Use Guide
 
-[README](../README.md) · [Managed Agent Protocol](computer-agent.md) · [Agent Runbook](../SKILL.md)
+**English** · [简体中文](mcp-computer-use.zh-CN.md) · [README](../README.md) · [Managed Agent Protocol](computer-agent.md) · [Agent Runbook](../SKILL.md)
 
 `alongdesk-mcp.exe` speaks standard MCP over stdio (JSON-RPC 2.0) and shares the bundled `runtime/` folder with the Host. It supports both legacy `2025-11-25` initialization handshakes and stateless `2026-07-28` per-request metadata negotiation.
 

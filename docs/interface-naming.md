@@ -1,8 +1,8 @@
 # Interface Naming Conventions
 
-[README](../README.md) · [Host & CLI Reference](interfaces.md) · [Worker Interface](executor-interface.md)
+**English** · [简体中文](interface-naming.zh-CN.md) · [README](../README.md) · [Host & CLI Reference](interfaces.md) · [Worker Interface](executor-interface.md)
 
-Applies to AlongDesk 0.9.0 (protocol `0.9`). Method and field names are designed so callers can tell which object an operation targets without redundant aliases.
+Applies to AlongDesk 0.9.1 (protocol `0.9`). Method and field names are designed so callers can tell which object an operation targets without redundant aliases.
 
 ## Core Rules
 
@@ -22,7 +22,7 @@ Applies to AlongDesk 0.9.0 (protocol `0.9`). Method and field names are designed
 | `session` | `status / connect / disconnect / logoff` | Host |
 | `session` | `wait` | `alongdeskctl` client polling helper over `session.status` |
 | `inputMethod` | `list / set` | Host (queries or locks keyboard layouts / IMEs inside the child session without altering main-desktop defaults) |
-| `viewer` | `show / hide / get / set` | Host viewer window (`normal / pip / ghost` modes, crop, summon, and takeover) |
+| `viewer` | `show / hide / get / set / benchmark` | Host viewer window (`normal / pip / ghost` modes, crop, summon, and takeover) |
 | `display` | `set` | Host (session resolution or viewer smart-sizing) |
 | `profile` | `list / delete` | Host per-app isolated profile directories |
 | `host` | `capabilities / quit` (`host.start` is local CLI) | Host (`host.start` launches/escapes `AlongDesk.exe` onto `WinSta0\Default`) |

@@ -1,0 +1,10 @@
+/out/
+/Runs/
+/App/bin/
+/App/obj/
+*.user
+*.dat
+/Private/
+/tests/bin/
+/tests/obj/
+/tests/out/

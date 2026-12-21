@@ -1,0 +1,26 @@
+---
+name: alongdesk-full-session
+description: Understand and operate the experimental AlongDesk Full Headless Session viewer, its capture choices and session lifetime when live operation is requested.
+---
+
+# AlongDesk Full Headless Session
+
+[English](#english) · [简体中文](#简体中文)
+
+## English
+
+Read the [guide](README.md) and [implementation notes](docs/design.md). This optional viewer ships with AlongDesk. Use RDP for automation. The integrated build passed offline checks only. It exposes no AlongDesk RPC or MCP surface.
+
+- For source review, inspect the files directly. Live creation needs elevation, a manually entered or remembered console-account password, a temporary service and temporary display and startup changes. Main audio loss can persist. Avoid restarting audio or lighting services.
+- When live use is requested, the local entry is `Open.ps1`. Use `View Only Test.cmd` or `-TestMode` for authorized tests to lock startup suppression and view only. The optional menu check changes viewer attachments within this session. See [test notes](docs/testing.md). `-Capture Auto` tries DXGI first and can fall back to WGC after three consecutive capture failures on a healthy device. `DXGI` and `WGC` pin the requested engine. Check the title and logs for the active method. `-Hz` accepts 120, 144 (default), 240 and experimental 333 at 2560 × 1440. `-ViewOnly` blocks manual input. Startup suppression defaults on. Remembering the password is opt-in. `Connect Directly.cmd` or `-AutoConnect` requests one attempt using the independent saved entry. Never pass passwords on the command line or include `Private/` in diagnostics.
+- Click to control, lose focus or press F12 to release. Use ×, F12 while released or the tray menu for management. Hide keeps the current state. Detach stops the viewer and input while the manager preserves the session. Reattach uses the original session. End signs out and closes applications. Losing the manager can also trigger cleanup. No cross-process reattachment is implemented.
+- If Full is unavailable, report the actual failure and offer the original AlongDesk RDP route. Never infer compatibility from a version number or treat the prototype's synchronized pattern FPS as a promise.
+
+## 简体中文
+
+先读[使用说明](README.zh-CN.md)和[实现记录](docs/design.zh-CN.md)。本模块随 AlongDesk 发布，自动化仍走 RDP。当前版本已通过构建和离线检查，未验证真实登录，未提供 AlongDesk RPC 或 MCP 接口。
+
+- 静态审查直接读文件。实机创建需要管理员权限、手动输入或已记住的当前控制台账户密码、临时服务和临时显示与启动项调整。主桌面失声可能持续，不自动处理音频或灯效服务。
+- 安排实测后，入口为本目录 `Open.ps1`。获准测试时用 `View Only Test.cmd` 或传 `-TestMode` 锁定自启动抑制和仅查看，菜单检查只切换本会话的预览连接。见[测试说明](docs/testing.zh-CN.md)。默认 `-Capture Auto` 优先 DXGI，设备仍可用且连续三次捕获失败时才尝试 WGC。手选 `DXGI` 或 `WGC` 固定使用指定方式。查看标题和日志确认实际方式。`-Hz` 支持 120、144（默认）、240、333（实验），固定 2560 × 1440。`-ViewOnly` 仅查看。登录自启动抑制默认勾选。记住密码由用户勾选，`Connect Directly.cmd` 或 `-AutoConnect` 可用本副本已存凭据直接尝试一次。不要在命令行传密码，不要把 `Private/` 放进诊断包。
+- 点击接管，失焦或 F12 松键。点 ×、未接管时按 F12 或右击托盘进入管理菜单。隐藏保持当前状态。断开预览停止图像和输入，管理进程保留会话。重连使用原会话。结束会注销并关闭应用。管理进程意外丢失也可能触发清理，不能跨进程重新附着。
+- 如 Full 不可用，报告实际错误，提示可改用原版 AlongDesk 的 RDP 路线。不按版本号推定兼容性，不把同步测试图案的历史 FPS 外推到普通应用。

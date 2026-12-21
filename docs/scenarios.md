@@ -1,6 +1,6 @@
 # Scenarios and Dual-Desktop Pipelines
 
-[README](../README.md) · [Host & CLI Reference](interfaces.md) · [Managed Agent Protocol](computer-agent.md)
+**English** · [简体中文](scenarios.zh-CN.md) · [README](../README.md) · [Host & CLI Reference](interfaces.md) · [Managed Agent Protocol](computer-agent.md)
 
 The most direct use of AlongDesk is running GUI workloads that require active focus inside the child session while continuing your normal work on the main desktop. Beyond single tasks, processes in both sessions can coordinate over local named pipes and shared files to form a pipeline.
 

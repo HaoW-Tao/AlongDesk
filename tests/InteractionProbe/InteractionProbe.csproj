@@ -7,8 +7,14 @@
   <ItemGroup>
     <Compile Include="..\..\src\Host\SettingsForm.cs" Link="SettingsForm.cs" />
     <Compile Include="..\..\src\Host\HostSettings.cs" Link="HostSettings.cs" />
+    <Compile Include="..\..\src\Host\RdpFrameBuffer.cs" Link="RdpFrameBuffer.cs" />
     <Compile Include="..\..\src\Host\HostOptions.cs" Link="HostOptions.cs" />
     <Compile Include="..\..\src\Host\UiText.cs" Link="UiText.cs" />
+    <Compile Include="..\..\src\Host\SessionAuth.cs" Link="SessionAuth.cs" />
+    <Compile Include="..\..\src\Shared\InteractiveDesktopLauncher.cs" Link="InteractiveDesktopLauncher.cs" />
+    <Compile Include="..\..\src\Shared\ComputerFiles.cs" Link="ComputerFiles.cs" />
+    <Compile Include="..\..\src\Shared\Capabilities.cs" Link="Capabilities.cs" />
+    <Compile Include="..\..\src\Shared\PipeClient.cs" Link="PipeClient.cs" />
     <Compile Include="..\..\src\Shared\Protocol.cs" Link="Protocol.cs" />
   </ItemGroup>
 </Project>

@@ -95,9 +95,18 @@ try
     }
     await ClickElement(text);
     capture = await Call("window.capture");
-    await Result("input.type", new { captureId = capture.Result.GetProperty("captureId").GetString(), text = "AlongDesk 中文 123" });
-    JsonElement currentText = await Result("element.get", new { elementId }); Save("element-get.json", currentText);
-    Check(currentText.GetProperty("value").GetString() == "AlongDesk 中文 123", "UIA live value not updated");
+    const string sample = "AlongDesk 中文 123";
+    await Result("input.type", new { captureId = capture.Result.GetProperty("captureId").GetString(), text = sample });
+    // SendInput queues text. The app may still be consuming the batch on the first UIA read.
+    Stopwatch delivery = Stopwatch.StartNew();
+    JsonElement currentText = await Result("element.get", new { elementId });
+    while (currentText.GetProperty("value").GetString() != sample && delivery.ElapsedMilliseconds < 1500)
+    {
+        await Task.Delay(25, limit.Token);
+        currentText = await Result("element.get", new { elementId });
+    }
+    Save("element-get.json", currentText);
+    Check(currentText.GetProperty("value").GetString() == sample, "UIA live value not updated");
     Pass("bounded native UIA tree, live element.get and password redaction");
 
     uint mainSequence = Native.GetClipboardSequenceNumber();
@@ -113,6 +122,7 @@ try
     WorkerResult wgc = await Call("window.capture", new { source = "window" });
     File.WriteAllBytes(Path.Combine(evidence, "wgc.png"), wgc.Image!); Save("wgc.json", wgc.Result);
     await ClickElement(overlap);
+    await Result("window.wait", new { processId = fixturePid, titleContains = "Probe separate window", timeoutSeconds = 5 });
     await Result("window.select", new { windowId });
     WorkerResult screen = await Call("window.capture");
     wgc = await Call("window.capture", new { source = "window" });
@@ -155,8 +165,19 @@ try
 
     capture = await Call("window.capture");
     await Result("input.press", new { captureId = capture.Result.GetProperty("captureId").GetString(), key = "MENU" });
-    screen = await Call("window.capture");
-    Check(screen.Result.GetProperty("surfaces").GetArrayLength() > 1, "Context menu did not open");
+    // Opening the menu can invalidate a concurrent capture. Observe again without replaying MENU.
+    Stopwatch menu = Stopwatch.StartNew();
+    while (true)
+    {
+        try
+        {
+            screen = await Call("window.capture");
+            if (screen.Result.GetProperty("surfaces").GetArrayLength() > 1) break;
+        }
+        catch (ApiException error) when (error.Code == "window_changed") { }
+        Check(menu.ElapsedMilliseconds < 2000, "Context menu did not open");
+        await Task.Delay(30, limit.Token);
+    }
     wgc = await Call("window.capture", new { source = "window" });
     await Error(() => Call("input.press", new { captureId = wgc.Result.GetProperty("captureId").GetString(), key = "ESCAPE" }), "stale_capture");
     capture = await Call("window.capture");

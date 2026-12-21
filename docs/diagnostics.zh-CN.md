@@ -2,7 +2,7 @@
 
 [English](diagnostics.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Host 与命令行接口](interfaces.zh-CN.md)
 
-适用 AlongDesk 0.9.0（协议 `0.9`）。AlongDesk 在本地记录结构化元数据日志，并提供 `alongdeskctl diagnostic.export` 离线打包工具，无遥测采集或自动上传。
+适用 AlongDesk 0.9.1（协议 `0.9`）。AlongDesk 在本地记录结构化元数据日志，并提供 `alongdeskctl diagnostic.export` 离线打包工具，无遥测采集或自动上传。
 
 ## 本地日志结构
 

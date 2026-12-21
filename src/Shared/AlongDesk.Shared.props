@@ -1,4 +1,7 @@
 <Project>
+  <ItemGroup Condition="('$(AlongDeskSharedRole)' == 'Host' Or '$(AlongDeskSharedRole)' == 'Worker') And Exists('$(MSBuildThisFileDirectory)..\..\native\bin\AlongDesk.Preview.dll')">
+    <None Include="$(MSBuildThisFileDirectory)..\..\native\bin\AlongDesk.Preview.dll" Link="AlongDesk.Preview.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)Protocol.cs" Link="Shared\Protocol.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)PipeClient.cs" Link="Shared\PipeClient.cs" />

@@ -10,11 +10,17 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
     private readonly HashSet<int> _buttons = [];
     private uint _x, _y;
     public bool Released => _keys.Count == 0 && _buttons.Count == 0;
+    public bool Available
+    {
+        get
+        {
+            try { return control() is IRdpInputSink; }
+            catch (Exception error) when (error is COMException or InvalidOperationException) { return false; }
+        }
+    }
     public object Capabilities()
     {
-        bool available;
-        try { available = control() is IRdpInputSink; }
-        catch (Exception error) when (error is COMException or InvalidOperationException) { available = false; }
+        bool available = Available;
         (string desktop, bool interactive) = desktopState?.Invoke() ?? ("Default", true);
         return new { keyboard = available && interactive, mouse = available && interactive, absoluteMove = available && interactive, verticalWheel = available && interactive,
             relativeMove = false, horizontalWheel = false, unicode = false, api = "IMsRdpInputSink",
@@ -65,12 +71,11 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
             {
                 case "key": Key(e.GetProperty("scanCode").GetInt32(), e.GetProperty("extended").GetBoolean(), up, e.GetProperty("repeat").GetBoolean()); break;
                 case "move":
-                    _x = e.GetProperty("x").GetUInt32(); _y = e.GetProperty("y").GetUInt32();
-                    Run(sink => sink.SendMouseMoveEvent(_x, _y)); break;
+                    Move(e.GetProperty("x").GetUInt32(), e.GetProperty("y").GetUInt32()); break;
                 case "button":
                     _x = e.GetProperty("x").GetUInt32(); _y = e.GetProperty("y").GetUInt32();
                     MouseButton(Button(e.GetProperty("button").GetString()), up); break;
-                case "wheel": Run(sink => sink.SendMouseWheelEvent(unchecked((ushort)e.GetProperty("delta").GetInt32()))); break;
+                case "wheel": Wheel(e.GetProperty("delta").GetInt32()); break;
             }
         }
         return new { forwarded = true, transport = "rdp", heldKeys = _keys.Count, heldButtons = _buttons.Count };
@@ -78,10 +83,17 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
     private void Run(Action<IRdpInputSink> action)
     {
         try { action((IRdpInputSink)control()); }
-        catch (Exception error) when (error is COMException or InvalidCastException)
+        catch (Exception error) when (error is COMException or InvalidCastException or InvalidOperationException)
         { throw new ApiException("rdp_input_failed", $"RDP input failed (0x{error.HResult:X8})."); }
     }
-    private void Key(int scan, bool extended, bool up, bool repeat)
+    public void Move(uint x, uint y)
+    {
+        _x = x;
+        _y = y;
+        Run(sink => sink.SendMouseMoveEvent(x, y));
+    }
+    public void Wheel(int delta) => Run(sink => sink.SendMouseWheelEvent(unchecked((ushort)delta)));
+    public void Key(int scan, bool extended, bool up, bool repeat)
     {
         if (up && !_keys.Contains((scan, extended))) return;
         bool wasHeld = _keys.Contains((scan, extended));
@@ -89,7 +101,7 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
         Run(sink => sink.SendKeyboardEvent(0, (ushort)scan, up, !up && (repeat || wasHeld), extended));
         if (up) _keys.Remove((scan, extended));
     }
-    private void MouseButton(int button, bool up)
+    public void MouseButton(int button, bool up)
     {
         if (up && !_buttons.Contains(button)) return;
         if (!up) _buttons.Add(button);

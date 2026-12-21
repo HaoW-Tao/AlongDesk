@@ -74,6 +74,8 @@ internal sealed class StartupSuppression
                 if (entry.Original is null ? current is null : current is byte[] b && b.SequenceEqual(entry.Original))
                 {
                     key.SetValue(entry.Name, _changes.Disabled, RegistryValueKind.Binary);
+                    if (key.GetValue(entry.Name) is not byte[] readback || !readback.SequenceEqual(_changes.Disabled))
+                        throw new IOException("Windows did not confirm a temporary startup change.");
                     Count++;
                 }
             }
@@ -112,6 +114,9 @@ internal sealed class StartupSuppression
                     if (key?.GetValue(entry.Name) is not byte[] current || !current.SequenceEqual(_changes.Disabled)) continue;
                     if (entry.Original is null) key.DeleteValue(entry.Name, false);
                     else key.SetValue(entry.Name, entry.Original, RegistryValueKind.Binary);
+                    object? restored = key.GetValue(entry.Name);
+                    if (entry.Original is null ? restored is not null : restored is not byte[] data || !data.SequenceEqual(entry.Original))
+                        throw new IOException("Windows did not confirm startup restoration.");
                 }
                 catch (Exception error) { failures.Add(error); }
             }

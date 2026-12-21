@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><UseWindowsForms>true</UseWindowsForms></PropertyGroup>
+  <PropertyGroup><AlongDeskSharedRole>Client</AlongDeskSharedRole></PropertyGroup>
+  <Import Project="..\..\src\Shared\AlongDesk.Shared.props" />
   <ItemGroup>
-    <Compile Include="..\..\src\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\Client\WorkerClient.cs" Link="WorkerClient.cs" />
   </ItemGroup>
 </Project>

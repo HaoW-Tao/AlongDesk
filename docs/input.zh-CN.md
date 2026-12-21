@@ -2,7 +2,7 @@
 
 [English](input.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md) · [通用 Agent 接入](computer-agent.zh-CN.md)
 
-适用 AlongDesk 0.9.0（协议 `0.9`）。调用前请确认子桌面已就绪且宿主运行在交互 `WinSta0\Default` 桌面上，随后启动 Worker 并选择目标窗口。指针坐标以最近一次 `window.capture` 返回的 PNG 像素为准。
+适用 AlongDesk 0.9.1（协议 `0.9`）。调用前请确认子桌面已就绪且宿主运行在交互 `WinSta0\Default` 桌面上，随后启动 Worker 并选择目标窗口。指针坐标以最近一次 `window.capture` 返回的 PNG 像素为准。
 
 ## 1. 两条输入通道
 

@@ -10,6 +10,8 @@ internal static class Program
     {
         try
         {
+            if (args is ["--rdp-preview", var host, var session, var channel])
+                return PreviewCapture.Run(uint.Parse(host), uint.Parse(session), channel);
             if (args.Length == 3 && args[0] == "--launch-helper")
                 return LaunchHelper.RunAsync(args[1], uint.Parse(args[2])).GetAwaiter().GetResult();
             WorkerOptions options = WorkerOptions.Parse(args);

@@ -28,19 +28,13 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
     private readonly FlightRecorder _recorder = new(options.FlightRecorderEnabled, options.FlightRecorderCapacity);
     private readonly ChildAudioTap _audio = new();
     private readonly string _workerId = options.Channel[Protocol.WorkerChannelPrefix.Length..];
-    private Form? _focusAnchor;
     private byte[]? _lastPngBytes;
 
     public object FrameStatus => _frames.Status();
     public object RecorderStatus => _recorder.Status();
 
     public void Invalidate() { _selected = null; _modalParent = null; _desktopObserved = false; ForgetObservation(); _keyboardNeedsSelection = true; }
-    public void Dispose()
-    {
-        _frames.Dispose();
-        _focusAnchor?.Dispose();
-        _focusAnchor = null;
-    }
+    public void Dispose() => _frames.Dispose();
 
     public async Task<object> ExecuteAsync(string method, JsonElement p, CancellationToken cancellation, DispatchEvidence? dispatch = null)
     {
@@ -576,7 +570,7 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
             if (GetForegroundWindow() != window.Handle)
             {
                 // Empty foreground (e.g. after launcher exit): claim foreground briefly with a tiny parking anchor.
-                _focusAnchor ??= new Form
+                using Form anchor = new()
                 {
                     FormBorderStyle = FormBorderStyle.None,
                     ShowInTaskbar = false,
@@ -584,9 +578,8 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
                     Bounds = new Rectangle(-32000, -32000, 1, 1),
                     Opacity = 0.01
                 };
-                _ = _focusAnchor.Handle;
-                ShowWindowAsync(_focusAnchor.Handle, 4);
-                SetForegroundWindow(_focusAnchor.Handle);
+                anchor.Show();
+                SetForegroundWindow(anchor.Handle);
                 bool attachedTarget = targetThread != currentThread && AttachThreadInput(currentThread, targetThread, true);
                 try
                 {
@@ -597,7 +590,6 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
                 finally
                 {
                     if (attachedTarget) AttachThreadInput(currentThread, targetThread, false);
-                    _focusAnchor.Hide();
                 }
             }
         }
@@ -605,7 +597,9 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
         {
             cancellation.ThrowIfCancellationRequested();
             if (GetForegroundWindow() == window.Handle && !IsIconic(window.Handle)) return;
-            await Task.Delay(50, cancellation);
+            // Creating a Form can install a WinForms synchronization context.
+            // This Worker thread has no UI loop to pump a posted continuation.
+            await Task.Delay(50, cancellation).ConfigureAwait(false);
         }
         throw new ApiException("focus_not_acquired", "未获得子会话内目标窗口的焦点；未发送输入。");
     }

@@ -20,7 +20,7 @@ internal sealed class DiagnosticLog(string component, string? directory = null, 
     private static readonly HashSet<string> Events = new(StringComparer.Ordinal)
     {
         "audio.muted", "auth.cleared", "auth.policy_adjusted", "auth.saved", "display.changed", "display.requested", "host.error", "host.started", "inputMethod.changed", "process.launch_requested",
-        "profile.deleted", "session.changed", "session.state", "session.wait_timeout", "settings.changed", "startup.restore_failed",
+        "preview.started", "preview.fallback", "profile.deleted", "session.changed", "session.state", "session.wait_timeout", "settings.changed", "startup.restore_failed",
         "takeover.changed", "transport.connected", "transport.disconnected", "transport.logon_notice", "viewer.changed", "viewer.hidden", "viewer.shown",
         "windows.session_changed", "windows.notifications_unavailable", "startup.active", "startup.recovering", "startup.restored"
     };
@@ -32,6 +32,7 @@ internal sealed class DiagnosticLog(string component, string? directory = null, 
         "input_busy", "input_method_failed", "input_method_unavailable", "input_method_unconfirmed", "input_not_held",
         "input_release_unconfirmed", "input_transport_conflict", "input_transport_unsupported", "input_unavailable",
         "invalid_capture", "invalid_cursor", "live_resize_required", "message_too_large",
+        "benchmark_busy", "benchmark_unavailable", "viewer_required", "viewer_changed",
         "modal_active", "no_session", "no_window", "not_ready", "operation_cancelled", "parent_only", "pause_unconfirmed",
         "process_limit", "profile_disabled", "profile_in_use", "queue_full", "rdp_input_failed", "recorder_disabled", "recovery_required", "session_changed", "stale_capture", "stale_element",
         "stop_unconfirmed", "uia_unavailable", "unknown_method", "unsupported_parameter", "window_changed",

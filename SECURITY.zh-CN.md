@@ -4,6 +4,11 @@
 
 AlongDesk 是本机 Windows 子会话与自动化运行环境，**并非虚拟机或安全沙箱**。
 
+## 可选会话功能
+
+- RDP 画面设置默认不修改系统帧间隔。非零 `rdpFrameIntervalMs` 会在连接或重连时短暂影响机器级设置，见[恢复机制](docs/rdp-child-session.zh-CN.md)。
+- [Full](HeadlessSession/docs/design.zh-CN.md) 是单独运行的实验性管理进程。登录期间使用临时 LocalSystem 服务和临时显示设置，默认抑制常规自启动。请在可信目录中运行，避免分享 `HeadlessSession/Private` 和 `HeadlessSession/Runs`。登录可能导致主桌面持续失声。
+
 ## 信任边界
 
 - Host 需要以管理员权限运行。本机命名管道（`AlongDesk-<SID>-<SessionId>` 与 `AlongDesk-Worker-<SID>-<WorkerId>`）仅向当前登录用户的个人 SID 授权，且仅接受来自主会话与当前活动子会话的连接；该机制用于隔离同机其他账户，不隔离当前账户下已运行的其他程序。

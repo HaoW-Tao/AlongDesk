@@ -4,12 +4,16 @@
 
 在 Windows x64 环境下使用 PowerShell 7（`pwsh`）与 `global.json` 锁定的 **.NET SDK 10.0.404**：
 
+发行包需要 Visual Studio C++ x64 工具和含 C++/WinRT、`IGraphicsCaptureSession5`、`fxc.exe` 的 Windows SDK（本机 26100 系列）。打包脚本重新编译两条路线的原生组件，缺少组件时报错。开发时仅运行 `dotnet build` 可编译托管项目。单独构建预览库用 `native/build.cmd`，单独构建 Full 用 `HeadlessSession/build.cmd`。
+
+工具栏画面对比及 `viewer.benchmark` 使用同一个本地 DLL 中的 `Benchmark.cpp` 和 `FrameProbe.h`。即使只测纯 RDP，也需要随包附带 DLL。单独编译的测试程序仅供开发使用。
+
 ```powershell
 dotnet build .\AlongDesk.sln -c Release
 .\scripts\package.ps1 -OutputDirectory .\artifacts\run-a
 ```
 
-`scripts/package.ps1` 会发布 Host、CLI、Worker 与 MCP Server、`sdk/AlongDesk.Client.dll`、可运行示例与源码、[SKILL.md](../SKILL.md)（同步复制至 `skills/alongdesk/`）、许可文件及随包文档，生成 `AlongDesk-0.9.0-win-x64.zip` 并保留临时 `stage-*` 目录供核查。包内所有可执行文件共享 `runtime/` 目录下的私有 .NET 10 桌面运行时。
+`scripts/package.ps1` 会发布 Host、CLI、Worker 与 MCP Server、`sdk/AlongDesk.Client.dll`、可运行示例与源码、[SKILL.md](../SKILL.md)（同步复制至 `skills/alongdesk/`）、许可文件及随包文档，生成 `AlongDesk-0.9.1-win-x64.zip` 并保留临时 `stage-*` 目录供核查。包内所有可执行文件共享 `runtime/` 目录下的私有 .NET 10 桌面运行时。
 
 ## 校验与可重现构建
 
@@ -20,11 +24,11 @@ dotnet build .\AlongDesk.sln -c Release
 
 ## CI 与实机子会话测试
 
-`.github/workflows/build.yml` 在 `windows-2022` 上以只读仓库权限执行：完成编译、离线 `Smoke` 回归与 `package.ps1` 打包，并将 ZIP 作为 14 天构建产物上传，全程不连接真实子会话。
+CI 构建两条路线，运行 `tests/Smoke`、`HeadlessSession/tests/Checks.csproj` 和 `tests/Check-Package.ps1 -Package <暂存目录>`，不登录。Full 从 `HeadlessSession/Runs/Full-<编号>` 使用上三级的共用运行时。启动时只暂存七个程序文件。`RdpFrameBuffer` 用例使用模拟控件属性。范围和待实测项见 [RDP 子会话兼容路线](rdp-child-session.zh-CN.md)。
 
 实机子会话测试仅在已连接子桌面的本地交互机器上按需手动执行：
 
-- `dotnet run --project tests/Live -c Release -- --run`（将发行包解压至 `dist/AlongDesk-0.9.0` 后附加 `--dist` 可测试打包二进制）。
+- `dotnet run --project tests/Live -c Release -- --run`（将发行包解压至 `dist/AlongDesk-0.9.1` 后附加 `--dist` 可测试打包二进制）。
 - `dotnet run --project tests/InputLive -c Release -- --run` 配合 `tests/InteractionProbe` 验证跨调用持键、重复按键、鼠标轨迹、拖拽以及 `sendInput` / `rdp` 双输入通道。
 - `.\tests\Live\ComputerUse.ps1 -Package <解压路径> -Run` 使用独立 CLI 进程对随包示例应用验证托管 `computer.*` 全链路。
 

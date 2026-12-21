@@ -4,7 +4,7 @@ internal static class Capabilities
 {
     public static readonly string[] HostMethods = ["host.capabilities", "session.status", "session.connect",
         "session.disconnect", "session.logoff", "inputMethod.list", "inputMethod.set", "settings.get", "settings.set", "process.launch",
-        "profile.list", "profile.delete", "viewer.get", "viewer.set", "viewer.show", "viewer.hide", "display.set",
+        "profile.list", "profile.delete", "viewer.get", "viewer.set", "viewer.show", "viewer.hide", "viewer.benchmark", "display.set",
         "event.read", "message.send", "message.receive", "message.ack",
         "startup.restore", "host.quit", "application.list", "application.terminate", "process.get", "process.wait",
         "computer.open", "computer.status", "computer.observe", "computer.act", "computer.control", "computer.close",

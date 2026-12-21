@@ -7,6 +7,14 @@ internal sealed class SettingsForm : Form
     private readonly NumericUpDown _width = new() { Name = "desktopWidth", Minimum = 640, Maximum = 8192, Width = 95 };
     private readonly NumericUpDown _height = new() { Name = "desktopHeight", Minimum = 480, Maximum = 8192, Width = 95 };
     private readonly CheckBox _smartSizing = new() { Name = "smartSizing", AutoSize = true };
+    private readonly ComboBox _frameBuffer = new() { Name = "enableFrameBufferRedirection", DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+    private readonly Label _frameBufferLabel = new() { AutoSize = true, Padding = new Padding(0, 5, 6, 0) };
+    private readonly Label _frameBufferHint = Hint();
+    private readonly CheckBox _gpuPreview = new() { Name = "gpuPreview", AutoSize = true };
+    private readonly ComboBox _previewMode = new() { Name = "gpuPreviewMode", DropDownStyle = ComboBoxStyle.DropDownList, Width = 244 };
+    private readonly ComboBox _interval = new() { Name = "rdpFrameIntervalMs", DropDownStyle = ComboBoxStyle.DropDownList, Width = 165 };
+    private readonly Label _intervalLabel = new() { AutoSize = true, Padding = new Padding(0, 5, 6, 0) };
+    private readonly Label _previewHint = Hint();
     private readonly ComboBox _inputMethodPolicy = new() { Name = "inputMethodPolicy", DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ComboBox _viewerMode = new() { Name = "defaultViewerMode", DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
     private readonly NumericUpDown _ghostOpacity = new() { Name = "ghostOpacityPercent", Minimum = 20, Maximum = 100, Width = 80 };
@@ -49,7 +57,10 @@ internal sealed class SettingsForm : Form
         _takeoverHotkey.SelectedItem as string ?? TakeoverHotkeys[0],
         _allowUnrestrictedWorker.Checked, _enableFrameStream.Checked, _allowProfileIsolation.Checked,
         _enableFlightRecorder.Checked, (int)_recorderCapacity.Value, _enableAudioTap.Checked,
-        _enableOnDemandLaunch.Checked);
+        _enableOnDemandLaunch.Checked,
+        EnableFrameBufferRedirection: _frameBuffer.SelectedIndex switch { 1 => true, 2 => false, _ => null },
+        GpuPreview: _gpuPreview.Checked, RdpFrameIntervalMs: HostSettings.Intervals[_interval.SelectedIndex],
+        GpuPreviewMode: HostSettings.PreviewModes[_previewMode.SelectedIndex]);
 
     private static Label Hint() => new() { AutoSize = true, MaximumSize = new Size(580, 0), Margin = new Padding(0, 4, 0, 14) };
 
@@ -69,6 +80,15 @@ internal sealed class SettingsForm : Form
         _width.Value = settings.DesktopWidth;
         _height.Value = settings.DesktopHeight;
         _smartSizing.Checked = settings.SmartSizing;
+        _frameBuffer.Items.AddRange(["default", "on", "off"]);
+        _gpuPreview.Checked = settings.GpuPreview;
+        _previewMode.Items.AddRange(HostSettings.PreviewModes);
+        _previewMode.SelectedIndex = Array.IndexOf(HostSettings.PreviewModes, settings.GpuPreviewMode);
+        _previewMode.Enabled = _gpuPreview.Checked;
+        _gpuPreview.CheckedChanged += (_, _) => _previewMode.Enabled = _gpuPreview.Checked;
+        foreach (int ms in HostSettings.Intervals) _interval.Items.Add($"{ms} ms");
+        _interval.SelectedIndex = Array.IndexOf(HostSettings.Intervals, settings.RdpFrameIntervalMs);
+        _frameBuffer.SelectedIndex = settings.EnableFrameBufferRedirection switch { true => 1, false => 2, null => 0 };
         _inputMethodPolicy.Items.AddRange(["preserve", "plainLayout"]);
         if (settings.InputMethodPolicy is not ("preserve" or "plainLayout"))
         {
@@ -95,6 +115,7 @@ internal sealed class SettingsForm : Form
         _recorderCapacity.Value = Math.Clamp(settings.FlightRecorderCapacity, 8, 128);
         _enableAudioTap.Checked = settings.EnableAudioTap;
         _enableOnDemandLaunch.Checked = settings.EnableOnDemandLaunch;
+        _enableOnDemandLaunch.Enabled = !HostSettings.Portable;
 
         _suppress.Checked = settings.StartupPolicy == "suppress";
         _viewOnly.Checked = settings.ViewOnly;
@@ -127,6 +148,17 @@ internal sealed class SettingsForm : Form
         content.Controls.Add(resolutionRow);
         content.Controls.Add(_smartSizing);
         content.Controls.Add(_resolutionHint);
+        FlowLayoutPanel frameBufferRow = new() { AutoSize = true };
+        frameBufferRow.Controls.AddRange([_frameBufferLabel, _frameBuffer]);
+        content.Controls.Add(frameBufferRow);
+        content.Controls.Add(_frameBufferHint);
+        FlowLayoutPanel previewRow = new() { AutoSize = true };
+        previewRow.Controls.AddRange([_gpuPreview, _previewMode]);
+        content.Controls.Add(previewRow);
+        FlowLayoutPanel intervalRow = new() { AutoSize = true };
+        intervalRow.Controls.AddRange([_intervalLabel, _interval]);
+        content.Controls.Add(intervalRow);
+        content.Controls.Add(_previewHint);
         content.Controls.Add(_inputMethodLabel);
         content.Controls.Add(_inputMethodPolicy);
         content.Controls.Add(_inputMethodHint);
@@ -208,6 +240,21 @@ internal sealed class SettingsForm : Form
         _resolutionLabel.Text = T("子桌面分辨率（预设或自定义宽 × 高）", "Child desktop resolution (preset or custom width × height)");
         _resolution.Items[0] = T("自定义", "Custom");
         _smartSizing.Text = T("画面缩放适应查看窗口", "Scale the image to fit the viewer");
+        _frameBufferLabel.Text = T("RDP 帧缓冲区重定向", "RDP frame buffer redirection (FBR)");
+        _frameBuffer.Items[0] = T("系统默认", "System default");
+        _frameBuffer.Items[1] = T("开启", "On");
+        _frameBuffer.Items[2] = T("关闭", "Off");
+        _gpuPreview.Text = T("GPU 共享纹理预览（实验）", "GPU shared texture preview (experimental)");
+        _previewMode.Items[0] = T("WGC · 默认", "WGC · Default");
+        _previewMode.Items[1] = T("DXGI · 低延迟", "DXGI · Low latency");
+        _previewMode.Items[2] = T("DXGI · 同步显示", "DXGI · Synchronized");
+        _previewMode.Items[3] = T("WGC · 仅查看省电", "WGC · View-only power saving");
+        _intervalLabel.Text = T("RDP 连接帧间隔", "RDP connection frame interval");
+        _interval.Items[0] = T("系统默认", "System default");
+        _previewHint.Text = T("省电模式在仅查看且无自动化时请求暂停 RDP 画面，预览可能降至约 60 FPS。非默认间隔会在连接和重连时临时修改系统设置，可能影响同时连接的其他远程会话。",
+            "Power saving requests an RDP display pause during view-only preview without automation. Preview may drop to about 60 FPS. A custom interval temporarily affects concurrent remote connections.");
+        _frameBufferHint.Text = T("下次连接时应用。系统默认保留原有连接方式。控件不支持或拒绝设置时按默认方式连接。连接后可在状态栏查看读回值。",
+            "Applies on the next connection. System default leaves the control unchanged. Unsupported or rejected settings fall back to the default. Check the status bar for readback.");
         _resolutionHint.Text = T("保存后调整已就绪的桌面；未连接时用于下次连接。初始化期间请等待完成。范围：640～8192 × 480～8192。", "Save to resize a ready desktop, or use the size on the next connection. Wait for initialization to finish. Range: 640–8192 × 480–8192.");
         _inputMethodLabel.Text = T("新子会话输入法默认策略", "Default child-session input method policy");
         _inputMethodPolicy.Items[0] = T("保持系统默认（日常人类操作推荐）", "Preserve Windows default (best for normal interactive use)");
