@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <string>
+#include <string_view>
+#include <cwchar>
 #include <vector>
 
 namespace audio {
@@ -15,7 +17,16 @@ enum class State { Output, Silent, Muted, Unknown };
 constexpr State classify(float app,float output,bool muted) {
     if(muted)return State::Muted;
     if(!(app>0.0001f))return State::Unknown;
-    return output>0 ? State::Output : State::Silent;
+    // The render meter can retain a nonzero residue below the published 8-decimal
+    // precision even with an ETW-confirmed zero policy gain. Never count it as sound.
+    return output>=0.000000005f ? State::Output : State::Silent;
+}
+
+inline bool headless(std::wstring_view station) {
+    constexpr std::wstring_view name=L"headless";
+    return station.size()>=name.size() &&
+        _wcsnicmp(station.data(),name.data(),name.size())==0 &&
+        (station.size()==name.size() || station[name.size()]==L'#');
 }
 
 template<class Probe>

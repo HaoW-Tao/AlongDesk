@@ -4,7 +4,7 @@
 
 AlongDesk 0.9.1 提供两种第二桌面。**「连接桌面」默认使用 RDP 子会话**，沿用 0.9.0 的设置、凭据和自动化接口。旧项目可继续通过 `alongdeskctl.exe`、SDK 或 MCP 操作这条路线。
 
-**「Full 第二桌面（实验）…」** 或 `AlongDesk.exe --full` 打开[独立人工接管窗口](HeadlessSession/README.zh-CN.md)，不接入 Worker。Full 使用单独的登录凭据，登录可能导致主桌面持续失声。可在连接页或预览菜单选择「检查主桌面声音…」，也可运行 `HeadlessSession\out\ConsoleAudio.exe check`。[声音检查和恢复](HeadlessSession/README.zh-CN.md#主桌面声音)无需登录 Full。
+**「Full 第二桌面（实验）…」** 或 `AlongDesk.exe --full` 打开[独立人工接管窗口](HeadlessSession/README.zh-CN.md)，不接入 Worker。Full 使用单独的登录凭据。本机实测 Full 登录会接管主音频，注销后主桌面仍可能失声。F12 菜单可安排结束后复查和恢复。可在连接页或预览菜单选择「检查主桌面声音…」，也可运行 `HeadlessSession\out\ConsoleAudio.exe check`。[声音检查和恢复](HeadlessSession/README.zh-CN.md#主桌面声音)无需登录 Full。
 
 ## RDP 画面选项
 

@@ -2,13 +2,17 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Design and evidence](docs/design.md) · [Agent guide](SKILL.md#english)
 
-This is the experimental manual viewer in [AlongDesk](../README.md). Open the bundled connection dialog from **Full desktop (experimental)…** or `AlongDesk.exe --full`. Automation stays on RDP. The integrated build passed offline checks. Live sign-in remains unverified.
+This is the experimental manual viewer in [AlongDesk](../README.md). Open the bundled connection dialog from **Full desktop (experimental)…** or `AlongDesk.exe --full`. Automation stays on RDP. The integrated build passed offline checks. A separate live Full login tested audio. The complete viewer workflow still needs validation.
 
 > **Main audio loss can persist after sign-out.** Choose **检查主桌面声音…** on the connection page or in the F12 menu. The viewer asks before restarting services.
 
 ## Main desktop audio
 
-By default the manager checks after a successful connection and at exit. Clear the checkbox or pass `-SkipAudioCheck` to `Open.ps1` to disable both checks. The viewer warns on a silent result after login. At exit, it offers recovery if the probe twice sees its own signal and zero output. Manual checks work without login. Each sample plays a quiet half-second tone and reads meters without recording, switching devices or changing volume or mute. The manager writes results to `host.log`.
+By default the manager checks after a successful connection and at exit. Clear the checkbox or pass `-SkipAudioCheck` to `Open.ps1` to disable both checks. The viewer warns on a silent result after login. In the [live test](docs/testing.md#live-audio-evidence), restarting Windows Audio during Full selected Full again. Use RDP if uninterrupted console audio is important. Manual checks work without login. Each sample plays a quiet half-second tone and reads meters without recording, switching devices or changing volume or mute. The manager writes results to `host.log`.
+
+1. In the F12 or tray menu, choose **检查主桌面声音并安排恢复…**. After two silent measurements, review affected services and approve recovery for this sign-out. The same menu can cancel it. Consent stays in memory for this login only. Manual scheduling works even when automatic probes are off.
+2. Save work and choose **结束第二桌面**. Hiding and detaching leave Full running. After a normal exit the manager checks again. It uses prior consent only if silence persists, no other Full session is detected and all running dependents were approved. It skips a recovered device and asks if new dependencies appear or no consent was given.
+3. If cleanup is uncertain, confirm Full has ended before checking again from the connection dialog. Recovery never signs out other desktops.
 
 The standalone helper below emits one JSON line. `check` works without elevation. `repair` requires elevation and explicit restart approval. It checks the signal again and needs a separate authorization for each running dependent service. Use the second command only if `dependents` includes `LightingService` and its restart was approved. Omit `--allow-dependent` when there are no running dependents.
 
@@ -20,12 +24,15 @@ The standalone helper below emits one JSON line. `check` works without elevation
 | Exit | `status` | Meaning |
 | --- | --- | --- |
 | 0 | `output` | Default device has a signal. Other apps may contribute. Confirm the physical speakers separately |
-| 1 | `silent` | Two measurements with a probe signal and zero output |
+| 1 | `silent` | Two measurements with a probe signal and output rounding to zero at eight decimal places |
 | 2 / 3 | `muted` / `unknown` | Muted, volume zero or inconclusive. Restart skipped |
 | 4 | `approvalRequired` | Running dependents lack approval. No service stopped |
+| 6 | `deferred` | `repair` detected silence with Full present. No service stopped. Recheck after sign-out |
 | 5 / 64 | `error` / no output | Operation failed or arguments invalid |
 
-Restarting Windows Audio briefly interrupts system playback and recording. Some apps may need reopening and ASUS lights may come back on. The helper stops only approved running dependents and attempts to restore them in reverse order. Verify `status`, `appPeak`, `outputPeak`, `restarted` and `restoreFailed`. Check any unresolved services in Windows Services. Recovery may work only after Full sign-out and cannot prevent recurrence.
+`headlessSessionId` gives the detected headless session ID or 0 if none was detected. The CLI does not schedule background retries.
+
+Restarting Windows Audio briefly interrupts system playback and recording. Some apps may need reopening and ASUS lights may come back on. The helper stops only approved running dependents and attempts to restore them in reverse order. Verify `status`, `appPeak`, `outputPeak`, `restarted` and `restoreFailed`. Check any unresolved services in Windows Services. Recovery after sign-out cannot prevent recurrence at the next login.
 
 ## Choose a capture method
 

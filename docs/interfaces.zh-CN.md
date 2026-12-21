@@ -6,7 +6,7 @@
 
 `session.status.sessionRoute` 固定为 `"rdp"`。`host.capabilities.fullSession` 返回 `{installed,automation:false}`，只检测发行包内的 Full 入口。`AlongDesk.exe --full` 打开独立连接页。现有 RPC 不会切换到 Full。[兼容性与升级](session-routes.zh-CN.md)
 
-[主桌面声音检查](../HeadlessSession/README.zh-CN.md#主桌面声音)使用独立命令。Worker 的 `audio.status` 和 `audio.sample` 仍面向 RDP 子会话。
+[主桌面声音检查](../HeadlessSession/README.zh-CN.md#主桌面声音)使用独立命令。`headlessSessionId` 标识检测到的无头会话。`repair` 返回 `deferred`（退出码 6）时，应等该会话真正注销后再复查。Worker 的 `audio.status` 和 `audio.sample` 仍面向 RDP 子会话。
 
 ## 调用方式
 

@@ -1,4 +1,4 @@
-#include "../native/AudioPolicy.h"
+#include "../native/ConsoleAudioPolicy.hpp"
 #include <cassert>
 #include <cstdio>
 
@@ -7,6 +7,8 @@ using namespace std;
 
 static_assert(classify(.00128f,.00128f,false)==State::Output);
 static_assert(classify(.00128f,0,false)==State::Silent);
+static_assert(classify(.00128f,1.e-12f,false)==State::Silent);
+static_assert(classify(.00128f,1.e-8f,false)==State::Output);
 static_assert(classify(.00128f,0,true)==State::Muted);
 static_assert(classify(0,0,false)==State::Unknown);
 static_assert(classify(0,.06f,false)==State::Unknown);
@@ -29,6 +31,8 @@ static vector<int> cycle(int fail) {
 }
 
 int main() {
+    assert(headless(L"headless") && headless(L"Headless#2"));
+    assert(!headless(L"console") && !headless(L"RDP-Tcp#2") && !headless(L"headlessOther"));
     Sample quiet{.00128f,0,.39f,false,L"a"};
     Sample other{.00128f,0,.39f,false,L"b"};
     Sample working{.00128f,.00128f,.39f,false,L"a"};

@@ -158,7 +158,7 @@ sealed class ConnectForm : Form
         Place(viewOnly,292,269,125);
         audio.Checked=options.CheckAudio;
         Place(audio,24,304,500);
-        status.Text="Full 可能导致主桌面失声。也可从预览菜单检查声音。\n重启音频服务前会列出受影响的服务并请求确认。";
+        status.Text="Full 可能占用音频。需要同时听主桌面声音时建议用 RDP。\n可在 F12 菜单安排结束后恢复，重启服务须先确认。";
         if(options.TestMode)status.Text+="\n只读测试锁定自启动抑制和仅查看，可在预览菜单启动三模式检查。";
         Place(status,24,346,512,88);
         var cancel = new Button { Text="取消" };
@@ -257,6 +257,7 @@ sealed class ConnectForm : Form
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(80));
             var handshake=Route.Accept(pipe,timeout.Token);
             Task<int>? lifetime=null;
+            var recovery=new AudioRecovery();
             StartupSuppression? startup=null;
             void RestoreStartup()
             {
@@ -303,7 +304,7 @@ sealed class ConnectForm : Form
                     initial=await ConsoleAudio.Measure("connected");
                 }
                 using var viewer=new ControlView(channel,peer.Session,hz,peer.Hz,requested,readOnly,options.TestMode,
-                    initial?.CanRepair==true);
+                    initial?.Silent==true,recovery);
                 Hide();
                 await viewer.Run();
                 status.Text="等待会话退出并核对清理结果…";
@@ -325,11 +326,12 @@ sealed class ConnectForm : Form
                         Result=await lifetime;
                         Route.Note("host.log",$"serviceResult={Result}");
                         // A successful Windows login can affect audio even if the seat never connected.
-                        if(audio.Checked && (handshake.IsCompletedSuccessfully ||
+                        if((audio.Checked || recovery.Scheduled) && (handshake.IsCompletedSuccessfully ||
                             Program.CreationRecord()?.StartsWith("create=1 ")==true)) {
                             if(!Visible)Show();
                             status.Text="正在复查主桌面声音…";
-                            await ConsoleAudio.Inspect(this,"exit",automatic:true);
+                            if(Result==0)await ConsoleAudio.Inspect(this,"exit",recovery,automatic:true);
+                            else await ConsoleAudio.Measure("exit-unconfirmed");
                         }
                         if(Result!=0)
                         {

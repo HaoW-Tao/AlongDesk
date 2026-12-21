@@ -156,8 +156,24 @@ static class Checks
         Expect(!LaunchOptions.Parse(["--connect","Auto","144","--skip-audio-check"])!.CheckAudio,"audio opt out");
         var audio=AudioReport.Parse("""{"status":"silent","appPeak":0.00128,"outputPeak":0,"volume":0.39,"restarted":false,"error":"0x00000000","dependents":["LightingService"],"restoreFailed":[]}""");
         Expect(audio.CanRepair && audio.Dependents.SequenceEqual(["LightingService"]),"show affected service");
-        foreach(string status in new[]{"muted","unknown","output","approvalRequired","error"})
+        var active=audio with {HeadlessSessionId=2};
+        Expect(active.Silent && !active.CanRepair,"defer during Full even after detaching");
+        var recovery=new AudioRecovery();
+        recovery.Schedule(active);
+        Expect(recovery.Scheduled && recovery.Take(active)==null,"no early restart");
+        recovery.Schedule(active);
+        Expect(recovery.Take(audio)!.SequenceEqual(["LightingService"]) && !recovery.Scheduled,"accept after sign-out");
+        Expect(recovery.Take(audio)==null,"one shot consent");
+        recovery.Schedule(active);
+        Expect(recovery.Take(audio with {Dependents=["LightingService","NewService"]})==null,"new service needs approval");
+        recovery.Schedule(active);
+        recovery.Cancel();
+        Expect(recovery.Take(audio)==null,"cancellation");
+        foreach(string status in new[]{"muted","unknown","output","approvalRequired","error","deferred"}) {
             Expect(!(audio with {Status=status}).CanRepair,"never restart on "+status);
+            recovery.Schedule(active);
+            Expect(recovery.Take(audio with {Status=status})==null,"cancel pending recovery on "+status);
+        }
         Expect(!(audio with {Restarted=true}).CanRepair,"no restart loop");
         Expect((audio with {RestoreFailed=["Example"]}).Details.Contains("Example"),"report failed restoration");
         OptionsAndInput();

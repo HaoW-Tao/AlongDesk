@@ -7,9 +7,9 @@ description: Operate a Windows child desktop from the main session with AlongDes
 
 ## Session routes
 
-Use RDP for CLI, SDK, Worker, MCP and Computer Use. `session.status.sessionRoute` is `rdp`. `host.capabilities.fullSession.installed` only indicates that the manual viewer is bundled. `AlongDesk.exe --full` opens its connection dialog. Full uses separate credentials and has no desktop automation API. To check main audio, run `HeadlessSession\out\ConsoleAudio.exe check`. It emits a quiet tone and JSON without signing in. For `silent`, get explicit approval covering Windows Audio and the listed dependents before using `repair`. Verify the new meter reading and `restoreFailed`. `-SkipAudioCheck` disables automatic probes in `Open.ps1`. See [session routes](docs/session-routes.md).
+Use RDP for CLI, SDK, Worker, MCP and Computer Use. `session.status.sessionRoute` is `rdp`. `host.capabilities.fullSession.installed` only indicates that the manual viewer is bundled. `AlongDesk.exe --full` opens its connection dialog. Full uses separate credentials and has no desktop automation API. To check main audio, run `HeadlessSession\out\ConsoleAudio.exe check`. It emits a quiet tone and JSON without signing in. While Full is active, defer service recovery until sign-out. The viewer can schedule it for this run. For `silent` after sign-out, get explicit approval covering Windows Audio and the listed dependents before using `repair`. Verify the new meter reading and `restoreFailed`. `-SkipAudioCheck` disables automatic probes in `Open.ps1`. See [session routes](docs/session-routes.md).
 
-自动化沿用默认 RDP 子会话。`AlongDesk.exe --full` 打开独立的 Full 人工接管连接页，凭据单独保存，登录可能导致主桌面持续失声。可单独运行 `HeadlessSession\out\ConsoleAudio.exe check`，播放轻声测试音并输出 JSON。仅在 `silent` 且用户明确同意重启 Windows Audio 和列出的依赖服务后调用 `repair`，复核输出电平和 `restoreFailed`。`Open.ps1 -SkipAudioCheck` 关闭自动检查。不要用 `session.*`、Worker 或 MCP 管理 Full。详见[两种会话与升级](docs/session-routes.zh-CN.md)。
+自动化沿用默认 RDP 子会话。`AlongDesk.exe --full` 打开独立的 Full 人工接管连接页，凭据单独保存，登录可能导致主桌面持续失声。可单独运行 `HeadlessSession\out\ConsoleAudio.exe check`，播放轻声测试音并输出 JSON。Full 存续期间推迟重启，可在预览菜单安排注销后恢复。仅在注销后仍为 `silent` 且用户明确同意重启 Windows Audio 和列出的依赖服务后调用 `repair`，复核输出电平和 `restoreFailed`。`Open.ps1 -SkipAudioCheck` 关闭自动检查。不要用 `session.*`、Worker 或 MCP 管理 Full。详见[两种会话与升级](docs/session-routes.zh-CN.md)。
 
 ## RDP Child Session
 

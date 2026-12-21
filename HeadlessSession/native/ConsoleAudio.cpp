@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include <windows.h>
+#include <wtsapi32.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <audiopolicy.h>
@@ -17,7 +18,7 @@
 using Microsoft::WRL::ComPtr;
 using namespace std;
 
-#include "AudioPolicy.h"
+#include "ConsoleAudioPolicy.hpp"
 using namespace audio;
 
 static void check(HRESULT hr) {
@@ -27,6 +28,25 @@ static void check(HRESULT hr) {
 static bool onConsole() {
     DWORD id=0;
     return ProcessIdToSessionId(GetCurrentProcessId(),&id) && id && id==WTSGetActiveConsoleSessionId();
+}
+
+// While the headless station exists, a restarted Audiosrv can immediately
+// choose it again. A detached viewer still owns a live Windows session.
+static DWORD headlessSession(bool required) {
+    PWTS_SESSION_INFOW sessions=nullptr;
+    DWORD count=0;
+    if(!WTSEnumerateSessionsW(WTS_CURRENT_SERVER_HANDLE,0,1,&sessions,&count)) {
+        if(required)throw HRESULT_FROM_WIN32(GetLastError());
+        return 0;
+    }
+    unique_ptr<WTS_SESSION_INFOW,decltype(&WTSFreeMemory)> release(sessions,WTSFreeMemory);
+    const auto console=WTSGetActiveConsoleSessionId();
+    for(DWORD i=0;i<count;++i) {
+        const auto& s=sessions[i];
+        if(s.SessionId && s.SessionId!=console && s.State!=WTSListen &&
+           s.pWinStationName && headless(s.pWinStationName))return s.SessionId;
+    }
+    return 0;
 }
 
 static wstring deviceId(IMMDevice* device) {
@@ -205,17 +225,20 @@ static int run(bool repair,const vector<wstring>& allowed) {
     HRESULT error=S_OK;
     State state=State::Unknown;
     bool needsApproval=false;
+    DWORD activeFull=0;
     try {
         state=inspect(measure,sample);
+        activeFull=headlessSession(repair);
         if(state==State::Silent) {
             Handle manager(OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT),CloseServiceHandle);
             if(!manager)throw HRESULT_FROM_WIN32(GetLastError());
             deps=dependents(manager.get());
-            needsApproval=repair && !approved(deps,allowed);
-            if(repair && !needsApproval) {
+            needsApproval=repair && !activeFull && !approved(deps,allowed);
+            if(repair && !activeFull && !needsApproval) {
                 for(auto& name:deps)services.emplace_back(manager.get(),name);
                 services.emplace_back(manager.get(),L"Audiosrv");
-                if(!onConsole() || dependents(manager.get())!=deps)throw HRESULT_FROM_WIN32(ERROR_RETRY);
+                if(!onConsole() || dependents(manager.get())!=deps || headlessSession(true))
+                    throw HRESULT_FROM_WIN32(ERROR_RETRY);
                 // A dependent starting after the final check causes SCM to reject STOP.
                 // No recursive/forced stop, changes to dependencies, or service config.
                 SetConsoleCtrlHandler(nullptr,TRUE);
@@ -237,11 +260,12 @@ static int run(bool repair,const vector<wstring>& allowed) {
         }
     } catch(HRESULT hr) { error=hr; }
 
-    const char* label=FAILED(error)?"error":needsApproval?"approvalRequired":
+    bool deferred=repair && activeFull && state==State::Silent;
+    const char* label=FAILED(error)?"error":deferred?"deferred":needsApproval?"approvalRequired":
         state==State::Output?"output":state==State::Silent?"silent":state==State::Muted?"muted":"unknown";
     printf("{\"status\":\"%s\",\"appPeak\":%.8f,\"outputPeak\":%.8f,\"volume\":%.5f,"
-        "\"restarted\":%s,\"error\":\"0x%08lx\",\"dependents\":[",
-        label,sample.appPeak,sample.outputPeak,sample.volume,restarted?"true":"false",error);
+        "\"restarted\":%s,\"error\":\"0x%08lx\",\"headlessSessionId\":%lu,\"dependents\":[",
+        label,sample.appPeak,sample.outputPeak,sample.volume,restarted?"true":"false",error,activeFull);
     bool comma=false;
     for(auto& dep:deps) {
         if(comma)putchar(',');
@@ -256,7 +280,7 @@ static int run(bool repair,const vector<wstring>& allowed) {
         comma=true;
     }
     puts("]}");
-    return FAILED(error)?5:needsApproval?4:state==State::Output?0:state==State::Silent?1:state==State::Muted?2:3;
+    return FAILED(error)?5:deferred?6:needsApproval?4:state==State::Output?0:state==State::Silent?1:state==State::Muted?2:3;
 }
 
 int wmain(int argc,wchar_t** argv) {
