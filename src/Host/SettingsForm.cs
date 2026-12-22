@@ -40,6 +40,9 @@ internal sealed class SettingsForm : Form
         _timeoutLabel = new() { AutoSize = true }, _inputMethodLabel = new() { AutoSize = true },
         _viewerModeLabel = new() { AutoSize = true }, _opacityLabel = new() { AutoSize = true },
         _recorderCapacityLabel = new() { AutoSize = true };
+    private readonly Button _pluginStatus = new() { Name = "audioPluginStatus", AutoSize = true };
+    private readonly Button _pluginReset = new() { Name = "audioPluginReset", AutoSize = true };
+    private readonly Button _pluginRemove = new() { Name = "audioPluginUninstall", AutoSize = true };
     private readonly Button _save = new() { Name = "save", AutoSize = true, MinimumSize = new Size(100, 32) };
     private readonly Button _cancel = new() { DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(100, 32) };
     private static readonly Size[] Resolutions = [new(1280, 720), new(1600, 900), new(1920, 1080),
@@ -180,6 +183,12 @@ internal sealed class SettingsForm : Form
         content.Controls.Add(_audio);
         content.Controls.Add(_enableAudioTap);
         content.Controls.Add(_audioHint);
+        var plugin = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
+        plugin.Controls.AddRange([_pluginStatus, _pluginReset, _pluginRemove]);
+        content.Controls.Add(plugin);
+        _pluginStatus.Click += async (_, _) => await AudioPluginAsync("status");
+        _pluginReset.Click += async (_, _) => await AudioPluginAsync("reset");
+        _pluginRemove.Click += async (_, _) => await AudioPluginAsync("uninstall");
         content.Controls.Add(_allowUnrestrictedWorker);
         content.Controls.Add(_enableFrameStream);
         content.Controls.Add(_allowProfileIsolation);
@@ -231,6 +240,38 @@ internal sealed class SettingsForm : Form
         _updatingResolution = false;
     }
 
+    private async Task AudioPluginAsync(string action)
+    {
+        string T(string zh, string en) => _language.SelectedIndex == 1 ? en : zh;
+        string title = action == "reset" ? _pluginReset.Text : action == "uninstall" ? _pluginRemove.Text : _pluginStatus.Text;
+        if (action != "status" && MessageBox.Show(this, T("此操作会重启 Windows 音频及其依赖服务，短暂中断播放和录音。继续？",
+            "This restarts Windows Audio and its running dependents, interrupting playback and recording. Continue?"),
+            title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        _pluginStatus.Enabled = _pluginReset.Enabled = _pluginRemove.Enabled = false;
+        string message;
+        try
+        {
+            var result = await Task.Run(() => DesktopAudioInstaller.Command("audioPlugin." + action,
+                System.Text.Json.JsonSerializer.SerializeToElement(new { confirm = true })));
+            message = result is not AudioPluginStatus s ? T("操作完成。", "Completed.") :
+                s.Busy ? T("音频路由运行中。", "Audio router active.") :
+                s.Legacy ? T("检测到旧版插件。", "Legacy plugin detected.") :
+                !s.Installed ? T("未安装。", "Not installed.") :
+                s.Ready ? T("默认播放设备已就绪。", "Default output ready.") :
+                s.EnhancementsEnabled == false ? T("请先启用音频增强。", "Enable audio enhancements first.") :
+                s.DefaultMatches == false ? T("默认设备已更换，下次连接时将迁移。", "Output changed. Migration will run on next connection.") :
+                T("插件未就绪，请检查默认设备或重置插件。", "Check the default output or reset the plugin.");
+        }
+        catch (Exception error)
+        {
+            message = error is ApiException { Code: "busy" } ? T("请先退出 Full 音频路由。", "Close the Full audio router first.") :
+                T("操作失败", "Operation failed") + $" ({Protocol.ErrorCode(error)})";
+        }
+        if (IsDisposed) return;
+        _pluginStatus.Enabled = _pluginReset.Enabled = _pluginRemove.Enabled = true;
+        MessageBox.Show(this, message, title);
+    }
+
     private void ApplyLanguage()
     {
         string T(string zh, string en) => _language.SelectedIndex == 1 ? en : zh;
@@ -274,6 +315,9 @@ internal sealed class SettingsForm : Form
         _clipboardHint.Text = T("双向共享复制内容。保存不会自动重连。", "Shares copied content in both directions. Saving does not reconnect automatically.");
         _audio.Text = T("播放子桌面声音（重连生效）", "Play child-session audio (applies on reconnect)");
         _enableAudioTap.Text = T("静默音频采样通道（允许工具检测声音/BGM，同时保持本机宿主静音）", "Silent child audio tap (lets tools sample child audio while host stays muted)");
+        _pluginStatus.Text = T("跨会话音频插件状态", "Cross-session audio plugin status");
+        _pluginReset.Text = T("重置插件", "Reset plugin");
+        _pluginRemove.Text = T("卸载插件", "Uninstall plugin");
         _audioHint.Text = T("当启用静默音频采样时，取消勾选上方播放键可在不重连的情况下即时静音本机宿主输出。", "When the silent audio tap is enabled, unchecking audio playback mutes the host output immediately without reconnecting.");
         _allowUnrestrictedWorker.Text = T("允许全会话级免白名单执行器（--allow-any-exe）", "Allow unrestricted child-session Workers (--allow-any-exe)");
         _enableFrameStream.Text = T("允许零拷贝 WGC 共享内存视频流（frame.start）", "Enable zero-copy WGC shared-memory frame stream (frame.start)");

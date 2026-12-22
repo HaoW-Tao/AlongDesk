@@ -47,6 +47,10 @@ internal sealed class PipeClient(uint hostSessionId)
             int maximum = method.StartsWith("computer.", StringComparison.Ordinal) ? 4 * 1024 * 1024 : Protocol.MaxLineCharacters;
             responseLine = await Protocol.ReadLineAsync(reader, launch ? exchange.Token : cancellation, maximum).ConfigureAwait(false);
         }
+        catch (IOException error) when (error is EndOfStreamException || (error.HResult & 0xffff) is 109 or 232 or 233)
+        {
+            throw new ApiException("host_not_running", "Host closed the control pipe.");
+        }
         finally
         {
             finished.Cancel();

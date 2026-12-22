@@ -128,20 +128,13 @@ sealed class DesktopSpeaker : IAsyncDisposable
     public static async Task<DesktopSpeaker?> StartAsync(string root, Action<string> log)
     {
         if(!File.Exists(Path.Combine(root,"desktop-audio")))return null;
-        var installer=Path.Combine(root,"InstallDesktopAudio.ps1");
-        if(!File.Exists(installer))throw new InvalidOperationException("缺少主桌面音频安装脚本。");
-        var setup=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe")) {
-            UseShellExecute=false, CreateNoWindow=true, RedirectStandardError=true, WorkingDirectory=root,
-            ArgumentList={"-NoProfile","-NonInteractive","-File",installer,"-BuildDirectory",root.TrimEnd('\\'),"-StageDevice"}
-        };
-        using var process=Process.Start(setup)!;
-        string error=await process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        if(process.ExitCode!=0) {
-            log($"desktopAudio=setup-failed {error}");
-            throw new InvalidOperationException("无法启用主桌面音频插件。请检查 host.log，或使用 -NativeMainAudio。");
-        }
-        return await Task.Run(()=>new DesktopSpeaker(root,log));
+        if(!File.Exists(Path.Combine(root,"SessionSetup.exe")) || !File.Exists(Path.Combine(root,"SessionEffect.dll")))
+            throw new InvalidOperationException("缺少主桌面音频安装组件。");
+        return await Task.Run(() => {
+            string device=DesktopAudioInstaller.Run(root)!;
+            File.WriteAllText(Path.Combine(root,"desktop-audio"),device);
+            return new DesktopSpeaker(root,log);
+        });
     }
 
     public async ValueTask DisposeAsync()

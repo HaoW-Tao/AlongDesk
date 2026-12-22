@@ -6,10 +6,9 @@ Set-StrictMode -Version Latest
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $outputRoot = [IO.Path]::GetFullPath($OutputDirectory)
 $version = ([xml](Get-Content -LiteralPath (Join-Path $repoRoot 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
-$sdk = (Get-Content -LiteralPath (Join-Path $repoRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
 Push-Location $repoRoot
 try {
-    if ((dotnet --version).Trim() -ne $sdk) { throw "Required SDK: $sdk" }
+    if ((dotnet --version).Trim() -notmatch '^10\.0\.\d+$') { throw 'A stable .NET SDK 10.0.x is required.' }
     New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
     $zipPath = Join-Path $outputRoot "AlongDesk-$version-win-x64.zip"
     if (Test-Path -LiteralPath $zipPath) { throw 'Package already exists; choose a fresh OutputDirectory.' }
@@ -19,6 +18,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Full session native build failed.' }
     $stage = Join-Path $outputRoot ('stage-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $stage | Out-Null
+    & "$PSScriptRoot/package-diagnostics.ps1" -OutputDirectory $stage -CmdOnly
     # All bundled apphosts load one private desktop runtime from the extracted ZIP.
     $metadata = dotnet msbuild src/Host/AlongDesk.Host.csproj -nologo -getProperty:NetCoreRoot,BundledNETCoreAppPackageVersion
     if ($LASTEXITCODE -ne 0) { throw 'Cannot locate the SDK runtime.' }

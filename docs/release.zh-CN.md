@@ -2,7 +2,7 @@
 
 [English](release.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [第三方组件说明](../THIRD_PARTY.zh-CN.md)
 
-在 Windows x64 环境下使用 PowerShell 7（`pwsh`）与 `global.json` 锁定的 **.NET SDK 10.0.404**：
+使用 Windows x64、PowerShell 7 和稳定版 .NET SDK 10.0.x。`global.json` 从 10.0.100 起允许同一主次版本的最新功能带。打包会检查 Windows SDK 10.0.26100.0，并在根目录加入 `AlongDesk-环境诊断与修复.cmd`。使用 `scripts/package-diagnostics.ps1 -OutputDirectory <目录>` 可单独生成 CMD 和 ZIP。
 
 发行包需要 Visual Studio C++ x64 工具和含 C++/WinRT、`IGraphicsCaptureSession5`、`fxc.exe` 的 Windows SDK（本机 26100 系列）。打包脚本重新编译两条路线的原生组件，缺少组件时报错。开发时仅运行 `dotnet build` 可编译托管项目。单独构建预览库用 `native/build.cmd`，单独构建 Full 用 `HeadlessSession/build.cmd`。
 

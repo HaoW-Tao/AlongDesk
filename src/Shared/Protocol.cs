@@ -22,6 +22,14 @@ public sealed class ApiException(string code, string message) : Exception(messag
 
 internal static class Protocol
 {
+    // Isolate mock image and profile files when testing with a read-only user profile.
+    internal static string LocalData =>
+#if ALONGDESK_SMOKE
+        Environment.GetEnvironmentVariable("ALONGDESK_SMOKE_DIRECTORY") ?? throw new InvalidOperationException("Missing fixture directory.");
+#else
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+#endif
+
     // A cold Windows Task Scheduler launch can take most of the former 25-second window.
     public const int LaunchTimeoutSeconds = 55;
     public const int LaunchRpcTimeoutSeconds = 60;

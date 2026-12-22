@@ -50,6 +50,12 @@ Do not open a managed task against a child session already driven by `AlongDeskC
 
 ### Local Diagnostic Bundle
 
+Local CLI commands include `diagnostic.check`, `diagnostic.repair` (`action`, `confirm:true`, plus `mode` for Classic) and `diagnostic.restore` (`confirm:true`). Repairs and restoration require elevation. See [Connection diagnosis](diagnostics.md). During shutdown queued requests may return `host_stopping`. A closed pipe returns `host_not_running`. Verify any pending launch before retrying.
+
+On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin.
+
+`audioPlugin.status` returns `installed`, `ready`, `busy`, `defaultMatches`, `enhancementsEnabled`, `version` and `legacy` without making changes. `audioPlugin.reset` reinstalls on the default output. `audioPlugin.uninstall` removes the plugin. Both require `{"confirm":true}` and return `busy` while routing. The script can specify a trusted `buildDirectory`, a `capacity` (default 1024) and `ifNeeded:true` to skip matching installations. These local commands reject `--host-session`.
+
 `alongdeskctl diagnostic.export --params '{"outputPath":"C:\\Temp\\AlongDesk.diagnostic.zip"}'` writes a redacted offline diagnostic bundle without requiring a running Host (parent directory must exist, existing files are never overwritten, `--host-session` is not accepted). See [Diagnostics and Redaction](diagnostics.md).
 
 ### Capabilities and System Inspection
@@ -71,7 +77,7 @@ Do not open a managed task against a child session already driven by `AlongDeskC
 | `session.connect` | `[password, remember:true, prompt:true, clearSavedPassword:false]` | Creates or reconnects the child session (supports blank-password accounts, DPAPI-saved credentials, and Microsoft accounts) |
 | `settings.get` | `{}` | Current settings, config path, load errors, and applied startup policy |
 | `settings.set` | See below | Persists settings (`startupPolicy` applies to subsequent newly created child sessions) |
-| `session.disconnect` | `{"sessionId":42}` | Disconnects the viewer transport while leaving child-session programs running |
+| `session.disconnect` | `{"sessionId":42}` | Disconnects the viewer transport while leaving child-session programs running. Pass `{}` to cancel an attempt before a child ID is available. |
 | `session.logoff` | `{"sessionId":42}` | Logs off the child session and closes all programs inside it |
 | `process.launch` | See below (optional `captureOutput:true`, `waitSeconds:1..45` to capture decoded `stdout`/`stderr`, `outputTruncated`, and `streamsComplete`) | Launches an executable in the child session and returns initial process identity, status, and optional output |
 | `process.get` / `process.wait` | `processToken`; `wait` accepts `timeoutSeconds:1..90` | Queries or waits on a Host-tracked process without killing it on timeout |

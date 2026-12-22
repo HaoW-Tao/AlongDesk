@@ -2,6 +2,8 @@ namespace AlongDesk;
 
 internal static class Capabilities
 {
+    public static readonly string[] CliMethods = ["audioPlugin.status", "audioPlugin.reset", "audioPlugin.uninstall", "system.inspect", "diagnostic.export", "diagnostic.check",
+        "diagnostic.repair", "diagnostic.restore", "session.wait", "computer.describe"];
     public static readonly string[] HostMethods = ["host.capabilities", "session.status", "session.connect",
         "session.disconnect", "session.logoff", "inputMethod.list", "inputMethod.set", "settings.get", "settings.set", "process.launch",
         "profile.list", "profile.delete", "viewer.get", "viewer.set", "viewer.show", "viewer.hide", "viewer.benchmark", "display.set",

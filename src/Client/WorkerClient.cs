@@ -467,7 +467,7 @@ internal sealed class WorkerClient(uint hostSessionId, string workerExecutable, 
     private string CapturePath(string desktopId)
     {
         if (_connection?.DesktopId != desktopId) throw new ApiException("session_changed", "截图所属执行器已停止。");
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        return Path.Combine(Protocol.LocalData,
             "AlongDesk", "captures", desktopId, "capture.png");
     }
 

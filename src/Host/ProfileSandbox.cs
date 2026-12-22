@@ -5,7 +5,7 @@ namespace AlongDesk;
 internal static partial class ProfileSandbox
 {
     public static string RootDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        Protocol.LocalData,
         "AlongDesk", "profiles");
 
     [GeneratedRegex("^[A-Za-z0-9._-]{1,64}$")]

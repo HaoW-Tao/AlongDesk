@@ -53,12 +53,7 @@ internal static class SessionAuth
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "AlongDesk", "session-credential.dat");
 
-    public static string BlankGuardFilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "AlongDesk", "blank-password-guard.json");
-
     private sealed record StoredCredential(string Sid, string UserName, string Password);
-    private sealed record BlankGuardRecord(int OriginalValue);
 
     public static AccountSnapshot InspectCurrentAccount(string? credentialPath = null)
     {
@@ -103,7 +98,7 @@ internal static class SessionAuth
 
         var preliminary = new AccountSnapshot(fullName, domain, localUser, sid, isInternet,
             internetProvider, internetPrincipal, isBlank, passwordless, limitBlank, HasSavedCredential: false);
-        bool hasSaved = !isBlank && TryLoadPassword(preliminary, out _, credentialPath);
+        bool hasSaved = !isBlank && TryLoadPassword(preliminary, out _, credentialPath, verifyAgainstOs: false);
         return preliminary with { HasSavedCredential = hasSaved };
     }
 
@@ -151,7 +146,7 @@ internal static class SessionAuth
         }
         catch (Exception error) when (error is CryptographicException or IOException or UnauthorizedAccessException or JsonException)
         {
-            ClearSavedPassword(path);
+            if (error is CryptographicException or JsonException) ClearSavedPassword(path);
             return false;
         }
     }
@@ -173,59 +168,6 @@ internal static class SessionAuth
         if (key is null) return false;
         key.SetValue(PasswordlessValueName, 0, RegistryValueKind.DWord);
         return true;
-    }
-
-    public static IDisposable? AcquireBlankPasswordGuard(string? guardFilePath = null)
-    {
-        string path = guardFilePath ?? BlankGuardFilePath;
-        int current = ReadLocalMachineDword(LsaKeyPath, LimitBlankValueName) ?? 1;
-        if (current == 0 && !File.Exists(path)) return null;
-
-        int original = current;
-        if (File.Exists(path))
-        {
-            try
-            {
-                BlankGuardRecord? existing = JsonSerializer.Deserialize<BlankGuardRecord>(File.ReadAllText(path), Protocol.Json);
-                if (existing is not null) original = existing.OriginalValue;
-            }
-            catch { original = 1; }
-        }
-        else
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            string temp = path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(new BlankGuardRecord(original), Protocol.Json));
-            File.Move(temp, path, overwrite: true);
-        }
-
-        if (current != 0)
-        {
-            using RegistryKey key = Registry.LocalMachine.OpenSubKey(LsaKeyPath, writable: true)
-                ?? throw new InvalidOperationException("Cannot open LSA policy registry key.");
-            key.SetValue(LimitBlankValueName, 0, RegistryValueKind.DWord);
-        }
-        return new BlankPasswordLease(path, original);
-    }
-
-    public static void RecoverBlankPasswordGuard(string? guardFilePath = null)
-    {
-        string path = guardFilePath ?? BlankGuardFilePath;
-        if (!File.Exists(path)) return;
-        int original = 1;
-        try
-        {
-            BlankGuardRecord? existing = JsonSerializer.Deserialize<BlankGuardRecord>(File.ReadAllText(path), Protocol.Json);
-            if (existing is not null) original = existing.OriginalValue;
-        }
-        catch { /* Restore safe default 1 on malformed recovery record. */ }
-        try
-        {
-            using RegistryKey? key = Registry.LocalMachine.OpenSubKey(LsaKeyPath, writable: true);
-            key?.SetValue(LimitBlankValueName, original, RegistryValueKind.DWord);
-            File.Delete(path);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     public static PromptedCredential? PromptPassword(IWin32Window? owner, AccountSnapshot account)
@@ -414,23 +356,6 @@ internal static class SessionAuth
 
     private static byte[] GetEntropy(string userSid) =>
         Encoding.UTF8.GetBytes("AlongDesk.SessionAuth.v1:" + userSid);
-
-    private sealed class BlankPasswordLease(string guardPath, int originalValue) : IDisposable
-    {
-        private int _disposed;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            try
-            {
-                using RegistryKey? key = Registry.LocalMachine.OpenSubKey(LsaKeyPath, writable: true);
-                key?.SetValue(LimitBlankValueName, originalValue, RegistryValueKind.DWord);
-                if (File.Exists(guardPath)) File.Delete(guardPath);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        }
-    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct UserInfo24

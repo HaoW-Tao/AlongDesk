@@ -8,6 +8,8 @@ AlongDesk 0.9.1 offers two ways to open a second desktop. **Connect desktop** us
 
 Full [relays compatible shared playback](HeadlessSession/docs/audio-relay.md) from existing and new console apps. In the Windows volume mixer on each desktop, use **AlongDesk · 主桌面** or **AlongDesk · Full** for that desktop and the usual app entries for individual levels. Full starts muted as a group. The speaker master is shared. Setup and updates briefly restart Windows Audio. Use `Open.ps1 -KeepFullAudio` to start Full unmuted or `-NativeMainAudio` to skip routing.
 
+On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin.
+
 ## RDP preview options
 
 **Settings → RDP frame buffer redirection (FBR)** offers **System default**, **On** and **Off**. The default leaves the optional property untouched. Changes apply on the next connection. The status bar and [Host API](docs/interfaces.md) report control readback and fallback.
@@ -65,6 +67,8 @@ AlongDesk includes a complete Windows desktop perception and execution layer, en
 
 See the [Usage Guide](docs/usage.md) for resolution presets, PiP/ghost overlay modes, audio redirection, clipboard sharing, and input-method options.
 
+If a connection fails, open [Diagnose and repair](docs/diagnostics.md) on the toolbar or tray. Run `alongdeskctl diagnostic.check` for a read-only check with the Host closed. Review sharing impact before any repair.
+
 ## Integration
 
 - **CLI & Agent Skill (`alongdeskctl.exe`)**: provide [SKILL.md](SKILL.md) (or `skills/alongdesk/`) from the package to any agent capable of running local commands (such as Claude Code, Codex, or Antigravity) to observe, act, and recover state across processes with zero extra setup. See [Managed Agent Protocol](docs/computer-agent.md).
@@ -84,12 +88,12 @@ For routine web tasks, prefer browser tools in the main session. When running a 
 | [Worker & Extensions](docs/executor-interface.md) | Direct pipe, shared-memory frame stream, flight recorder, and silent audio tap |
 | [Keyboard, Mouse, IME & RDP](docs/input.md) | `sendInput` vs. `rdp` scan-code transport and keyboard layout locking |
 | [C# Client & Examples](docs/client-quickstart.md) | `AlongDesk.Client` typed SDK and runnable QuickStart examples |
-| [Logs & Diagnostics](docs/diagnostics.md) | Local log layout and sanitized diagnostic bundle export |
+| [Logs & Diagnostics](docs/diagnostics.md) | Local logs, sanitized bundles, standalone diagnostics and guided repair |
 | [Scenarios & Dual-Desktop Pipelines](docs/scenarios.md) | Collaboration patterns and architectural boundaries |
 
 ## Build from Source
 
-On Windows x64 with PowerShell 7 **.NET SDK 10.0.404**, Visual Studio C++ x64 tools and the Windows SDK, run from the repository root:
+On Windows x64 with PowerShell 7 **.NET SDK 10.0.x**, Visual Studio C++ x64 tools and the Windows SDK, run from the repository root:
 
 ```powershell
 dotnet build .\AlongDesk.sln -c Release

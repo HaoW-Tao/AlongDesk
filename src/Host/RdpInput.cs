@@ -15,7 +15,7 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
         get
         {
             try { return control() is IRdpInputSink; }
-            catch (Exception error) when (error is COMException or InvalidOperationException) { return false; }
+            catch (Exception error) when (error is ExternalException or InvalidComObjectException or InvalidOperationException) { return false; }
         }
     }
     public object Capabilities()
@@ -83,7 +83,7 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
     private void Run(Action<IRdpInputSink> action)
     {
         try { action((IRdpInputSink)control()); }
-        catch (Exception error) when (error is COMException or InvalidCastException or InvalidOperationException)
+        catch (Exception error) when (error is ExternalException or InvalidComObjectException or InvalidCastException or InvalidOperationException)
         { throw new ApiException("rdp_input_failed", $"RDP input failed (0x{error.HResult:X8})."); }
     }
     public void Move(uint x, uint y)

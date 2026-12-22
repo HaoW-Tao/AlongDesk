@@ -50,6 +50,12 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 
 ### 本地诊断包
 
+本地 CLI 提供 `diagnostic.check`、`diagnostic.repair`（`action`、`confirm:true`，经典模式另传 `mode`）与 `diagnostic.restore`（`confirm:true`）。修复和还原需管理员权限，详见[连接诊断](diagnostics.zh-CN.md)。Host 停机时未执行的请求可能返回 `host_stopping`，连接关闭则返回 `host_not_running`。请先核对已有进程再决定是否重发启动请求。
+
+下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。
+
+`audioPlugin.status` 只读返回 `installed`、`ready`、`busy`、`defaultMatches`、`enhancementsEnabled`、`version`、`legacy`。`audioPlugin.reset` 会重装到默认设备，`audioPlugin.uninstall` 移除插件，两者要求 `{"confirm":true}`。路由运行时返回 `busy`。脚本可传 `buildDirectory` 指定可信构建目录，`capacity` 默认为 1024，`ifNeeded:true` 在匹配时跳过重装。这些本地命令不接受 `--host-session`。
+
 `alongdeskctl diagnostic.export --params '{"outputPath":"C:\\Temp\\AlongDesk.diagnostic.zip"}'` 在本机离线生成脱敏诊断包（父目录须存在，不覆盖已有文件，无需 Host 运行，不接受 `--host-session`）。详见[诊断字段与脱敏说明](diagnostics.zh-CN.md)。
 
 ### 能力探测与本机环境
@@ -71,7 +77,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `session.connect` | `[password, remember:true, prompt:true, clearSavedPassword:false]` | 创建或重连子会话（自动适配空密码、DPAPI 已存凭据及 Microsoft 账户凭据） |
 | `settings.get` | `{}` | 当前运行设置、配置文件路径、读取错误及当次应用的启动策略 |
 | `settings.set` | 见下文 | 保存设置（启动策略仅影响之后新建的子会话） |
-| `session.disconnect` | `{"sessionId":42}` | 断开当前子会话连接，子桌面内程序继续在后台运行 |
+| `session.disconnect` | `{"sessionId":42}` | 断开当前子会话连接，子桌面内程序继续在后台运行。尚未分配子会话编号的连接尝试可传 `{}` 取消。 |
 | `session.logoff` | `{"sessionId":42}` | 注销当前子会话并关闭其中所有程序 |
 | `process.launch` | 见下文（可选 `captureOutput:true`、`waitSeconds:1..45` 捕获自动解码的 `stdout`/`stderr`、`outputTruncated` 与 `streamsComplete`） | 在子会话启动程序并返回初始进程身份、状态及可选输出 |
 | `process.get` / `process.wait` | `processToken`；`wait` 可传 `timeoutSeconds:1..90` | 查询或等待本 Host 跟踪的进程（超时不终止应用） |

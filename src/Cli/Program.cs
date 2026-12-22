@@ -3,6 +3,12 @@ using System.Text;
 using System.Text.Json;
 using AlongDesk;
 
+if (args is ["--watch-policy", var transaction] && Guid.TryParseExact(transaction, "N", out var id))
+{
+    try { ConnectionPolicy.Watch(id); return 0; }
+    catch { return 1; }
+}
+
 Console.InputEncoding = new UTF8Encoding(false);
 Console.OutputEncoding = new UTF8Encoding(false);
 if (args.Length == 0 || args.Contains("--help"))
@@ -13,6 +19,11 @@ if (args.Length == 0 || args.Contains("--help"))
         system.inspect       只读本机环境检查（无需 Host，不连接或修复）
         computer.describe    离线查看托管协议、调用参数、可选 MCP 启动信息或合成探针
         computer.open / status / observe / act / control / close  主会话跨进程操作子桌面，见 docs/computer-agent.md
+        audioPlugin.status   跨会话音频插件状态 / Local audio plugin status
+        audioPlugin.reset / audioPlugin.uninstall  重置或卸载 / Local admin, confirm:true
+        diagnostic.check     本地只读连接诊断 / Local connection diagnostics
+        diagnostic.repair    管理员修复 / Local admin, action + confirm:true, classic needs mode
+        diagnostic.restore   还原策略 / Local admin, confirm:true
         diagnostic.export    导出脱敏诊断 ZIP（本机；params.outputPath 必填，不覆盖）
         host.start           确保宿主运行在当前账户交互 Default 桌面（支持隔离桌面逃逸）
         host.capabilities    接口版本、能力、限制和当前会话状态
@@ -100,9 +111,11 @@ try
         if (parameters is not null) throw new ArgumentException("JSON 参数来源只能指定一次。");
         parameters = value;
     }
-    bool local = method is "system.inspect" or "diagnostic.export";
+    bool diagnostic = method is "diagnostic.check" or "diagnostic.repair" or "diagnostic.restore";
+    bool audioPlugin = method is "audioPlugin.status" or "audioPlugin.reset" or "audioPlugin.uninstall";
+    bool local = audioPlugin || diagnostic || method is "system.inspect" or "diagnostic.export";
     int timeout = requestedTimeout ?? (method switch { "process.launch" => Protocol.LaunchRpcTimeoutSeconds,
-        "host.start" => 60, "computer.open" => 195, "computer.act" or "computer.observe" => 140, _ => 30 });
+        "diagnostic.repair" => 120, "host.start" => 60, "computer.open" => 195, "computer.act" or "computer.observe" => 140, _ => 30 });
     if (string.IsNullOrWhiteSpace(method) || (hostSessionId == 0 && !local) || timeout is < 1 or > 300)
         throw new ArgumentException("需要方法名、交互会话编号，超时范围为 1～300 秒。");
     using JsonDocument document = JsonDocument.Parse(parameters ?? "{}");
@@ -116,6 +129,8 @@ try
     // from an unpacked test bundle while a different installation is active.
     object result = method.StartsWith("computer.", StringComparison.Ordinal)
         ? await ComputerGateway.CallAsync(hostSessionId, method, document.RootElement, null, cancellation.Token)
+        : audioPlugin ? DesktopAudioInstaller.Command(method, document.RootElement)
+        : diagnostic ? await ConnectionRepair.RunAsync(method, document.RootElement, hostSessionId, cancellation.Token)
         : method == "diagnostic.export" ? DiagnosticBundle.Export(document.RootElement, cancellation.Token)
         : method == "system.inspect" ? SystemInspection.Inspect()
         : method == "host.start" ? await InteractiveDesktopLauncher.EnsureHostAsync(hostSessionId, document.RootElement, cancellation.Token)

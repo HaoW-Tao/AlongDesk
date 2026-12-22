@@ -3,6 +3,15 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path -LiteralPath $Package).Path
 $full = Join-Path $root 'HeadlessSession'
+$cmd = [IO.File]::ReadAllText((Join-Path $root 'AlongDesk-环境诊断与修复.cmd'))
+$parts = $cmd -split '#BeginDiagnosticPowerShell', 2
+if ($parts.Count -ne 2 -or !$parts[0].Contains('pwsh.exe') -or !$parts[0].Contains('powershell.exe')) {
+    throw 'Incomplete diagnostics launcher.'
+}
+$body = [scriptblock]::Create($parts[1])
+$source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../scripts/AlongDesk-Diagnostics.ps1'))
+if (($parts[1].Trim() -replace '\r','') -cne ($source.Trim() -replace '\r','') -or
+    'Restore' -notin $body.Ast.ParamBlock.Parameters.Name.VariablePath.UserPath) { throw 'Embedded diagnostics mismatch.' }
 foreach ($name in @('AlongDesk.exe','alongdeskctl.exe','alongdesk-worker.exe','alongdesk-mcp.exe',
     'AlongDesk.Preview.dll','sdk/AlongDesk.Client.dll','runtime/host/fxr','HeadlessSession/Open.ps1',
     'HeadlessSession/Open Desktop.cmd','HeadlessSession/Connect Directly.cmd','HeadlessSession/View Only Test.cmd',

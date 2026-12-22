@@ -21,14 +21,15 @@ internal sealed class DiagnosticLog(string component, string? directory = null, 
     {
         "audio.muted", "auth.cleared", "auth.policy_adjusted", "auth.saved", "display.changed", "display.requested", "host.error", "host.started", "inputMethod.changed", "process.launch_requested",
         "preview.started", "preview.fallback", "profile.deleted", "session.changed", "session.state", "session.wait_timeout", "settings.changed", "startup.restore_failed",
-        "takeover.changed", "transport.connected", "transport.disconnected", "transport.logon_notice", "viewer.changed", "viewer.hidden", "viewer.shown",
+        "takeover.changed", "transport.retry", "transport.connected", "transport.disconnected", "transport.logon_notice", "viewer.changed", "viewer.hidden", "viewer.shown",
         "windows.session_changed", "windows.notifications_unavailable", "startup.active", "startup.recovering", "startup.restored"
     };
     private static readonly HashSet<string> Errors = new(StringComparer.Ordinal)
     {
         "invalid_request", "timeout", "access_denied", "operation_failed", "app_not_allowed", "application_conflict", "audio_unavailable", "busy",
         "capture_too_large", "capture_unavailable", "capture_unsupported", "clipboard_busy", "clipboard_changed",
-        "clipboard_unavailable", "clipboard_write_failed", "credential_required", "focus_changed", "focus_not_acquired", "frame_stream_unavailable", "host_desktop_isolated", "host_not_running", "input_already_held",
+        "clipboard_unavailable", "clipboard_write_failed", "credential_required", "focus_changed", "focus_not_acquired", "frame_stream_unavailable", "host_desktop_isolated", "host_not_running", "host_stopping", "policy_conflict", "repair_failed",
+        "audio_unavailable", "audio_conflict", "enhancements_disabled", "connection_failed", "repair_unavailable", "confirmation_required", "session_not_idle", "smb_busy", "managed_policy", "input_already_held",
         "input_busy", "input_method_failed", "input_method_unavailable", "input_method_unconfirmed", "input_not_held",
         "input_release_unconfirmed", "input_transport_conflict", "input_transport_unsupported", "input_unavailable",
         "invalid_capture", "invalid_cursor", "live_resize_required", "message_too_large",
@@ -52,7 +53,7 @@ internal sealed class DiagnosticLog(string component, string? directory = null, 
         Component = Components.Contains(value.Component) ? value.Component : "unknown",
         RequestId = Guid.TryParse(value.RequestId, out Guid id) ? id.ToString("N") : null,
         Method = Capabilities.HostMethods.Contains(value.Method) || Capabilities.WorkerMethods.Contains(value.Method) ||
-            value.Method is "system.inspect" or "diagnostic.export" or "session.wait" or "host.start" or "worker.bridge" or "computer.describe" ? value.Method : null,
+            value.Method is "audioPlugin.status" or "audioPlugin.reset" or "audioPlugin.uninstall" or "diagnostic.check" or "diagnostic.repair" or "diagnostic.restore" or "system.inspect" or "diagnostic.export" or "session.wait" or "host.start" or "worker.bridge" or "computer.describe" ? value.Method : null,
         Stage = Stages.Contains(value.Stage) ? value.Stage : "event",
         ElapsedMs = double.IsFinite(value.ElapsedMs) ? Math.Round(Math.Clamp(value.ElapsedMs, 0, 86400000), 3) : 0,
         ErrorCode = value.ErrorCode is null ? null : Errors.Contains(value.ErrorCode) ? value.ErrorCode : "operation_failed",

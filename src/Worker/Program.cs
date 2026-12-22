@@ -38,7 +38,7 @@ internal sealed record WorkerOptions(uint HostSessionId, uint SessionId, string 
     string DefaultTransport = "sendInput", bool FlightRecorderEnabled = false, int FlightRecorderCapacity = 32,
     bool ManagedComputer = false)
 {
-    public string OutputDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    public string OutputDirectory => Path.Combine(Protocol.LocalData,
         "AlongDesk", "captures", Channel);
 
     public static WorkerOptions Parse(string[] args)

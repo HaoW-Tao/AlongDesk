@@ -13,6 +13,8 @@ Read the [guide](README.md) and [implementation notes](docs/design.md). This opt
 
 - Full [relays compatible shared playback](docs/audio-relay.md) from existing and new console apps. In the Windows volume mixer on each desktop, use **AlongDesk · 主桌面** or **AlongDesk · Full** for that desktop and the usual app entries for individual levels. Full starts muted as a group. The speaker master is shared. Setup and updates briefly restart Windows Audio. Use `Open.ps1 -KeepFullAudio` to start Full unmuted or `-NativeMainAudio` to skip routing.
 
+- On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin. Check `audioPlugin.status` first. Use `audioPlugin.reset` or `audioPlugin.uninstall` with `confirm:true` only after approval.
+
 - Check continuous console output separately from Full muting. [The mixer trial](docs/testing.md#independent-full-mute-trial) silenced both test players while the console remained muted. That record predates the seat monitor.
 
 - For source review, inspect the files directly. Live creation needs elevation, a manually entered or remembered console-account password, a temporary service and temporary display and startup changes. Main audio loss can persist. `out\ConsoleAudio.exe check` plays a quiet test tone and emits JSON. `Open.ps1 -SkipAudioCheck` skips automatic checks. While Full is active, wait for sign-out. The viewer automatically rechecks after sign-out, restarts Windows Audio only for verified silence, restores active dependents and retests. `deferred` (exit 6) never queues a CLI restart. For manual repair after sign-out, list the affected services and get explicit restart consent. Only then use elevated `repair` with one `--allow-dependent` per approved name. Verify `status` and `restoreFailed`. See [main audio](README.md#main-desktop-audio).
@@ -25,6 +27,8 @@ Read the [guide](README.md) and [implementation notes](docs/design.md). This opt
 先读[使用说明](README.zh-CN.md)和[实现记录](docs/design.zh-CN.md)。本模块随 AlongDesk 发布，自动化仍走 RDP。整合版通过了离线检查，独立的 Full 登录实验复现了主音频切换。未提供 AlongDesk RPC 或 MCP 接口。
 
 - 连接 Full 时，[跨会话音频路由](docs/audio-relay.zh-CN.md) 自动接入主桌面已有和新开的兼容共享播放流。Full 默认整体静音。两边分别在 Windows 音量合成器中调节 **AlongDesk · 主桌面** 和 **AlongDesk · Full**，各应用音量照常调节，音箱总音量共享。首次安装和更新会短暂重启 Windows Audio。`Open.ps1 -KeepFullAudio` 让 Full 启动时出声，`-NativeMainAudio` 跳过转播。
+
+- 下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。先用 `audioPlugin.status` 只读检查。获准后才可传 `confirm:true` 调用 `audioPlugin.reset` 或 `audioPlugin.uninstall`。
 
 - 分别检查主桌面连续输出和 Full 静音效果。[单独静音实验](docs/testing.zh-CN.md#full-单独静音实验)中，两个测试播放器静音后主桌面依然无声。该记录来自早期混音实验。
 

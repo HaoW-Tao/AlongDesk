@@ -8,6 +8,8 @@ AlongDesk 0.9.1 提供两种第二桌面。**「连接桌面」默认使用 RDP 
 
 连接 Full 时，[跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md) 自动接入主桌面已有和新开的兼容共享播放流。Full 默认整体静音。两边分别在 Windows 音量合成器中调节 **AlongDesk · 主桌面** 和 **AlongDesk · Full**，各应用音量照常调节，音箱总音量共享。首次安装和更新会短暂重启 Windows Audio。`Open.ps1 -KeepFullAudio` 让 Full 启动时出声，`-NativeMainAudio` 跳过转播。
 
+下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。
+
 ## RDP 画面选项
 
 在「设置 → RDP 帧缓冲区重定向」中可选「系统默认」「开启」「关闭」。系统默认不读写该可选属性。改动在下次连接时应用，状态栏和 [Host 接口](docs/interfaces.zh-CN.md)会显示控件读回值或回退情况。
@@ -65,6 +67,8 @@ AlongDesk 内置完整的 Windows 桌面感知与执行层，使各类 AI Agent 
 
 分辨率、画中画/穿透模式、音频重定向、剪贴板共享与输入法设置详见[使用指南](docs/usage.zh-CN.md)。
 
+连接失败时，从工具栏或托盘打开[诊断与修复](docs/diagnostics.zh-CN.md)。也可用 `alongdeskctl diagnostic.check` 在 Host 未运行时只读检查。修复前请确认共享影响。
+
 ## 接入方式
 
 - **命令行与 Agent Skill（`alongdeskctl.exe`）**：将包内的 [SKILL.md](SKILL.md)（或 `skills/alongdesk/`）提供给支持本地命令调用的 Agent（如 Claude Code、Codex、Antigravity 等），即可跨进程驱动子桌面完成观察、执行与状态恢复，零额外配置。详见[通用 Agent 接入](docs/computer-agent.zh-CN.md)。
@@ -84,12 +88,12 @@ AlongDesk 内置完整的 Windows 桌面感知与执行层，使各类 AI Agent 
 | [Worker 与扩展能力](docs/executor-interface.zh-CN.md) | 直连管道、共享内存视频流、动作回放记录与静音音频采样 |
 | [键鼠、输入法与 RDP](docs/input.zh-CN.md) | `sendInput` 与 `rdp` 扫描码输入通道及键盘布局控制 |
 | [C# 客户端与示例](docs/client-quickstart.zh-CN.md) | `AlongDesk.Client` 接口说明与完整示例 |
-| [日志与诊断包](docs/diagnostics.zh-CN.md) | 本地日志结构与脱敏诊断包导出说明 |
+| [日志与诊断包](docs/diagnostics.zh-CN.md) | 本地日志、脱敏诊断包、单文件环境诊断与修复 |
 | [应用场景与双桌面协作](docs/scenarios.zh-CN.md) | 典型流水线模式与系统边界说明 |
 
 ## 从源码构建
 
-在 Windows x64 环境下使用 PowerShell 7 与 **.NET SDK 10.0.404**、Visual Studio C++ x64 工具与 Windows SDK，于仓库根目录执行：
+在 Windows x64 环境下使用 PowerShell 7 与 **.NET SDK 10.0.x**、Visual Studio C++ x64 工具与 Windows SDK，于仓库根目录执行：
 
 ```powershell
 dotnet build .\AlongDesk.sln -c Release

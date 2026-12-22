@@ -31,17 +31,15 @@ internal static class ChildSessionNative
         finally { WTSFreeMemory(data); }
     }
 
-    public static void EnableIfNeeded()
+    public static bool EnableIfNeeded()
     {
-        if (IsEnabled())
-        {
-            return;
-        }
+        if (IsEnabled()) return false;
 
         if (!WTSEnableChildSessions(true))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows 无法启用 Child Session。");
         }
+        return true;
     }
 
     public static uint? GetCurrentChildSessionId()

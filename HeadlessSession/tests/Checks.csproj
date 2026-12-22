@@ -9,4 +9,7 @@
     <Compile Include="../App/DesktopSpeaker.cs" />
     <Compile Include="../App/FullCredentials.cs;../App/LaunchOptions.cs;../App/PreviewCheck.cs;../App/SessionInput.cs;../App/StartupApproval.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Shared/Protocol.cs;../../src/Shared/Audio*.cs;../../src/Shared/DesktopAudioInstaller.cs;../../src/Shared/WindowsAudioMachine.cs" Link="Shared/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

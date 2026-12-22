@@ -46,7 +46,9 @@ First setup and updates briefly interrupt Windows Audio and restore active depen
 
 After confirmed Full sign-out, the manager stops routing, checks native playback and restarts Windows Audio with its previously active dependents only if still silent. Some applications need to reopen the device after a restart. See `host.log` for assignments, counts when levels change and recovery results, `broker.log` for receiver startup and sign-out, and `logs\seat.log` for Full mixer errors.
 
-To remove the effect after leaving Full, run `.\HeadlessSession\Audio\InstallDesktopAudio.ps1 -Uninstall` in elevated 64-bit Windows PowerShell. Use `-NativeMainAudio` to avoid reinstalling it. Uninstall before moving to a different endpoint.
+On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin.
+
+`InstallDesktopAudio.ps1` uses the packaged or locally built `alongdeskctl.exe` from 64-bit PowerShell 7 or Windows PowerShell 5.1. Use `-Uninstall` to remove it and launch Full with `-NativeMainAudio` to skip installation. The v2 `endpoint.json` retains v1 endpoint and original single-effect fields.
 
 ## Optional single-file launcher
 

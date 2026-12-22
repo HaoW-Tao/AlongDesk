@@ -4,5 +4,9 @@
     <AssemblyName>alongdeskctl</AssemblyName>
     <AlongDeskSharedRole>Cli</AlongDeskSharedRole>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Host\ChildSessionNative.cs" Link="Shared\ChildSessionNative.cs" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
   <Import Project="..\Shared\AlongDesk.Shared.props" />
 </Project>

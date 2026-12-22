@@ -5,7 +5,7 @@ namespace AlongDesk;
 
 internal static class ComputerFiles
 {
-    public static string Root { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AlongDesk", "computer");
+    public static string Root { get; } = Path.Combine(Protocol.LocalData, "AlongDesk", "computer");
 
     public static string EnsureDirectory(string computerId)
     {

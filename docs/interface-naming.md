@@ -39,7 +39,8 @@ Applies to AlongDesk 0.9.1 (protocol `0.9`). Method and field names are designed
 | `message` | `send / receive / ack` | Host bidirectional session message queue |
 | `startup` | `restore` | Host startup-suppression recovery |
 | `system` | `inspect` | Local CLI read-only environment inspection |
-| `diagnostic` | `export` | Local CLI sanitized diagnostic ZIP export |
+| `audioPlugin` | `status / reset / uninstall` | Local CLI, elevated confirmation for changes |
+| `diagnostic` | `check / repair / restore / export` | Local CLI checks, confirmed administrator repairs and recovery, sanitized ZIP export |
 | `window` | `list / wait / select / get / set / capture` | Worker |
 | `element` | `list / get / find / check / wait` | Worker UIA queries |
 | `element` | `invoke / setValue / toggle / select / expand / collapse` | Worker UIA pattern actions |

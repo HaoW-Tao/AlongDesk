@@ -39,7 +39,8 @@
 | `message` | `send / receive / ack` | Host 主子会话双向消息队列 |
 | `startup` | `restore` | Host 登录启动项恢复 |
 | `system` | `inspect` | CLI 本地只读环境检查 |
-| `diagnostic` | `export` | CLI 本地脱敏诊断包导出 |
+| `audioPlugin` | `status / reset / uninstall` | 本机 CLI，写入需管理员确认 |
+| `diagnostic` | `check / repair / restore / export` | 本地 CLI 检查、管理员确认修复与还原、脱敏诊断包导出 |
 | `window` | `list / wait / select / get / set / capture` | Worker |
 | `element` | `list / get / find / check / wait` | Worker UIA 控件查询 |
 | `element` | `invoke / setValue / toggle / select / expand / collapse` | Worker UIA 控件操作 |

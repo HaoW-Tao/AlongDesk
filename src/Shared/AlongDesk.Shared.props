@@ -2,6 +2,10 @@
   <ItemGroup Condition="('$(AlongDeskSharedRole)' == 'Host' Or '$(AlongDeskSharedRole)' == 'Worker') And Exists('$(MSBuildThisFileDirectory)..\..\native\bin\AlongDesk.Preview.dll')">
     <None Include="$(MSBuildThisFileDirectory)..\..\native\bin\AlongDesk.Preview.dll" Link="AlongDesk.Preview.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="'$(AlongDeskSharedRole)' == 'Host' Or '$(AlongDeskSharedRole)' == 'Cli'">
+    <Compile Include="$(MSBuildThisFileDirectory)Audio*.cs;$(MSBuildThisFileDirectory)DesktopAudioInstaller.cs;$(MSBuildThisFileDirectory)WindowsAudioMachine.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)Connection*.cs" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)Protocol.cs" Link="Shared\Protocol.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)PipeClient.cs" Link="Shared\PipeClient.cs" />

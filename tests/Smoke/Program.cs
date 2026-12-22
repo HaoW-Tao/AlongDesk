@@ -25,6 +25,9 @@ for (int i = 0; i < args.Length; i++)
 string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 string temporary = Path.Combine(Path.GetTempPath(), "AlongDeskTests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(temporary);
+#if ALONGDESK_SMOKE
+Environment.SetEnvironmentVariable("ALONGDESK_SMOKE_DIRECTORY", temporary);
+#endif
 
 static JsonElement SmokeJson(object value) => JsonSerializer.SerializeToElement(value, Protocol.Json);
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
@@ -46,6 +49,10 @@ static Process Start(string executable, params string[] arguments)
 
 (string Name, Func<Task> Run)[] suites =
 [
+    ("AudioInstaller", AudioInstallerSmoke.RunAsync),
+    ("Connection", () => ConnectionSmoke.RunAsync(root)),
+    ("ConnectionPolicy", ConnectionPolicySmoke.RunAsync),
+    ("HostShutdown", HostShutdownSmoke.RunAsync),
     ("InputSession & RdpInput", InputSmoke.RunAsync),
     ("ManagedWorker", ManagedWorkerSmoke.RunAsync),
     ("ComputerSession", ComputerSessionSmoke.RunAsync),

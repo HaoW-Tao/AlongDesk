@@ -10,6 +10,8 @@
 
 连接 Full 时，[跨会话音频路由](docs/audio-relay.zh-CN.md) 自动接入主桌面已有和新开的兼容共享播放流。Full 默认整体静音。两边分别在 Windows 音量合成器中调节 **AlongDesk · 主桌面** 和 **AlongDesk · Full**，各应用音量照常调节，音箱总音量共享。首次安装和更新会短暂重启 Windows Audio。`Open.ps1 -KeepFullAudio` 让 Full 启动时出声，`-NativeMainAudio` 跳过转播。
 
+下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。
+
 默认勾选「注销后检查主桌面声音」。保存工作并选择「结束第二桌面」后，管理端等待注销确认、停止转播，再用轻声测试音检查普通播放。若测试流有信号但同一设备连续两次无输出，且没有其他 Full，会自动复核并重启 Windows Audio、恢复原来运行的依赖服务，再测输出。正常、静音或音量为零时跳过。检查不改音量、静音或默认设备，结果写入 `host.log`。
 
 取消勾选或用 `Open.ps1 -SkipAudioCheck` 可关闭自动检查及恢复。隐藏或断开预览不触发重启。Full 运行中可用预览菜单做只读检查。退出异常或注销未确认时，请先确认 Full 已结束，再在连接页选择「检查主桌面声音…」。手动恢复会先询问。
@@ -74,7 +76,7 @@ DXGI 每次初始化后等首帧最多约 5 秒，成功交付后重新计数。
 
 ## 构建与入口
 
-发行包自带 .NET 10 桌面运行时，保留上级目录的 `runtime`。从源码构建需 Windows x64、Visual Studio C++ x64、含 C++/WinRT 和 `IGraphicsCaptureSession5` 的 Windows SDK 及 .NET SDK 10.0.404。
+发行包自带 .NET 10 桌面运行时，保留上级目录的 `runtime`。从源码构建需 Windows x64、Visual Studio C++ x64、含 C++/WinRT 和 `IGraphicsCaptureSession5` 的 Windows SDK 及 .NET SDK 10.0.x。
 
 第一行仅用于源码构建，第二行打开连接页，预选 WGC 和 120 Hz，并锁定测试选项。
 

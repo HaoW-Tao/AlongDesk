@@ -10,6 +10,8 @@ This is the experimental manual viewer in [AlongDesk](../README.md). Open the bu
 
 Full [relays compatible shared playback](docs/audio-relay.md) from existing and new console apps. In the Windows volume mixer on each desktop, use **AlongDesk · 主桌面** or **AlongDesk · Full** for that desktop and the usual app entries for individual levels. Full starts muted as a group. The speaker master is shared. Setup and updates briefly restart Windows Audio. Use `Open.ps1 -KeepFullAudio` to start Full unmuted or `-NativeMainAudio` to skip routing.
 
+On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin.
+
 The default sign-out option waits for confirmed sign-out, stops the relay and plays a quiet probe. When the test stream has a signal but the same device is silent on two checks, the manager verifies that no Full session remains. It rechecks, restarts Windows Audio if necessary, restores its previously running dependents and tests again. Normal output, mute or zero volume skips the restart. The check leaves the device and volume settings alone and logs to `host.log`.
 
 Clear the checkbox or pass `Open.ps1 -SkipAudioCheck` to skip automatic checking and recovery. Hiding or detaching keeps Full alive. The in-session viewer check is read-only. After an abnormal exit, confirm sign-out and select **检查主桌面声音…** on the connection page. Manual repair asks before restarting services.
@@ -74,7 +76,7 @@ The default is **2560 × 1440 at 144 Hz**. Options include 120, 240 and experime
 
 ## Build and launch
 
-Keep the bundled `runtime` directory in the parent folder. Building from source requires Windows x64, Visual Studio C++ x64 tools, a Windows SDK with C++/WinRT and `IGraphicsCaptureSession5` and .NET SDK 10.0.404.
+Keep the bundled `runtime` directory in the parent folder. Building from source requires Windows x64, Visual Studio C++ x64 tools, a Windows SDK with C++/WinRT and `IGraphicsCaptureSession5` and .NET SDK 10.0.x.
 
 The first command is for source builds only and the second opens the connection dialog with WGC and 120 Hz preselected and test controls locked.
 

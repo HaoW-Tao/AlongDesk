@@ -1,8 +1,18 @@
+#include <initguid.h>
 #include "Effect.h"
 #include <wrl/client.h>
 #include <cstdio>
 #include "Control.h"
 using namespace sa;
+static void jsonString(PCWSTR value) {
+    putchar('"');
+    for (; *value; ++value)
+        if (*value < 32 || *value > 126 || *value == '"' || *value == '\\')
+            printf("\\u%04x", static_cast<unsigned>(*value));
+        else putchar(*value);
+    putchar('"');
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc == 3 && !wcscmp(argv[1], L"size")) {
         auto slots = wcstoul(argv[2], nullptr, 10);
@@ -16,7 +26,7 @@ int wmain(int argc, wchar_t** argv) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
         return 3;
     HRESULT hr = E_INVALIDARG;
-    if (!wcscmp(argv[1], L"endpoint") || !wcscmp(argv[1], L"device")) {
+    if (!wcscmp(argv[1], L"endpoint") || !wcscmp(argv[1], L"device") || !wcscmp(argv[1], L"endpoint-json")) {
         Microsoft::WRL::ComPtr<IMMDeviceEnumerator> devices;
         Microsoft::WRL::ComPtr<IMMDevice> output;
         LPWSTR id = nullptr;
@@ -25,10 +35,23 @@ int wmain(int argc, wchar_t** argv) {
             hr = devices->GetDefaultAudioEndpoint(eRender, eConsole, &output);
         if (SUCCEEDED(hr))
             hr = output->GetId(&id);
-        if (SUCCEEDED(hr) && id && wcsrchr(id, L'{'))
-            wprintf(L"%s\n", !wcscmp(argv[1], L"device") ? id : wcsrchr(id, L'{'));
-        else
-            hr = E_FAIL;
+        Microsoft::WRL::ComPtr<IPropertyStore> properties;
+        PROPVARIANT guid{};
+        if (SUCCEEDED(hr))
+            hr = output->OpenPropertyStore(STGM_READ, &properties);
+        if (SUCCEEDED(hr))
+            hr = properties->GetValue(PKEY_AudioEndpoint_GUID, &guid);
+        if (SUCCEEDED(hr) && id && guid.vt == VT_LPWSTR && guid.pwszVal) {
+            if (!wcscmp(argv[1], L"endpoint-json")) {
+                printf("{\"device\":");
+                jsonString(id);
+                printf(",\"id\":");
+                jsonString(guid.pwszVal);
+                puts("}");
+            } else wprintf(L"%s\n", !wcscmp(argv[1], L"device") ? id : guid.pwszVal);
+        } else hr = E_FAIL;
+        PropVariantClear(&guid);
+        properties.Reset();
         CoTaskMemFree(id);
         output.Reset();
         devices.Reset();

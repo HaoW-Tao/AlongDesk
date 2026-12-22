@@ -8,6 +8,12 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--watch-policy", string transaction] && Guid.TryParseExact(transaction, "N", out Guid policy))
+        {
+            try { ConnectionPolicy.Watch(policy); }
+            catch { Environment.ExitCode = 1; }
+            return;
+        }
         if (args is ["--watch-interval", string id] && Guid.TryParseExact(id, "N", out Guid change))
         {
             try { RdpRefresh.Watch(change); }
@@ -20,6 +26,8 @@ internal static class Program
             catch (Exception error) { DiagnosticLog.Host.Write("input-method-helper", errorCode: Protocol.ErrorCode(error)); Environment.ExitCode = 1; }
             return;
         }
+        bool started = false;
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -30,7 +38,7 @@ internal static class Program
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException) { }
             if (args is ["--full"])
             {
-                FullSessionLauncher.Open();
+                Environment.ExitCode = FullSessionLauncher.Run();
                 return;
             }
             HostOptions options = HostOptions.Parse(args);
@@ -63,11 +71,26 @@ internal static class Program
             // One host per account, including across sessions; do not take over an existing viewer.
             using Mutex instance = new(true, $@"Global\AlongDesk-{identity.User!.Value}", out bool created);
             if (!created) throw new InvalidOperationException(UiText.Choose("该账户已有伴随桌面宿主。请使用托盘或 alongdeskctl viewer.show 显示现有窗口。", "A host is already running for this account. Use the tray or alongdeskctl viewer.show to open it."));
-            try { Application.Run(new MainForm(options, parentId)); }
+            using var window = new MainForm(options, parentId);
+            started = true;
+            Application.ThreadException += (_, e) => window.RuntimeFault(e.Exception);
+            try { Application.Run(window); }
+            catch (Exception error)
+            {
+                window.RuntimeFault(error);
+                DiagnosticLog.Host.Write("shutdown", errorCode: Protocol.ErrorCode(error));
+                Environment.ExitCode = 1;
+            }
             finally { instance.ReleaseMutex(); }
         }
         catch (Exception error)
         {
+            if (started)
+            {
+                DiagnosticLog.Host.Write("shutdown", errorCode: Protocol.ErrorCode(error));
+                Environment.ExitCode = 1;
+                return;
+            }
             DiagnosticLog.Host.Write("startup", errorCode: Protocol.ErrorCode(error));
             Environment.ExitCode = 1;
             string message = error.GetBaseException().Message;

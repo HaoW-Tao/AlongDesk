@@ -11,9 +11,13 @@ Use RDP for CLI, SDK, Worker, MCP and Computer Use. `session.status.sessionRoute
 
 Full [relays compatible shared playback](docs/session-routes.md) from existing and new console apps. In the Windows volume mixer on each desktop, use **AlongDesk · 主桌面** or **AlongDesk · Full** for that desktop and the usual app entries for individual levels. Full starts muted as a group. The speaker master is shared. Setup and updates briefly restart Windows Audio. Use `Open.ps1 -KeepFullAudio` to start Full unmuted or `-NativeMainAudio` to skip routing.
 
+- On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin. Check `audioPlugin.status` first. Use `audioPlugin.reset` or `audioPlugin.uninstall` with `confirm:true` only after approval.
+
 自动化沿用默认 RDP 子会话。`AlongDesk.exe --full` 打开独立的 Full 人工接管连接页，凭据单独保存，登录可能导致主桌面持续失声。可单独运行 `HeadlessSession\out\ConsoleAudio.exe check`，播放轻声测试音并输出 JSON。默认在确认注销后自动检测，仍失声时重启 Windows Audio、恢复运行中的依赖并复测。手动调用 `repair` 前，核对 `silent`、Windows Audio 和列出的依赖服务的重启授权，复核输出电平和 `restoreFailed`。`Open.ps1 -SkipAudioCheck` 关闭自动检查。不要用 `session.*`、Worker 或 MCP 管理 Full。详见[两种会话与升级](docs/session-routes.zh-CN.md)。
 
 连接 Full 时，[跨会话音频路由](docs/session-routes.zh-CN.md) 自动接入主桌面已有和新开的兼容共享播放流。Full 默认整体静音。两边分别在 Windows 音量合成器中调节 **AlongDesk · 主桌面** 和 **AlongDesk · Full**，各应用音量照常调节，音箱总音量共享。首次安装和更新会短暂重启 Windows Audio。`Open.ps1 -KeepFullAudio` 让 Full 启动时出声，`-NativeMainAudio` 跳过转播。
+
+- 下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。先用 `audioPlugin.status` 只读检查。获准后才可传 `confirm:true` 调用 `audioPlugin.reset` 或 `audioPlugin.uninstall`。
 
 ## RDP Child Session
 
@@ -153,4 +157,6 @@ For persistent low-latency scripts and C#/.NET integrations (each owning its own
 - **MCP Server (`alongdesk-mcp.exe`)**: `--toolset agent` (6 managed tools above) or `--toolset all|semantic|computer` (26 `desktop_*` tools + unified `computer` VLM tool). See [docs/mcp-computer-use.md](docs/mcp-computer-use.md).
 - **Python / High-FPS CV**: `alongdeskctl.exe worker.bridge` + `examples/alongdesk_client.py` (~2–3 ms direct pipe + zero-copy WGC `AlongDeskFrameReader`). See [docs/executor-interface.md](docs/executor-interface.md).
 - **.NET 10 SDK**: `sdk/AlongDesk.Client.dll` (`AlongDeskClient`). See [docs/client-quickstart.md](docs/client-quickstart.md).
+- Use `alongdeskctl diagnostic.check` only after a connection failure or on explicit request. It works without a Host. The viewer retries a cold 516 once after 400 ms. Preserve saved credentials on transport failures. During shutdown, verify launch state before retrying after `host_stopping` or `host_not_running`.
+- Review the reported action and SMB impact with the user before an elevated local `diagnostic.repair` (`action`, `confirm:true`) or `diagnostic.restore` (`confirm:true`). Classic mode additionally requires `mode: "temporary"` or `"permanent"` and retests one real connection using a saved credential in CLI mode. First-time users may enter the password in the Host diagnostics panel before any policy change. Never run it as an offline check. The standalone script supports `-Restore`. See [connection recovery](docs/diagnostics.md).
 - **Host & Lifecycle CLI**: `system.inspect`, `host.start`, `session.*`, `viewer.set` (`normal`/`pip`/`ghost`), `recorder.*`, `audio.*`, `diagnostic.export`. The standalone CMD built by scripts/package-diagnostics.ps1 requests elevation and prompts before each repair. For read-only checks from a source checkout, run `scripts/AlongDesk-Diagnostics.ps1` within 30 minutes. Read the configuration checks and connection history separately. Review the TXT before sharing. Use -Repair -WhatIf to preview, elevated -Repair for confirmed changes and retest. See [diagnostics](docs/diagnostics.md). See [docs/interfaces.md](docs/interfaces.md) and [docs/computer-agent.md](docs/computer-agent.md).

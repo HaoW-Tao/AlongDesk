@@ -15,7 +15,29 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
 {
     private readonly CancellationTokenSource _stop = new();
 
+    private readonly TaskCompletionSource _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _pending = 1; // one reference for the accept loop
+    public CancellationToken Stopping => _stop.Token;
+    internal static ApiException StoppingError() => new("host_stopping", "Host is shutting down.");
+
+    public Task StopAsync()
+    {
+        _stop.Cancel();
+        return _drained.Task;
+    }
+
+    private void Complete()
+    {
+        if (Interlocked.Decrement(ref _pending) == 0) _drained.TrySetResult();
+    }
+
     public async Task RunAsync()
+    {
+        try { await ListenAsync().ConfigureAwait(false); }
+        finally { Complete(); }
+    }
+
+    private async Task ListenAsync()
     {
         while (!_stop.IsCancellationRequested)
         {
@@ -24,7 +46,8 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
             {
                 pipe = CreateSameUserPipe(name);
                 await pipe.WaitForConnectionAsync(_stop.Token).ConfigureAwait(false);
-                _ = ServeAsync(pipe);
+                Interlocked.Increment(ref _pending);
+                _ = ServeAndReleaseAsync(pipe);
                 pipe = null; // Each connection owns one request and is disposed by ServeAsync.
             }
             catch (OperationCanceledException) { break; }
@@ -38,10 +61,16 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
         }
     }
 
+    private async Task ServeAndReleaseAsync(NamedPipeServerStream pipe)
+    {
+        try { await ServeAsync(pipe).ConfigureAwait(false); }
+        finally { Complete(); }
+    }
+
     private async Task ServeAsync(NamedPipeServerStream pipe)
     {
         using (pipe)
-        using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token))
+        using (CancellationTokenSource limit = new())
         using (CancellationTokenSource operation = CancellationTokenSource.CreateLinkedTokenSource(limit.Token))
         using (CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(limit.Token))
         {
@@ -58,7 +87,9 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
                 ApiResponse response;
                 try
                 {
-                    string line = await Protocol.ReadLineAsync(reader, limit.Token).ConfigureAwait(false);
+                    string line;
+                    using (var reading = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, Stopping))
+                        line = await Protocol.ReadLineAsync(reader, reading.Token).ConfigureAwait(false);
                     ApiRequest request = JsonSerializer.Deserialize<ApiRequest>(line, Protocol.Json)
                         ?? throw new ArgumentException("请求为空。");
                     id = request.Id;
@@ -84,13 +115,18 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
                     }
                     stage = "dispatch";
                     log.Write(stage, correlation, method);
+                    if (Stopping.IsCancellationRequested) throw StoppingError();
+                    using var stopping = Stopping.Register(operation.Cancel);
                     disconnect = WatchCancellationAsync(reader, operation, watching.Token);
                     object? result = await dispatch(request, callerSessionId, operation.Token).WaitAsync(limit.Token).ConfigureAwait(false);
                     response = new(id, true, result, null);
                 }
+                catch (OperationCanceledException) when (Stopping.IsCancellationRequested)
+                { response = Protocol.Failure(id, StoppingError()); }
                 catch (OperationCanceledException) when (operation.IsCancellationRequested && !limit.IsCancellationRequested)
                 { response = Protocol.Failure(id, new ApiException("operation_cancelled", "Request cancelled before completion.")); }
                 catch (Exception error) { response = Protocol.Failure(id, error); }
+                if (id.Length == 0 && Stopping.IsCancellationRequested) return;
                 log.Write(stage, correlation, method, elapsed.Elapsed.TotalMilliseconds, response.Error?.Code);
                 stage = "reply";
                 await writer.WriteLineAsync(JsonSerializer.Serialize(response, Protocol.Json).AsMemory(), limit.Token)
@@ -140,4 +176,38 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint clientProcessId);
+}
+
+internal static class UiDispatch
+{
+    public static async Task<object?> PostAsync(Action<Action> post, Func<object?> execute,
+        CancellationToken stopping, CancellationToken cancellation)
+    {
+        var result = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int claimed = 0;
+        void Stop()
+        {
+            if (Interlocked.Exchange(ref claimed, 1) == 0)
+                result.TrySetException(PipeApiServer.StoppingError());
+        }
+        using var registration = stopping.Register(Stop);
+        try
+        {
+            if (!stopping.IsCancellationRequested) post(() =>
+            {
+                if (Interlocked.Exchange(ref claimed, 1) != 0) return;
+                if (stopping.IsCancellationRequested) result.TrySetException(PipeApiServer.StoppingError());
+                else if (cancellation.IsCancellationRequested) result.TrySetCanceled(cancellation);
+                else
+                {
+                    try { result.TrySetResult(execute()); }
+                    catch (Exception e) { result.TrySetException(e); }
+                }
+            });
+        }
+        catch (InvalidOperationException) { Stop(); }
+        object? value = await result.Task.ConfigureAwait(false);
+        // Committed operations own their completion even when shutdown cancels their caller.
+        return value is Task<object?> pending ? await pending.ConfigureAwait(false) : value;
+    }
 }

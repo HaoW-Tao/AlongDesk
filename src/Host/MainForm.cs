@@ -19,7 +19,10 @@ internal sealed partial class MainForm : Form
     private readonly string _hostDesktopName;
     private readonly bool _hostDesktopInteractive;
     private readonly string _instanceId = Guid.NewGuid().ToString("N");
-    private AxMsRdpClient10NotSafeForScripting _rdp = new();
+    private AxMsRdpClient10NotSafeForScripting? _rdp;
+    private AccountSnapshot _account = SessionAuth.InspectCurrentAccount();
+    private ConnectionAttempt? _attempt;
+    private bool _draining;
     private readonly RdpFrameBuffer _frameBuffer = new();
     private FrameBufferStatus FrameBuffer => _frameBuffer.Status(_settings.EnableFrameBufferRedirection);
     private readonly Panel _viewport = new() { Dock = DockStyle.Fill, BackColor = Color.Black };
@@ -185,7 +188,7 @@ internal sealed partial class MainForm : Form
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => ShowViewer();
 
-        AttachRdpControl(_rdp);
+        InstallDiagnostics(menu);
         Activated += (_, _) => { RegisterShortcut(); SetInputGate(true); };
         Deactivate += (_, _) => { UnregisterShortcut(); SetInputGate(false); };
         _shortcuts = new HostShortcutFilter(this);
@@ -294,6 +297,7 @@ internal sealed partial class MainForm : Form
         else
         {
             _exiting = true;
+            var drain = _api.StopAsync();
             if (!_closingComputer && _computers.CloseCurrent() is { } close && !close.IsCompleted &&
                 e.CloseReason != CloseReason.WindowsShutDown)
             {
@@ -303,6 +307,17 @@ internal sealed partial class MainForm : Form
                 return;
             }
             _computers.Interrupt(shutdown: true);
+            if (!drain.IsCompleted && e.CloseReason != CloseReason.WindowsShutDown)
+            {
+                e.Cancel = true;
+                if (!_draining)
+                {
+                    _draining = true;
+                    BeginInvoke(async () => { await drain; if (!IsDisposed) Close(); });
+                }
+                return;
+            }
+            CloseDiagnostics();
             _api.Dispose();
             Disconnect();
             _tray.Visible = false;
@@ -330,57 +345,51 @@ internal sealed partial class MainForm : Form
         _viewport.Controls.Add(control);
         ((ISupportInitialize)control).EndInit();
 
-        // A retired control must never cancel the new attempt or invalidate
-        // its credentials, even if disposal delivers a final notification.
-        control.OnConnecting += (_, _) => { if (control == _rdp) SetState("connecting"); };
-        control.OnConnected += (_, _) =>
+        var attempt = _attempt!;
+        bool Current() => attempt.Current(_connectCycle, control == _rdp, _exiting || _endingSession);
+        void HandleEvent(Action action)
         {
-            if (control != _rdp) return;
+            if (!Current()) return;
+            try { action(); }
+            catch (Exception e) { if (Current()) RuntimeFault(e); }
+        }
+
+        control.OnConnecting += (_, _) => HandleEvent(() => SetState("connecting"));
+        control.OnConnected += (_, _) => HandleEvent(() =>
+        {
+            attempt.MarkConnected();
             _frameBuffer.ReadAfterConnect(ReadFrameBuffer);
             SyncAudioMute();
             AddEvent("transport.connected", new { frameBufferRedirection = FrameBuffer });
-        };
-        control.OnLoginComplete += async (_, _) => { if (control == _rdp) await InitializeChildAsync(); };
-        control.OnDisconnected += (_, e) =>
+        });
+        control.OnLoginComplete += (_, _) => HandleEvent(() =>
         {
-            if (control != _rdp) return;
-            _computers.Interrupt(lost: true);
-            if (!_ready) InvalidateRejectedPassword("disconnected");
-            CancelSetup();
-            _ready = false;
-            _actualWidth = _actualHeight = null;
-            _appliedRedirectClipboard = null;
-            _appliedRedirectAudio = null;
-            RestoreGuard();
-            SetState("disconnected");
+            attempt.MarkConnected();
+            _ = InitializeChildAsync();
+        });
+        control.OnDisconnected += (_, e) => HandleEvent(() =>
+        {
             AddEvent("transport.disconnected", new { reason = e.discReason });
-        };
-        control.OnFatalError += (_, e) =>
-        {
-            if (control != _rdp) return;
-            _computers.Interrupt(lost: true);
-            CancelSetup();
-            _ready = false;
-            RestoreGuard();
-            _lastError = UiText.Choose($"RDP 错误 {e.errorCode}", $"RDP error {e.errorCode}");
-            SetState("error");
-        };
-        control.OnLogonError += (_, e) =>
-        {
-            if (control != _rdp) return;
-            if (e.lError != -2 && _usingSavedCredential)
+            if (attempt.TakeRetry(e.discReason, _setup?.IsCancellationRequested != false))
             {
-                _usingSavedCredential = false;
-                if (SessionAuth.ClearSavedPassword()) AddEvent("auth.cleared", new { reason = "logon_error", code = e.lError });
+                _rdp = null; // quarantine any late callbacks before returning to ActiveX
+                _connectionTimer.Stop();
+                _ = RetryTransportAsync(control, attempt, _setup!.Token);
+                return;
             }
-            AddEvent("transport.logon_notice", new { code = e.lError });
-        };
-        control.OnRequestContainerMinimize += (_, _) => { if (control == _rdp) HideViewer(); };
-        control.OnRequestGoFullScreen += (_, _) => { if (control == _rdp) SetFullScreen(true); };
-        control.OnRequestLeaveFullScreen += (_, _) => { if (control == _rdp) SetFullScreen(false); };
-        control.OnRemoteDesktopSizeChange += (_, e) =>
+            FailConnection("disconnected", e.discReason);
+        });
+        control.OnFatalError += (_, e) => HandleEvent(() => FailConnection("fatal", e.errorCode));
+        control.OnLogonError += (_, e) => HandleEvent(() =>
         {
-            if (control != _rdp) return;
+            if (ConnectionAttempt.PasswordRejected(e.lError)) InvalidateRejectedPassword("logon_error");
+            AddEvent("transport.logon_notice", new { code = e.lError });
+        });
+        control.OnRequestContainerMinimize += (_, _) => HandleEvent(HideViewer);
+        control.OnRequestGoFullScreen += (_, _) => HandleEvent(() => SetFullScreen(true));
+        control.OnRequestLeaveFullScreen += (_, _) => HandleEvent(() => SetFullScreen(false));
+        control.OnRemoteDesktopSizeChange += (_, e) => HandleEvent(() =>
+        {
             bool changed = (_actualWidth ?? _width) != e.width || (_actualHeight ?? _height) != e.height;
             _actualWidth = e.width;
             _actualHeight = e.height;
@@ -389,9 +398,9 @@ internal sealed partial class MainForm : Form
                 StopGpu();
                 // The ActiveX may keep reporting SmartSizing=true while drawing
                 // 1:1 after a live display switch. Reapply once after its event.
-                BeginInvoke(() => UiAction(() =>
+                BeginInvoke(() => HandleEvent(() =>
                 {
-                    if (control != _rdp || !_ready || !_smartSizing || _viewerCrop.HasValue) return;
+                    if (!Current() || !_ready || !_smartSizing || _viewerCrop.HasValue) return;
                     var settings = control.AdvancedSettings9;
                     settings.SmartSizing = false;
                     settings.SmartSizing = true;
@@ -402,7 +411,7 @@ internal sealed partial class MainForm : Form
             else if (!_customViewerBounds && _viewerMode != "pip" && _fittedDesktopSize != new Size(e.width, e.height))
                 FitViewerToDesktop(desktopWidth: e.width, desktopHeight: e.height);
             AddEvent("display.changed", new { width = e.width, height = e.height });
-        };
+        });
     }
 
     private object? ReadFrameBuffer() =>
@@ -422,11 +431,11 @@ internal sealed partial class MainForm : Form
             // from the tray, where CreateControl alone can defer handle creation.
             var previous = _rdp;
             _rdp = new();
-            previous.Dispose();
+            previous?.Dispose();
             AttachRdpControl(_rdp);
             _ = _rdp.Handle;
         }
-        _rdp.CreateControl();
+        _rdp!.CreateControl();
         _rdp.Server = "localhost";
         _rdp.UserName = userName;
         _rdp.DesktopWidth = _width;
@@ -457,13 +466,16 @@ internal sealed partial class MainForm : Form
 
     private async Task ConnectAsync(JsonElement? connectParams)
     {
+        if (_exiting) throw PipeApiServer.StoppingError();
+        if (_connectionTimedOut && !_ready && _setup != null) Disconnect();
         if (IsConnected() || _promptingCredential || _state is "connecting" or "initializing") return;
         if (_recovering || _endingSession) throw new ApiException("busy", "Wait for the current session operation.");
         if (_restoreError is not null) throw new ApiException("recovery_required", _restoreError);
+        CloseDiagnostics();
         if (connectParams is { ValueKind: JsonValueKind.Object } cp &&
             cp.TryGetProperty("clearSavedPassword", out JsonElement clearEl) && clearEl.GetBoolean())
         {
-            if (SessionAuth.ClearSavedPassword()) AddEvent("auth.cleared", new { reason = "connect_param" });
+            if (ClearCredential()) AddEvent("auth.cleared", new { reason = "connect_param" });
         }
         string? explicitPassword = connectParams is { ValueKind: JsonValueKind.Object } cpPw ? OptionalText(cpPw, "password") : null;
         bool rememberExplicit = connectParams is not { ValueKind: JsonValueKind.Object } cpRem ||
@@ -471,7 +483,7 @@ internal sealed partial class MainForm : Form
         bool allowPrompt = _hostDesktopInteractive && (connectParams is not { ValueKind: JsonValueKind.Object } cpPr ||
             !cpPr.TryGetProperty("prompt", out JsonElement prEl) || prEl.GetBoolean());
 
-        AccountSnapshot account = SessionAuth.InspectCurrentAccount();
+        AccountSnapshot account = _account = SessionAuth.InspectCurrentAccount();
         string? resolvedPassword;
         _usingSavedCredential = false;
         _pendingCredentialToSave = null;
@@ -485,7 +497,7 @@ internal sealed partial class MainForm : Form
             }
             else
             {
-                if (SessionAuth.EnsurePasswordSignInAllowed(account))
+                if (EnsureSignIn(account))
                     AddEvent("auth.policy_adjusted", new { policy = "passwordless" });
                 resolvedPassword = explicitPassword;
                 if (rememberExplicit && explicitPassword.Length > 0)
@@ -498,15 +510,16 @@ internal sealed partial class MainForm : Form
         }
         else if (SessionAuth.TryLoadPassword(account, out string savedPassword))
         {
-            if (SessionAuth.EnsurePasswordSignInAllowed(account))
+            if (EnsureSignIn(account))
                 AddEvent("auth.policy_adjusted", new { policy = "passwordless" });
             resolvedPassword = savedPassword;
             _usingSavedCredential = true;
         }
         else
         {
-            if (SessionAuth.EnsurePasswordSignInAllowed(account))
+            if (EnsureSignIn(account))
                 AddEvent("auth.policy_adjusted", new { policy = "passwordless" });
+            _account = _account with { HasSavedCredential = false };
             if (!allowPrompt)
             {
                 throw new ApiException("credential_required", UiText.Choose(
@@ -540,12 +553,12 @@ internal sealed partial class MainForm : Form
         int cycle = _connectCycle;
         try
         {
-            ChildSessionNative.EnableIfNeeded();
+            bool enabledNow = ChildSessionNative.EnableIfNeeded();
             RefreshChild();
             uint? existingSession = _childSessionId;
             SetState("connecting");
             if (resolvedPassword.Length == 0 && account.IsBlankPassword)
-                _blankPasswordGuard = SessionAuth.AcquireBlankPasswordGuard();
+                _blankPasswordGuard = ConnectionPolicy.AcquireBlank();
             if (!_childSessionId.HasValue) _appliedStartupPolicy = _settings.StartupPolicy;
             if (!_childSessionId.HasValue && _settings.StartupPolicy == "suppress")
             {
@@ -564,42 +577,45 @@ internal sealed partial class MainForm : Form
                 }
             }
             preparation.ThrowIfCancellationRequested();
-            _frameBuffer.Prepare(_settings.EnableFrameBufferRedirection,
-                fresh => ConfigureRdp(fresh, account.WindowsUserName),
-                ReadFrameBuffer, WriteFrameBuffer);
-            // Only the final control receives credentials, once per attempt.
-            _rdp.AdvancedSettings9.ClearTextPassword = resolvedPassword;
-            if (_audioRedirectionActive && !_settings.RedirectAudio)
-                ProcessAudioMute.SetProcessMute(Environment.ProcessId, true);
-            SetInputGate(ContainsFocus && Visible);
-            _systemCredentialPromptSeen = false;
-            _baselineCredentialBrokers = CurrentSessionCredentialBrokers();
-            SetState("connecting");
-            _connectionTimer.Start();
-            _intervalDeadline = DateTimeOffset.UtcNow.AddSeconds(20);
-            _refresh.Begin(_settings.RdpFrameIntervalMs);
-            // Replacing a hidden ActiveX can pump UI timers. Arm the reconnect
-            // check only after the final control has been initialized.
-            _reconnectingSession = existingSession;
-            _rdp.Connect();
-            ObserveSystemCredentialPrompt();
-            SyncAudioMute();
+            var attempt = _attempt = new(cycle, enabledNow, existingSession);
+            void StartTransport()
+            {
+                _frameBuffer.Prepare(_settings.EnableFrameBufferRedirection,
+                    fresh => ConfigureRdp(fresh || _rdp == null, account.WindowsUserName),
+                    ReadFrameBuffer, WriteFrameBuffer);
+                // Only the final control receives credentials, once per attempt.
+                preparation.ThrowIfCancellationRequested();
+                _rdp!.AdvancedSettings9.ClearTextPassword = resolvedPassword;
+                if (_audioRedirectionActive && !_settings.RedirectAudio)
+                    ProcessAudioMute.SetProcessMute(Environment.ProcessId, true);
+                SetInputGate(ContainsFocus && Visible);
+                _systemCredentialPromptSeen = false;
+                _baselineCredentialBrokers = CurrentSessionCredentialBrokers();
+                SetState("connecting");
+                _connectionTimer.Start();
+                _intervalDeadline = DateTimeOffset.UtcNow.AddSeconds(20);
+                _refresh.Begin(_settings.RdpFrameIntervalMs);
+                // Replacing a hidden ActiveX can pump UI timers. Arm the reconnect
+                // check only after the final control has been initialized.
+                _reconnectingSession = existingSession;
+                preparation.ThrowIfCancellationRequested();
+                _rdp.Connect();
+                if (preparation.IsCancellationRequested) return;
+                ObserveSystemCredentialPrompt();
+                SyncAudioMute();
+            }
+            if (enabledNow && existingSession == null) attempt.Retry = StartTransport;
+            StartTransport();
         }
         catch (OperationCanceledException) when (preparation.IsCancellationRequested)
         {
-            ReleaseBlankPasswordGuard();
+            if (cycle == _connectCycle) ReleaseBlankPasswordGuard();
         }
         catch (Exception error)
         {
-            ReleaseBlankPasswordGuard();
             if (cycle != _connectCycle) return;
-            CancelSetup();
-            _appliedRedirectAudio = null;
-            _audioRedirectionActive = false;
-            RestoreGuard();
-            _lastError = error.GetBaseException().Message;
-            SetState("error");
-            throw;
+            FailConnection("connect", error.HResult);
+            throw new ApiException("connection_failed", _lastError ?? ConnectionText.FailureText("connect", error.HResult));
         }
     }
 
@@ -633,6 +649,7 @@ internal sealed partial class MainForm : Form
             {
                 _pendingCredentialToSave = null;
                 SessionAuth.SavePassword(toSave.Sid, toSave.UserName, toSave.Password);
+                _account = _account with { HasSavedCredential = true };
                 AddEvent("auth.saved", new { });
             }
             else
@@ -650,7 +667,7 @@ internal sealed partial class MainForm : Form
                 catch { /* Optional policy best-effort during connection ready. */ }
                 if (cycle != _connectCycle || cancellation.IsCancellationRequested) return;
             }
-            if (_childSessionId != sessionId || !IsConnected()) return;
+            if (_childSessionId != sessionId || !IsConnected()) throw new InvalidOperationException();
             SyncAudioMute();
             _ready = true;
             if (_guard is not null && _startupRestoreDue.HasValue)
@@ -662,9 +679,7 @@ internal sealed partial class MainForm : Form
         {
             if (cycle == _connectCycle)
             {
-                RestoreGuard();
-                _lastError = error.GetBaseException().Message;
-                SetState("error");
+                FailConnection("initialize", error.HResult);
             }
         }
         finally
@@ -676,11 +691,12 @@ internal sealed partial class MainForm : Form
 
     private void CancelSetup()
     {
+        _connectCycle++;
+        _attempt = null;
         StopGpu();
         _refresh.Restore();
         _reconnectingSession = null;
         _inputMethods.Dispose();
-        _connectCycle++;
         _setup?.Cancel();
         _setup?.Dispose();
         _setup = null;
@@ -693,14 +709,25 @@ internal sealed partial class MainForm : Form
         _rdpInput.ReleaseAll();
         CancelSetup();
         _ready = false;
-        try { if (IsConnected()) _rdp.Disconnect(); }
-        finally { RestoreGuard(); SetState("disconnected"); }
+        _pendingCredentialToSave = null;
+        try { if (IsConnected()) _rdp!.Disconnect(); }
+        catch (Exception error) when (IsControlError(error)) { Trace("host.error"); }
+        finally
+        {
+            RetireControl();
+            _actualWidth = _actualHeight = null;
+            _appliedRedirectClipboard = _appliedRedirectAudio = null;
+            _audioRedirectionActive = false;
+            _usingSavedCredential = false;
+            RestoreGuard();
+            SetState("disconnected");
+        }
     }
 
     private void ReleaseBlankPasswordGuard()
     {
-        _blankPasswordGuard?.Dispose();
-        _blankPasswordGuard = null;
+        try { _blankPasswordGuard?.Dispose(); _blankPasswordGuard = null; }
+        catch { _restoreError = UiText.Choose("空密码策略还原失败", "Blank password policy recovery failed"); Trace("host.error"); }
     }
 
     private HashSet<int> CurrentSessionCredentialBrokers()
@@ -735,7 +762,7 @@ internal sealed partial class MainForm : Form
         if (_usingSavedCredential)
         {
             _usingSavedCredential = false;
-            if (SessionAuth.ClearSavedPassword())
+            if (ClearCredential())
                 AddEvent("auth.cleared", new { reason });
         }
     }
@@ -779,10 +806,10 @@ internal sealed partial class MainForm : Form
         {
             _refresh.Restore(recover: true);
             RestoreGuard();
-            if (_guard is not null) throw new InvalidOperationException(_restoreError);
+            if (_guard != null || _blankPasswordGuard != null) throw new InvalidOperationException(_restoreError);
             await Task.Run(() =>
             {
-                SessionAuth.RecoverBlankPasswordGuard();
+                ConnectionPolicy.Recover();
                 StartupSuppression.Recover();
             });
             _restoreError = null;
@@ -833,7 +860,7 @@ internal sealed partial class MainForm : Form
             connected = IsConnected(), visible = Visible, pipeName = Protocol.PipeName(_parentSessionId),
             display = new { width = _width, height = _height, actualWidth = _actualWidth, actualHeight = _actualHeight, smartSizing = _smartSizing },
             viewer = ViewerSnapshot(),
-            auth = SessionAuth.InspectCurrentAccount().ToPublicStatus(),
+            auth = _account.ToPublicStatus(),
             startupPolicy = _settings.StartupPolicy, appliedStartupPolicy = _appliedStartupPolicy,
             startupSettling = _guard is not null, startupRestoreDue = _startupRestoreDue, viewOnly = EffectiveViewOnly,
             redirectClipboard = _settings.RedirectClipboard, appliedRedirectClipboard = _appliedRedirectClipboard,
@@ -900,23 +927,16 @@ internal sealed partial class MainForm : Form
         return await DispatchOnUiAsync(request, caller, cancellation).ConfigureAwait(false);
     }
 
-    private async Task<object?> DispatchOnUiAsync(ApiRequest request, uint caller, CancellationToken cancellation)
-    {
-        TaskCompletionSource<object?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        try
+    private Task<object?> DispatchOnUiAsync(ApiRequest request, uint caller, CancellationToken cancellation) =>
+        UiDispatch.PostAsync(action => BeginInvoke(action), () =>
         {
-            BeginInvoke((Action)(() =>
+            try { return Dispatch(request, caller, cancellation); }
+            catch (Exception error) when (IsControlError(error))
             {
-                if (cancellation.IsCancellationRequested) { completion.TrySetCanceled(cancellation); return; }
-                try { completion.TrySetResult(Dispatch(request, caller, cancellation)); }
-                catch (Exception error) { completion.TrySetException(error); }
-            }));
-        }
-        catch (Exception error) { completion.SetException(error); }
-        object? result = await completion.Task.ConfigureAwait(false);
-        // The operation owns cancellation after dispatch. A committed launch must finish tracking.
-        return result is Task<object?> pending ? await pending.ConfigureAwait(false) : result;
-    }
+                RuntimeFault(error);
+                throw new ApiException("connection_failed", ConnectionText.FailureText("runtime", error.HResult));
+            }
+        }, _api.Stopping, cancellation);
 
     private object? Dispatch(ApiRequest request, uint caller, CancellationToken cancellation)
     {
@@ -940,7 +960,7 @@ internal sealed partial class MainForm : Form
                     computerFeatures = ComputerProtocol.AllFeatures,
                     allowUnrestrictedWorker = _settings.AllowUnrestrictedWorker,
                     methods = Capabilities.HostMethods, workerMethods = Capabilities.WorkerMethods,
-                    workerMethodsScope = "bundled_worker_not_live_probe", cliMethods = new[] { "system.inspect", "diagnostic.export", "session.wait", "computer.describe" },
+                    workerMethodsScope = "bundled_worker_not_live_probe", cliMethods = Capabilities.CliMethods,
                     rdpInput = _rdpInput.Capabilities(),
                     limits = new { connectedChildSessions = 1, eventHistory = EventBuffer.Capacity,
                         eventPage = EventBuffer.PageSize, eventWaitMs = EventBuffer.MaxWaitMs,
@@ -966,7 +986,7 @@ internal sealed partial class MainForm : Form
                 bool? frameBufferPreference = _settings.FrameBufferPreference(p);
                 if (p.TryGetProperty("clearSavedPassword", out JsonElement clearSaved) && clearSaved.GetBoolean())
                 {
-                    if (SessionAuth.ClearSavedPassword()) AddEvent("auth.cleared", new { reason = "settings" });
+                    if (ClearCredential()) AddEvent("auth.cleared", new { reason = "settings" });
                 }
                 ApplySettings(_settings with
                 {
@@ -1007,6 +1027,11 @@ internal sealed partial class MainForm : Form
                 return deletedProfile;
             case "session.connect": return ConnectAndStatusAsync(p.Clone());
             case "session.disconnect":
+                if (_setup != null && !_ready && _childSessionId == null && !p.TryGetProperty("sessionId", out _))
+                {
+                    Disconnect();
+                    return Status();
+                }
                 if (_endingSession) throw new ApiException("busy", "Wait for the current session operation.");
                 RequireSession(p);
                 if (IsConnected()) Disconnect();
@@ -1178,7 +1203,7 @@ internal sealed partial class MainForm : Form
                 throw new ApiException("live_resize_required", UiText.Choose("在线改分辨率需显式传 live:true，或先断开再设置。", "Pass live:true to resize a connected session, or disconnect first."));
             ((IMsRdpClient9)GetRdpControl()).UpdateSessionDisplaySettings((uint)width, (uint)height, 0, 0, 0, 100, 100);
         }
-        if (_rdp.IsHandleCreated) _rdp.AdvancedSettings9.SmartSizing = smart && !_viewerCrop.HasValue;
+        if (_rdp?.IsHandleCreated == true) _rdp.AdvancedSettings9.SmartSizing = smart && !_viewerCrop.HasValue;
         _width = width;
         _height = height;
         _smartSizing = smart;
@@ -1263,6 +1288,7 @@ internal sealed partial class MainForm : Form
     {
         using SettingsForm dialog = new(_settings);
         if (dialog.ShowDialog(this) == DialogResult.OK) ApplySettings(dialog.Settings);
+        _account = _account with { HasSavedCredential = File.Exists(SessionAuth.CredentialFilePath) };
     }
 
     private void ApplySettings(HostSettings settings)
@@ -1306,6 +1332,7 @@ internal sealed partial class MainForm : Form
         _tray.Text = UiText.AppName + " · " + UiText.Tagline;
         _connect.Text = UiText.Choose("连接桌面", "Connect desktop");
         _connect.ToolTipText = UiText.Choose("连接 RDP 子会话，支持人工接管和自动化。", "Connect an RDP child session for manual control and automation.");
+        UpdateDiagnosticLanguage();
         _fullDesktop.Text = UiText.Choose("Full 第二桌面（实验）…", "Full desktop (experimental)…");
         _fullDesktop.ToolTipText = UiText.Choose("打开独立连接页，仅供人工操作。登录可能导致主桌面失声。", "Open the separate manual viewer. Signing in may interrupt main desktop audio.");
         _disconnect.Text = UiText.Choose("断开（保留应用）", "Disconnect (keep apps)");
@@ -1381,7 +1408,7 @@ internal sealed partial class MainForm : Form
         bool wasReady = _ready;
         _endingSession = true;
         _ready = false;
-        CancelSetup();
+        StopGpu();
         RestoreGuard();
         UpdateButtons();
         try { await Task.Run(() => ChildSessionNative.EndConnection(session, true)); }
@@ -1390,7 +1417,7 @@ internal sealed partial class MainForm : Form
             _endingSession = false;
             RefreshChild();
             _ready = wasReady && _childSessionId == session && IsConnected();
-            if (_ready && _setup is null) _setup = new CancellationTokenSource();
+            if (!_ready) { CancelSetup(); RetireControl(); }
             SetState(_ready ? "ready" : "disconnected");
         }
     }
@@ -1451,7 +1478,7 @@ internal sealed partial class MainForm : Form
         RequestOutputPause(false);
         _viewerInput.ReleaseAll();
         old.Stop();
-        _rdp.Visible = true;
+        if (_rdp != null) _rdp.Visible = true;
         SetInputGate(ContainsFocus && Visible);
     }
 
@@ -1477,7 +1504,7 @@ internal sealed partial class MainForm : Form
         {
             if (_gpu != panel) return;
             panel!.BringToFront();
-            _rdp.Visible = false;
+            if (_rdp != null) _rdp.Visible = false;
             UpdateButtons();
             AddEvent("preview.started", PreviewStatus());
         }, error =>
@@ -1507,7 +1534,7 @@ internal sealed partial class MainForm : Form
     {
         if (pause == _outputPauseRequested) return;
         _outputPauseRequested = pause;
-        if (!_rdp.IsHandleCreated || _rdp.IsDisposed) return;
+        if (_rdp == null || !_rdp.IsHandleCreated || _rdp.IsDisposed) return;
         var size = _rdp.ClientSize;
         SendMessage(_rdp.Handle, 5 /* WM_SIZE */, pause ? 1 : 0,
             pause ? 0 : (size.Width & 0xffff) | (size.Height << 16));
@@ -1523,7 +1550,7 @@ internal sealed partial class MainForm : Form
         RequestOutputPause(_gpu is { Active: true, Mode: "eco" } && EffectiveViewOnly &&
             !_manualTakeoverActive && worker == null && _rdpInput.Released && _viewerInput.Released);
         if (_gpu != null) _gpu.AcceptInput = allow;
-        if (!_rdp.IsDisposed) _rdp.Enabled = allow && _gpu?.Active != true;
+        if (_rdp is { IsDisposed: false }) _rdp.Enabled = allow && _gpu?.Active != true;
     }
     private object ViewerSnapshot()
     {
@@ -1665,7 +1692,7 @@ internal sealed partial class MainForm : Form
     }
     private void ApplyViewportLayout(bool resizeFormToCrop = false)
     {
-        if (IsDisposed || _rdp.IsDisposed) return;
+        if (IsDisposed || _rdp == null || _rdp.IsDisposed) return;
         if (_viewerCrop is { } crop)
         {
             if (_rdp.Dock != DockStyle.None) _rdp.Dock = DockStyle.None;
@@ -1742,14 +1769,17 @@ internal sealed partial class MainForm : Form
             AddEvent("audio.muted", new { muted = shouldMute, enableAudioTap = _settings.EnableAudioTap });
         }
     }
-    private object GetRdpControl() => _rdp.GetOcx() ?? throw new InvalidOperationException(UiText.Choose("远程桌面控件尚未初始化。", "The Remote Desktop control is not initialized."));
+    private object GetRdpControl() => _rdp?.GetOcx() ?? throw new InvalidOperationException(UiText.Choose("远程桌面控件尚未初始化。", "The Remote Desktop control is not initialized."));
+
+    private static bool IsControlError(Exception error) =>
+        error is ExternalException or InvalidComObjectException or AxHost.InvalidActiveXStateException;
 
     private bool IsConnected() => ConnectionState() != 0;
     private int ConnectionState()
     {
-        if (_rdp.IsDisposed || !_rdp.IsHandleCreated) return 0;
+        if (_rdp == null || _rdp.IsDisposed || !_rdp.IsHandleCreated) return 0;
         try { return _rdp.Connected; }
-        catch (Exception error) when (error is COMException or InvalidComObjectException or AxHost.InvalidActiveXStateException) { return 0; }
+        catch (Exception error) when (IsControlError(error)) { return 0; }
     }
     private void SetState(string state)
     {
@@ -1812,7 +1842,7 @@ internal sealed partial class MainForm : Form
         _status.ToolTipText = _status.Text;
         _restore.Visible = _restoreError is not null;
         _restore.Enabled = !_recovering && _state is not ("connecting" or "initializing");
-        _connect.Enabled = !_recovering && !_endingSession && _restoreError is null && !IsConnected() && _state is not ("connecting" or "initializing");
+        _connect.Enabled = !_recovering && !_endingSession && _restoreError is null && (_connectionTimedOut || !IsConnected() && _state is not ("connecting" or "initializing"));
         _disconnect.Enabled = !_endingSession && (IsConnected() || _state is "connecting" or "initializing");
         _launch.Enabled = _ready && IsConnected();
         _inputMethod.Enabled = _launch.Enabled && (worker is null || worker.InputReleased);
@@ -1833,6 +1863,7 @@ internal sealed partial class MainForm : Form
     private void UiAction(Action action)
     {
         try { action(); }
+        catch (Exception error) when (IsControlError(error)) { RuntimeFault(error); }
         catch (Exception error)
         {
             _lastError = error.GetBaseException().Message;

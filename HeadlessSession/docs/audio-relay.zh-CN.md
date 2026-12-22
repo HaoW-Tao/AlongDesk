@@ -46,7 +46,9 @@ Full 静音时，新建且归属未明的流先静音，匹配成功立即按所
 
 确认 Full 注销后，管理端关闭转播并检查原生播放。确认仍失声才重启 Windows Audio 和原先运行的依赖服务。重启后部分应用需要重新打开设备。运行目录的 `host.log` 记录接入、调音时的匹配计数及恢复结果，`broker.log` 记录接收端启动及注销状态，`logs\seat.log` 记录 Full 音量条错误。
 
-退出 Full 后，用管理员权限的 64 位 Windows PowerShell 运行 `.\HeadlessSession\Audio\InstallDesktopAudio.ps1 -Uninstall` 可移除插件。之后用 `-NativeMainAudio` 避免重新安装。更换输出设备前先卸载。
+下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。
+
+`InstallDesktopAudio.ps1` 支持 64 位 PowerShell 7 和 Windows PowerShell 5.1，复用发行包或本地构建中的 `alongdeskctl.exe`。`-Uninstall` 卸载，`-NativeMainAudio` 可在启动 Full 时跳过安装。`endpoint.json` v2 保留 v1 设备和原始单效果字段。
 
 ## 可选的单文件入口
 

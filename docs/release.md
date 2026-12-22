@@ -2,7 +2,7 @@
 
 **English** · [简体中文](release.zh-CN.md) · [README](../README.md) · [Third-Party Components](../THIRD_PARTY.md)
 
-Use Windows x64, PowerShell 7 (`pwsh`), and **.NET SDK 10.0.404** pinned in `global.json`.
+Use Windows x64, PowerShell 7 and stable .NET SDK 10.0.x. `global.json` selects the latest available feature band from 10.0.100. Packaging checks Windows SDK 10.0.26100.0 and includes `AlongDesk-环境诊断与修复.cmd` at the root. Run `scripts/package-diagnostics.ps1 -OutputDirectory <folder>` to build just the CMD and ZIP.
 
 Packaging requires Visual Studio C++ x64 tools and a Windows SDK with C++/WinRT, `IGraphicsCaptureSession5` and `fxc.exe` (26100 series locally). The script rebuilds both native components and fails if either is missing. Use `dotnet build` for managed projects, `native/build.cmd` for the RDP preview library alone or `HeadlessSession/build.cmd` for a separate Full build.
 

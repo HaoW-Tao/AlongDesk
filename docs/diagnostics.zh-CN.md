@@ -28,3 +28,37 @@
 - `summary.json` 与 `README.txt`：导出时间、导出/跳过条数与隐私范围说明。
 
 脱敏不等于完全匿名——方法名、时间戳与耗时仍会体现操作节律，对外分享前建议先在本地审阅压缩包内容。
+
+## 环境诊断与修复
+
+运行 scripts/package-diagnostics.ps1 生成 dist/AlongDesk-环境诊断与修复.cmd 和对应 ZIP。只需分发生成的 CMD。双击后允许管理员权限，查看逐项结果。输入 Y 或“是”执行该项并复查，输入 N 或“否”跳过。可继续测试连接。配置、事件时间线和操作记录保存在 TXT 中，仅分享审阅后的 TXT。
+
+- 可恢复禁用的远程桌面及辅助服务为手动启动，启动停止的 TermService，启用子会话，恢复系统服务 DLL 路径，重新注册 mstscax.dll，移除 hosts 中错误的 localhost 映射。启动服务可能恢复已允许的普通远程桌面监听。服务路径和 hosts 修改前分别保存本机备份，请勿分享。
+- 系统文件缺失或复测仍失败时可选用 SFC 检查四个相关文件，服务缺失时可选择完整系统文件扫描。SFC 修复无法由脚本撤销。
+- [PowerShell 源码](../scripts/AlongDesk-Diagnostics.ps1) 在 64 位 Windows PowerShell 5.1 或 PowerShell 7 下默认只读。管理员模式使用 -Repair 进入修复，加 -WhatIf 预演。-Minutes 设置回查范围（1 至 240，默认 30）。-OutputDirectory 默认脚本目录，写入失败依次尝试桌面及 TEMP。-RestoreChildDisabled 用于退出子会话后撤销此前的启用操作。源码目录 CMD 需要同目录 PS1。
+
+## 连接诊断
+
+从工具栏或托盘打开**诊断与修复**，也可以等连接明确失败后自动显示。主窗先打开，连接时才创建 RDP 控件。诊断在后台执行，重新连接时面板自动让位。超时提醒后原连接仍在继续，可以点“断开”取消，或点“连接桌面”重新开始。
+
+如果本次刚启用子会话、没有现有子会话、尚未连接成功就收到 516，Host 会在 400 毫秒后重建控件并重试一次，保留首次断开和重试事件。普通断开和超时保留已保存的密码。明确拒绝凭据或登录期间新弹出的系统凭据框可能使其失效。
+
+### 本地 CLI
+
+运行 `alongdeskctl diagnostic.check` 只读检查服务、子会话、控件、系统 DLL、回环解析、近期关联事件、登录策略和共享计数。无需启动 Host，未知项为 `null`。修复动作取自 `checks[].action`。下方各命令独立使用。修复和还原需在本机管理员终端显式确认，Host RPC 不提供写入接口，命令不接受 `--host-session`。
+
+```powershell
+.\alongdeskctl.exe diagnostic.repair --params '{"action":"enableChild","confirm":true}'
+.\alongdeskctl.exe diagnostic.repair --params '{"action":"classic","mode":"temporary","confirm":true}'
+.\alongdeskctl.exe diagnostic.restore --params '{"confirm":true}'
+```
+
+组件修复支持 `TermService`、`UmRdpService`、`SessionEnv`、`serviceDll`、`activeX`、`enableChild` 和 `hosts`，无需 Host 运行。面板还可选修复后自动重连。启动 TermService 可能恢复系统原本允许的普通 RDP 监听。
+
+### 来宾映射与还原
+
+`ForceGuest=1` 可能影响本地账户认证，仅凭 516 套接字错误无法确认这一原因。先核对内置来宾状态、共享文件夹和打印机数量，以及双向 SMB 连接。SMB 活跃或状态未知、策略受管或无法确定时，禁止切换经典模式和手动还原。工具不会断开 SMB 连接。
+
+`classic` 先将 `LimitBlankPasswordUse` 设为 1，再将 `ForceGuest` 设为 0。访问共享设备可能需要本地账户凭据。复测要求交互式 Host 空闲、无现有子会话且账户密码非空。首次修复可在主窗输入密码，取消不写策略，选择记住时也只在复测成功后保存。非交互 CLI 和独立脚本仍需已保存的凭据。独立电脑没有 RSoP 快照且无策略锁定时按未受管处理。发起一次连接后会核对同一 Host、WTS 子会话、就绪状态、实际桌面尺寸和 Explorer。`temporary` 在复测结束后回滚。`permanent` 在界面中默认选中，仅验证成功才保留。请检查返回的 `connected`、`permanent` 和 `restored`。还原可能将空密码限制恢复为原先的 0。
+
+Host 和独立工具共用机器级互斥锁和 `HKLM\SOFTWARE\AlongDesk\ConnectionRecovery` 事务日志。空密码登录也使用限时事务。独立看守进程负责进程异常退出或超时后的恢复。检测到外部改动时保留记录，避免覆盖。Host 能识别旧备份。可用 `diagnostic.restore` 或管理员运行独立脚本加 `-Restore` 还原经典模式备份。CMD 优先使用 64 位 PowerShell 7，缺失时回退到 Windows PowerShell 5.1。备份仅供本机恢复。

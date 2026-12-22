@@ -238,7 +238,7 @@ internal sealed class MockHost : IDisposable
                         Send(reply, Protocol.Failure(id, new ApiException("focus_changed", "simulated")));
                         break;
                     case "window.capture":
-                        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        string path = Path.Combine(Protocol.LocalData,
                             "AlongDesk", "captures", _channel!, "capture.png");
                         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                         File.WriteAllBytes(path, Png);
