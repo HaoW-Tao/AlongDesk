@@ -6,6 +6,8 @@ param(
     [switch]$AutoConnect,
     [switch]$TestMode,
     [switch]$SkipAudioCheck,
+    [switch]$KeepFullAudio,
+    [switch]$NativeMainAudio,
     [switch]$Elevated
 )
 $ErrorActionPreference='Stop'
@@ -26,6 +28,8 @@ try {
         if($AutoConnect){$options+=' -AutoConnect'}
         if($TestMode){$options+=' -TestMode'}
         if($SkipAudioCheck){$options+=' -SkipAudioCheck'}
+        if($KeepFullAudio){$options+=' -KeepFullAudio'}
+        if($NativeMainAudio){$options+=' -NativeMainAudio'}
         $proc=Start-Process "$env:windir\$sys\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $options -Verb RunAs -WindowStyle Hidden -WorkingDirectory $PSScriptRoot -PassThru -Wait
         exit $proc.ExitCode
     }
@@ -48,14 +52,20 @@ try {
     $null=[IO.Directory]::CreateDirectory((Join-Path $work 'logs'),$security)
     $staged=@()
     try {
+        $files+='Audio\SessionAudio.dll'
+        if(!$NativeMainAudio){
+            $files+=@('Audio\SessionEffect.dll','Audio\SessionSetup.exe','InstallDesktopAudio.ps1')
+        }
         foreach($item in $files){
-            $source=Join-Path $out $item
-            $target=Join-Path $work $item
+            $source=if($item -eq 'InstallDesktopAudio.ps1'){"$PSScriptRoot\Audio\$item"}else{Join-Path $out $item}
+            $target=Join-Path $work ([IO.Path]::GetFileName($item))
             $hash=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
             [IO.File]::WriteAllBytes($target,[IO.File]::ReadAllBytes($source))
             $staged+=$target
             if((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $hash){throw "复制校验失败 $item"}
         }
+        if($KeepFullAudio){[IO.File]::WriteAllText((Join-Path $work 'keep-full-audio'),'1')}
+        if(!$NativeMainAudio){[IO.File]::WriteAllText((Join-Path $work 'desktop-audio'),'1')}
         $options="--connect $Capture $Hz"
         if($ViewOnly){$options+=' --view-only'}
         if($AutoConnect){$options+=' --auto-connect'}

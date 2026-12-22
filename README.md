@@ -4,7 +4,9 @@
 
 AlongDesk 0.9.1 offers two ways to open a second desktop. **Connect desktop** uses the RDP child session by default, retaining 0.9.0 preferences, credentials and automation. Existing integrations can keep using `alongdeskctl.exe`, the SDK or MCP.
 
-**Full desktop (experimental)…** or `AlongDesk.exe --full` opens a [separate manual viewer](HeadlessSession/README.md) with its own login and no Worker API. On the test PC, Windows assigned primary audio to Full and the console stayed silent after sign-out. The F12 menu can schedule a check and recovery for the end of this session. Use **检查主桌面声音…** on the connection page or in the viewer menu, or run `HeadlessSession\out\ConsoleAudio.exe check`. [Audio checks and recovery](HeadlessSession/README.md#main-desktop-audio) require no Full login.
+**Full desktop (experimental)…** or `AlongDesk.exe --full` opens a [separate manual viewer](HeadlessSession/README.md) with its own login and no Worker API. On the test PC, Windows assigned primary audio to Full and the console stayed silent after sign-out. After confirmed sign-out the viewer automatically checks output and restarts Windows Audio and its active dependents if silence persists. Use **检查主桌面声音…** on the connection page or in the viewer menu, or run `HeadlessSession\out\ConsoleAudio.exe check`. [Audio checks and recovery](HeadlessSession/README.md#main-desktop-audio) require no Full login.
+
+Full [relays compatible shared playback](HeadlessSession/docs/audio-relay.md) from existing and new console apps. In the Windows volume mixer on each desktop, use **AlongDesk · 主桌面** or **AlongDesk · Full** for that desktop and the usual app entries for individual levels. Full starts muted as a group. The speaker master is shared. Setup and updates briefly restart Windows Audio. Use `Open.ps1 -KeepFullAudio` to start Full unmuted or `-NativeMainAudio` to skip routing.
 
 ## RDP preview options
 

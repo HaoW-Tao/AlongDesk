@@ -49,8 +49,16 @@ try {
     foreach ($name in @('FullBroker.exe','FullHost.dll','Desk2K.dll','ConsoleAudio.exe')) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/out/$name") -Destination $out
     }
+    $player = New-Item -ItemType Directory -Path (Join-Path $full 'Audio')
+    $relay = New-Item -ItemType Directory -Path (Join-Path $out 'Audio')
+    foreach ($name in 'Play.ps1','InstallDesktopAudio.ps1') {
+        Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/Audio/$name") -Destination $player.FullName
+    }
+    foreach ($name in 'AudioRelay.exe','AlongDeskTap.dll','SessionAudio.dll','SessionSetup.exe','SessionEffect.dll') {
+        Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/out/Audio/$name") -Destination $relay.FullName
+    }
     foreach ($name in @('Open.ps1','Open Desktop.cmd','Connect Directly.cmd','View Only Test.cmd',
-        'README.md','README.zh-CN.md','SKILL.md','COPYRIGHT','LICENSE','THIRD_PARTY.md','THIRD_PARTY.zh-CN.md',
+        'Play Audio.cmd','README.md','README.zh-CN.md','SKILL.md','COPYRIGHT','LICENSE','THIRD_PARTY.md','THIRD_PARTY.zh-CN.md',
         'docs','licenses')) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/$name") -Destination $full -Recurse
     }

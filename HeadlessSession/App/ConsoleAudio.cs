@@ -28,40 +28,25 @@ static class ConsoleAudio
         }
     }
 
-    internal static async Task Inspect(Form owner,string phase,AudioRecovery? recovery=null,bool automatic=false)
+    internal static async Task<AudioReport?> RecoverAfterSignOut()
+    {
+        var report=await Measure("exit");
+        return report?.CanRepair==true ? await Measure("repair",report.Dependents) : report;
+    }
+
+    internal static async Task Inspect(Form owner,string phase)
     {
         const string title="主桌面声音";
-        bool inViewer=recovery!=null && !automatic;
-        if(inViewer && recovery!.Scheduled) {
-            recovery.Cancel();
-            Route.Note("host.log","consoleAudio=cancelled");
-            return;
+        var report=phase=="exit"?await RecoverAfterSignOut():await Measure(phase);
+        if(phase=="exit" && report?.Status is "output" or "muted" && report.RestoreFailed.Length==0)return;
+        if(phase=="manual" && report?.CanRepair==true) {
+            string dependencies=report.Dependents.Length==0 ? "" :
+                "\n以下服务也会停止再启动，灯效可能重新亮起\n"+string.Join("、",report.Dependents);
+            if(MessageBox.Show(owner,
+                $"{report.Details}\n\n重启 Windows Audio 会暂时中断整机播放和录音。{dependencies}\n现在重启并复测吗？",
+                title,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            report=await Measure("repair",report.Dependents);
         }
-        bool scheduled=automatic && recovery?.Scheduled==true;
-        var report=await Measure(phase);
-        var approved=automatic?recovery?.Take(report):null;
-        if(automatic && !scheduled && report?.Silent!=true)return;
-        if(report?.Silent==true && (inViewer || report.CanRepair))
-        {
-            if(approved==null) {
-                string dependencies=report.Dependents.Length==0 ? "" :
-                    "\n以下服务也会停止再启动，灯效可能重新亮起\n"+string.Join("、",report.Dependents)+"\n";
-                string timing=inViewer ?
-                    "Full 运行中重启通常无效。结束第二桌面后若仍失声，自动重启并复测吗？\n可在 F12 菜单取消。":
-                    "现在重启并复测吗？";
-                if(MessageBox.Show(owner,
-                    $"{report.Details}\n\n重启 Windows Audio 会暂时中断整机播放和录音，部分程序需重新打开。{dependencies}\n{timing}",
-                    title,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-                if(inViewer) {
-                    recovery!.Schedule(report);
-                    Route.Note("host.log","consoleAudio=scheduledForSignOut");
-                    return;
-                }
-                approved=report.Dependents;
-            }
-            report=await Measure("repair",approved);
-        }
-        if(scheduled && report?.Status=="output")return;
         string message=report==null?"无法读取检测结果，请检查运行目录的 host.log。" :
             (report.Restarted?"Windows Audio 已重启。\n":"")+report.Details;
         if(report?.Silent==true && report.HeadlessSessionId!=0)

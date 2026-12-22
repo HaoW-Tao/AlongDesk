@@ -24,6 +24,7 @@ static class Program
             38 or 39 or 60 => "需要从活动控制台以当前登录的同一账户连接。",
             69 or 116 => "无法创建或启动临时 Full 会话服务，请检查管理员权限和已有连接。",
             117 or 118 or 119 => "无法确认临时服务的退出或清理结果，请核对运行目录。",
+            130 => "音频插件未能接通主桌面，未创建第二桌面。请检查默认播放设备和音频增强设置，或使用 -NativeMainAudio。",
             131 => "第二会话的输入桌面或 2560 × 1440 显示模式未就绪。",
             142 => "会话身份校验未通过。",
             146 => "主窗口与会话内进程的通道意外关闭。",
@@ -32,16 +33,16 @@ static class Program
         return $"{message}\n返回码 {result}。{Alternative}";
     }
 
-    internal static string? CreationRecord()
+    internal static string? BrokerRecord(string prefix)
     {
         string path=Path.Combine(Route.Root,"broker.log");
-        try { return File.ReadLines(path).FirstOrDefault(line=>line.StartsWith("create=")); }
+        try { return File.ReadLines(path).FirstOrDefault(line=>line.StartsWith(prefix,StringComparison.Ordinal)); }
         catch(IOException) { return null; }
         catch(UnauthorizedAccessException) { return null; }
     }
 
     internal static string? WindowsError() =>
-        CreationRecord()?.Split(' ').FirstOrDefault(s=>s.StartsWith("error="))?[6..];
+        BrokerRecord("create=")?.Split(' ').FirstOrDefault(s=>s.StartsWith("error="))?[6..];
 
     static string CreateFailure()
     {
@@ -106,7 +107,7 @@ sealed class ConnectForm : Form
     readonly ComboBox rate = new() { DropDownStyle=ComboBoxStyle.DropDownList };
     readonly CheckBox viewOnly = new() { Text="仅查看", AutoSize=true };
     readonly CheckBox suppress = new() { Text="登录时跳过常规自启动项", Checked=true, AutoSize=true };
-    readonly CheckBox audio = new() { Text="登录和结束时检查主桌面声音（轻声测试）", AutoSize=true };
+    readonly CheckBox audio = new() { Text="注销后检查主桌面声音，仍失声时自动重启 Windows Audio", AutoSize=true };
     readonly TextBox password = new() { UseSystemPasswordChar=true, PlaceholderText="当前 Windows 账户密码（非 PIN）" };
     readonly Button connect = new() { Text="连接桌面" };
     readonly Label status = new() { ForeColor=Color.Firebrick };
@@ -158,7 +159,9 @@ sealed class ConnectForm : Form
         Place(viewOnly,292,269,125);
         audio.Checked=options.CheckAudio;
         Place(audio,24,304,500);
-        status.Text="Full 可能占用音频。需要同时听主桌面声音时建议用 RDP。\n可在 F12 菜单安排结束后恢复，重启服务须先确认。";
+        status.Text=File.Exists(Path.Combine(Route.Root,"desktop-audio"))
+            ? "主桌面自动转播。安装、更新或恢复时会短暂中断音频。\n两边可在音量合成器调节各自的 AlongDesk 条目，音箱总音量共享。"
+            : "主桌面使用原生播放，Full 登录时可能失声。\n恢复声音时会短暂中断播放和录音。";
         if(options.TestMode)status.Text+="\n只读测试锁定自启动抑制和仅查看，可在预览菜单启动三模式检查。";
         Place(status,24,346,512,88);
         var cancel = new Button { Text="取消" };
@@ -253,11 +256,14 @@ sealed class ConnectForm : Form
             File.WriteAllText(Path.Combine(Route.Root,"input.mode"),
                 options.TestMode?"test":readOnly?"view":"interactive");
             Route.Note("host.log",$"testMode={options.TestMode} suppressStartup={skipStartup} viewOnly={readOnly}");
+            if(File.Exists(Path.Combine(Route.Root,"desktop-audio")))
+                status.Text="正在连接主桌面音量合成器和会话 0 播放服务…";
+            await using var speaker=await DesktopSpeaker.StartAsync(Route.Root,message=>Route.Note("host.log",message));
+            status.Text="正在创建 Full 会话，等待第二桌面就绪…";
             using var pipe=Route.Listen();
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(80));
             var handshake=Route.Accept(pipe,timeout.Token);
             Task<int>? lifetime=null;
-            var recovery=new AudioRecovery();
             StartupSuppression? startup=null;
             void RestoreStartup()
             {
@@ -287,6 +293,7 @@ sealed class ConnectForm : Form
                     peer=await handshake;
                 }
                 timeout.Cancel();
+                speaker?.Attach(peer.Session);
                 // Give the shell a full suppression interval even on slow logins.
                 release.Change(TimeSpan.FromSeconds(45),Timeout.InfiniteTimeSpan);
                 Route.Note("host.log",$"connected session={peer.Session} readbackHz={peer.Hz} requested={requested}");
@@ -297,14 +304,8 @@ sealed class ConnectForm : Form
                         MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 }
                 finally { save=null; }
-                var channel=new Sender(pipe,new InputPolicy(options.TestMode,readOnly));
-                AudioReport? initial=null;
-                if(audio.Checked) {
-                    status.Text="正在检查主桌面声音…";
-                    initial=await ConsoleAudio.Measure("connected");
-                }
-                using var viewer=new ControlView(channel,peer.Session,hz,peer.Hz,requested,readOnly,options.TestMode,
-                    initial?.Silent==true,recovery);
+                var channel=new Sender(pipe,new InputPolicy(options.TestMode,readOnly),speaker);
+                using var viewer=new ControlView(channel,peer.Session,hz,peer.Hz,requested,readOnly,options.TestMode);
                 Hide();
                 await viewer.Run();
                 status.Text="等待会话退出并核对清理结果…";
@@ -325,12 +326,14 @@ sealed class ConnectForm : Form
                     {
                         Result=await lifetime;
                         Route.Note("host.log",$"serviceResult={Result}");
+                        // A playing relay masks loss of ordinary console output.
+                        if(speaker!=null)await speaker.DisposeAsync();
                         // A successful Windows login can affect audio even if the seat never connected.
-                        if((audio.Checked || recovery.Scheduled) && (handshake.IsCompletedSuccessfully ||
-                            Program.CreationRecord()?.StartsWith("create=1 ")==true)) {
+                        if(audio.Checked && (handshake.IsCompletedSuccessfully ||
+                            Program.BrokerRecord("create=1 ")!=null)) {
                             if(!Visible)Show();
-                            status.Text="正在复查主桌面声音…";
-                            if(Result==0)await ConsoleAudio.Inspect(this,"exit",recovery,automatic:true);
+                            status.Text="正在检查主桌面声音，必要时自动恢复…";
+                            if(Result==0 || Program.BrokerRecord("signedOut=1")!=null)await ConsoleAudio.Inspect(this,"exit");
                             else await ConsoleAudio.Measure("exit-unconfirmed");
                         }
                         if(Result!=0)

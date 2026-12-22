@@ -12,7 +12,7 @@ record struct Notice(Reply Kind, int Generation, int Value, int Error, int Input
     public int Session => Kind==Reply.Detached ? Value : 0;
 }
 
-// All commands and replies are five 32-bit words. A single writer owns each direction.
+// All commands and replies are five 32-bit words. Serialize capture and mixer replies.
 // The child writes its session and display rate before the first command.
 static class Route
 {
@@ -33,6 +33,8 @@ static class Route
     [DllImport("kernel32.dll")] static extern bool GetNamedPipeClientProcessId(nint pipe, out int pid);
     [DllImport("kernel32.dll")] static extern bool GetNamedPipeServerProcessId(nint pipe, out int pid);
     [DllImport("FullHost.dll")] internal static extern int WaitForDisplay(int session, out int hz);
+    [DllImport("FullHost.dll")] static extern nint StartFullMute(int session);
+    [DllImport("FullHost.dll")] static extern uint StopFullMute(nint monitor);
 
     public static NamedPipeServerStream Listen()
     {
@@ -64,8 +66,16 @@ static class Route
     {
         using var self = System.Diagnostics.Process.GetCurrentProcess();
         if (session <= 0 || self.SessionId != session || session == WTSGetActiveConsoleSessionId()) return 142;
+        nint audio = 0;
         try
         {
+            string device=Path.Combine(Root,"desktop-audio");
+            bool routed=File.Exists(device);
+            bool muted=!File.Exists(Path.Combine(Root,"keep-full-audio"));
+            if (!routed && muted) {
+                audio = StartFullMute(session);
+                Note("seat.log", audio == 0 ? "Full app mute unavailable" : "Full app mute enabled");
+            }
             var policy=File.ReadAllText(Path.Combine(Root,"input.mode")) switch
             {
                 "test" => new InputPolicy(true,true),
@@ -86,17 +96,23 @@ static class Route
                 hello.Write(hz);
             }
             Note("seat.log", $"session={session} display=2560x1440 hz={hz}");
+            using var mixer=routed ? new DesktopMixer(File.ReadAllText(device),"AlongDesk · Full",muted,
+                (gain,mute)=>Write(pipe,(int)Reply.Volume,BitConverter.SingleToInt32Bits(gain),mute),
+                message=>Note("seat.log",message)) : null;
             try { Timing.WriteInfo(Logs, "seat"); }
             catch (Exception e) { Note("seat.log", e.Message); }
             return new LocalSeat(pipe, session, policy).Run();
         }
         catch (Exception e) { Note("seat.log", e.ToString()); return 145; }
+        finally {
+            if (audio != 0) Note("seat.log", $"Full app mutes applied={StopFullMute(audio)}");
+        }
     }
 
     public static void Write(Stream pipe, int op, int a=0, int b=0, int c=0, int d=0)
     {
         Span<int> packet = stackalloc int[] { op, a, b, c, d };
-        pipe.Write(MemoryMarshal.AsBytes(packet));
+        lock(pipe)pipe.Write(MemoryMarshal.AsBytes(packet));
     }
 }
 
@@ -108,14 +124,14 @@ sealed class Sender
     public bool Broken { get; private set; }
 
     readonly InputPolicy policy;
-    public Sender(Stream pipe, InputPolicy policy)
+    public Sender(Stream pipe, InputPolicy policy, DesktopSpeaker? speaker)
     {
         this.policy=policy;
         this.pipe = pipe;
-        Reader = Task.Factory.StartNew(Read, TaskCreationOptions.LongRunning);
+        Reader = Task.Factory.StartNew(()=>Read(speaker), TaskCreationOptions.LongRunning);
     }
 
-    void Read()
+    void Read(DesktopSpeaker? speaker)
     {
         Span<int> p = stackalloc int[5];
         try
@@ -123,6 +139,11 @@ sealed class Sender
             while (true)
             {
                 pipe.ReadExactly(MemoryMarshal.AsBytes(p));
+                // This authenticated peer can only adjust its own desktop.
+                if ((Reply)p[0]==Reply.Volume) {
+                    speaker?.FullVolume(BitConverter.Int32BitsToSingle(p[1]),p[2]);
+                    continue;
+                }
                 Notices.Enqueue(new((Reply)p[0], p[1], p[2], p[3], p[4]));
             }
         }

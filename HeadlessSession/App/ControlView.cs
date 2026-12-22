@@ -48,8 +48,7 @@ sealed partial class ControlView : Form, IMessageFilter
         _ => requested==CaptureMode.Auto ? $"自动 → {engine}" : $"手选 {engine}"
     };
 
-    public ControlView(Sender output,int id,int targetHz,int actualHz,CaptureMode mode,bool readOnly,bool testMode,bool silent,
-        AudioRecovery recovery)
+    public ControlView(Sender output,int id,int targetHz,int actualHz,CaptureMode mode,bool readOnly,bool testMode)
     {
         channel=output;
         session=id;
@@ -86,15 +85,11 @@ sealed partial class ControlView : Form, IMessageFilter
         ClientSizeChanged+=(_,_)=>{ LayoutView(); if(WindowState==FormWindowState.Minimized)Release(); };
         DpiChanged+=(_,_)=>LayoutView();
         Deactivate+=(_,_)=>Release();
-        Shown+=(_,_)=>{
-            LayoutView(); poll.Start(); Attach();
-            if(silent)tray.ShowBalloonTip(5000,"主桌面没有声音",
-                "按 F12 打开声音检查，可安排在结束第二桌面后恢复。仅断开预览无效。",ToolTipIcon.Warning);
-        };
+        Shown+=(_,_)=>{ LayoutView(); poll.Start(); Attach(); };
         poll.Tick+=(_,_)=>{ TickDisplay(); if(!closing && !asking)TickCheck(); };
         FormClosing+=ClosingView;
         FormClosed+=(_,_)=>done.TrySetResult();
-        ConfigureMenu(recovery);
+        ConfigureMenu();
         RefreshTitle();
     }
 
@@ -116,7 +111,7 @@ sealed partial class ControlView : Form, IMessageFilter
         offline.Location=new Point(Math.Max(0,(ClientSize.Width-offline.Width)/2),Math.Max(0,(ClientSize.Height-offline.Height)/2));
     }
 
-    void ConfigureMenu(AudioRecovery recovery)
+    void ConfigureMenu()
     {
         modeItem.Enabled=false;
         menu.Items.Add(modeItem);
@@ -129,7 +124,7 @@ sealed partial class ControlView : Form, IMessageFilter
             asking=true;
             Release();
             RestoreWindow();
-            try { await ConsoleAudio.Inspect(this,"viewer",recovery); }
+            try { await ConsoleAudio.Inspect(this,"viewer"); }
             finally { asking=false; }
         });
         if(testMode)AddCheckMenu();
@@ -162,7 +157,6 @@ sealed partial class ControlView : Form, IMessageFilter
             linkItem.Text=state==State.Detached?"重连原桌面":"断开预览（保留应用）";
             linkItem.Enabled=state!=State.Detaching && check==null;
             sound.Enabled=check==null;
-            sound.Text=recovery.Scheduled?"取消结束后的声音恢复":"检查主桌面声音并安排恢复…";
             UpdateCheckMenu();
             actions.Enabled=!viewOnly && state==State.Showing;
         };

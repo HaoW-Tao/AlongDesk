@@ -2,7 +2,7 @@ namespace AlongDesk;
 
 enum CaptureMode { Auto, DXGI, WGC }
 enum Command { Start=1, Move, Button, Wheel, Key, Release, Detach, Stop, SetViewOnly }
-enum Reply { Engine=1, Failed, Detached }
+enum Reply { Engine=1, Failed, Detached, Volume }
 
 internal sealed record LaunchOptions(CaptureMode Capture, int Hz, bool ViewOnly, bool AutoConnect, bool TestMode, bool CheckAudio)
 {

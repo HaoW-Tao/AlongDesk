@@ -24,22 +24,3 @@ internal record AudioReport(string Status,float AppPeak,float OutputPeak,float V
     public static AudioReport Parse(string json) =>
         JsonSerializer.Deserialize<AudioReport>(json,JsonSerializerOptions.Web) ?? throw new InvalidDataException();
 }
-
-// Per-login consent, never persisted or reused for a different set of services.
-internal sealed class AudioRecovery
-{
-    string[]? approved;
-    public bool Scheduled => approved!=null;
-    public void Schedule(AudioReport report)
-    {
-        if(report.Silent)approved=[..report.Dependents];
-    }
-    public void Cancel() => approved=null;
-    public string[]? Take(AudioReport? report)
-    {
-        var services=approved;
-        approved=null;
-        return services!=null && report?.CanRepair==true && report.Dependents.All(services.Contains)
-            ? services : null;
-    }
-}

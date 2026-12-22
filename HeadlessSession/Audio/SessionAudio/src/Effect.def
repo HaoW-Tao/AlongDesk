@@ -1,0 +1,4 @@
+LIBRARY SessionEffect
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

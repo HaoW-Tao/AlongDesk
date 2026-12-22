@@ -5,6 +5,27 @@ using AlongDesk;
 static class Checks
 {
     static int checks;
+    static async Task SpeakerChecks()
+    {
+        string key=Guid.NewGuid().ToString("N");
+        var dir=Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"speaker-"+key));
+        var file=Path.Combine(dir.FullName,"desktop-audio");
+        try
+        {
+            Expect(await DesktopSpeaker.StartAsync(dir.FullName,_=>{})==null,"native audio opt-out");
+            File.WriteAllText(file,"1");
+            bool blocked=false;
+            try { await DesktopSpeaker.StartAsync(dir.FullName,_=>{}); }
+            catch(InvalidOperationException){blocked=true;}
+            Expect(blocked,"missing staged installer fails before login");
+            foreach(float level in new[]{0f,0.5f,1f})
+                Expect(DesktopSpeaker.ValidVolume(level,0) && DesktopSpeaker.ValidVolume(level,1),"mixer gain and mute");
+            foreach(float level in new[]{-1f,1.1f,float.NaN,float.PositiveInfinity})
+                Expect(!DesktopSpeaker.ValidVolume(level,0),"invalid mixer gain");
+            Expect(!DesktopSpeaker.ValidVolume(0.5f,2),"invalid mute");
+        }
+        finally {File.Delete(file);dir.Delete();}
+    }
     static void Expect(bool condition, string description)
     {
         if(!condition)throw new InvalidOperationException(description);
@@ -158,26 +179,15 @@ static class Checks
         Expect(audio.CanRepair && audio.Dependents.SequenceEqual(["LightingService"]),"show affected service");
         var active=audio with {HeadlessSessionId=2};
         Expect(active.Silent && !active.CanRepair,"defer during Full even after detaching");
-        var recovery=new AudioRecovery();
-        recovery.Schedule(active);
-        Expect(recovery.Scheduled && recovery.Take(active)==null,"no early restart");
-        recovery.Schedule(active);
-        Expect(recovery.Take(audio)!.SequenceEqual(["LightingService"]) && !recovery.Scheduled,"accept after sign-out");
-        Expect(recovery.Take(audio)==null,"one shot consent");
-        recovery.Schedule(active);
-        Expect(recovery.Take(audio with {Dependents=["LightingService","NewService"]})==null,"new service needs approval");
-        recovery.Schedule(active);
-        recovery.Cancel();
-        Expect(recovery.Take(audio)==null,"cancellation");
+        Expect(!(audio with {RestoreFailed=["Example"]}).CanRepair,"no retry after a failed service restoration");
         foreach(string status in new[]{"muted","unknown","output","approvalRequired","error","deferred"}) {
             Expect(!(audio with {Status=status}).CanRepair,"never restart on "+status);
-            recovery.Schedule(active);
-            Expect(recovery.Take(audio with {Status=status})==null,"cancel pending recovery on "+status);
         }
         Expect(!(audio with {Restarted=true}).CanRepair,"no restart loop");
         Expect((audio with {RestoreFailed=["Example"]}).Details.Contains("Example"),"report failed restoration");
         OptionsAndInput();
         StartupCases();
+        SpeakerChecks().GetAwaiter().GetResult();
         InputState();
         CredentialCases();
         Expect(CheckPreview(),"three attachments");

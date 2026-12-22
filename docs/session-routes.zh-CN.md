@@ -15,7 +15,9 @@
 
 **Full 登录可能导致主桌面失声，注销后仍可能持续。** 创建时使用 Windows 实验接口、管理员权限、临时服务和临时显示设置。两条路线共用账户目录，临时抑制启动项时建议错开登录。结束任一会话前请保存工作。[Full 使用指南](../HeadlessSession/README.zh-CN.md)介绍接管和恢复方法。
 
-`HeadlessSession\out\ConsoleAudio.exe check` 无需登录即可检查主桌面声音。Full 默认在连接成功和结束时检测，传 `-SkipAudioCheck` 可关闭这两次检查。Full 存续期间，本机实测即使重启 Windows Audio 也会重新选中 Full。若同时需要主桌面声音，建议选 RDP。可在 F12 菜单确认[注销后恢复](../HeadlessSession/README.zh-CN.md#主桌面声音)，仅断开预览或隐藏无法释放会话。RDP 声音重定向和音频采样设置不变。
+用 `HeadlessSession\out\ConsoleAudio.exe check` 可在登录前检测主桌面输出。确认 Full 注销后，管理端默认停止转播并[自动检查和恢复声音](../HeadlessSession/README.zh-CN.md#主桌面声音)。确认仍失声时会重启 Windows Audio 并恢复原有依赖，短暂中断播放和录音。`-SkipAudioCheck` 可关闭。隐藏和断开预览仍保留 Full。RDP 音频行为不变。
+
+连接 Full 时，[跨会话音频路由](../HeadlessSession/docs/audio-relay.zh-CN.md) 自动接入主桌面已有和新开的兼容共享播放流。Full 默认整体静音。两边分别在 Windows 音量合成器中调节 **AlongDesk · 主桌面** 和 **AlongDesk · Full**，各应用音量照常调节，音箱总音量共享。首次安装和更新会短暂重启 Windows Audio。`Open.ps1 -KeepFullAudio` 让 Full 启动时出声，`-NativeMainAudio` 跳过转播。
 
 工具栏只打开 Full 连接页，不自动登录，也不改变 RDP 控制目标。`--full` 单独使用。预选捕获方式和刷新率可运行 `powershell.exe -NoProfile -File .\HeadlessSession\Open.ps1 -Capture WGC -Hz 120 -ViewOnly`。锁定仅查看的实测使用 `-TestMode`。`session.*`、`computer.*` 和 `host.quit` 始终指向 RDP，无法操作或结束 Full。两种路线不会自动互切。
 

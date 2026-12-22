@@ -6,6 +6,8 @@ $full = Join-Path $root 'HeadlessSession'
 foreach ($name in @('AlongDesk.exe','alongdeskctl.exe','alongdesk-worker.exe','alongdesk-mcp.exe',
     'AlongDesk.Preview.dll','sdk/AlongDesk.Client.dll','runtime/host/fxr','HeadlessSession/Open.ps1',
     'HeadlessSession/Open Desktop.cmd','HeadlessSession/Connect Directly.cmd','HeadlessSession/View Only Test.cmd',
+    'HeadlessSession/Play Audio.cmd','HeadlessSession/Audio/Play.ps1',
+    'HeadlessSession/Audio/InstallDesktopAudio.ps1',
     'docs/session-routes.md','docs/session-routes.zh-CN.md','HeadlessSession/README.zh-CN.md')) {
     if (!(Test-Path -LiteralPath (Join-Path $root $name))) { throw "Missing $name" }
 }
@@ -14,8 +16,10 @@ foreach ($name in 'Private','Runs','App','native','tests') {
 }
 $files = @('HeadlessSession.exe','HeadlessSession.dll','HeadlessSession.deps.json',
     'HeadlessSession.runtimeconfig.json','FullBroker.exe','FullHost.dll','Desk2K.dll','ConsoleAudio.exe')
-$diff = Compare-Object $files @(Get-ChildItem -LiteralPath "$full/out" -Name)
+$diff = Compare-Object ($files + 'Audio') @(Get-ChildItem -LiteralPath "$full/out" -Name)
 if ($diff) { throw "Unexpected Full payload: $($diff.InputObject)" }
+$diff = Compare-Object @('AudioRelay.exe','AlongDeskTap.dll','SessionAudio.dll','SessionSetup.exe','SessionEffect.dll') @(Get-ChildItem -LiteralPath "$full/out/Audio" -Name)
+if ($diff) { throw "Unexpected audio payload: $($diff.InputObject)" }
 $description = & "$root/alongdeskctl.exe" computer.describe | ConvertFrom-Json
 if ($LASTEXITCODE -or !$description.ok -or $description.result.computerProtocol -ne 1) { throw 'CLI probe failed' }
 
@@ -25,6 +29,7 @@ $work = Join-Path $probe ('Runs/Full-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 try {
     foreach ($name in $files) { Copy-Item -LiteralPath "$full/out/$name" -Destination $work }
+    Copy-Item -LiteralPath "$full/out/Audio/SessionAudio.dll" -Destination $work
     $p = Start-Process -FilePath "$work/HeadlessSession.exe" -ArgumentList '--check-support' -WorkingDirectory $work -WindowStyle Hidden -PassThru -Wait
     # CI may be outside the active console (60) or have no experimental WTS exports (30/31).
     if ($p.ExitCode -notin 0,30,31,60) { throw "Full runtime probe failed: $($p.ExitCode)" }

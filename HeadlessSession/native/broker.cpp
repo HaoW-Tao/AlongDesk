@@ -93,6 +93,21 @@ struct DefaultIdentity {
 #include "login.hpp"
 
 #ifdef FULL_HOST
+#include "../Audio/FullMute.hpp"
+// The opt-out mode has no system effect. Only that mode uses per-app muting.
+extern "C" __declspec(dllexport) along_audio::FullMute* WINAPI StartFullMute(DWORD login) {
+    try {
+        auto monitor = std::make_unique<along_audio::FullMute>(login);
+        if (monitor->start()) return monitor.release();
+    } catch (...) {}
+    return nullptr;
+}
+extern "C" __declspec(dllexport) UINT WINAPI StopFullMute(along_audio::FullMute* monitor) {
+    if (!monitor) return 0;
+    auto count = monitor->changed.load();
+    delete monitor;
+    return count;
+}
 #define API extern "C" __declspec(dllexport) int WINAPI
 API CheckFullSupport(){
     if(!selfSession()||selfSession()!=WTSGetActiveConsoleSessionId())return 60;
@@ -183,6 +198,8 @@ API RunDesktop(PendingLogin* prepared){
     return rc;
 }
 #else
+#include "../Audio/SessionAudio/include/session_audio.h"
+#include <fstream>
 static bool snapshot(const char* stage, vector<DWORD>& ids) {
     WTS_SESSION_INFOW *all=nullptr; DWORD n=0;
     if(!WTSEnumerateSessionsW(nullptr,0,1,&all,&n)) {printf("enumError=%lu\n",GetLastError()); return false;}
@@ -246,6 +263,17 @@ static int run(PCWSTR nonce){
     const auto console=WTSGetActiveConsoleSessionId();
     vector<DWORD> before,now;
     if(!console||console==MAXDWORD||!snapshot("before",before)||!contains(before,console))return 44;
+    unique_ptr<SA_Receiver,decltype(&SA_StopReceiver)> receiver(nullptr,SA_StopReceiver);
+    auto dir=directory();
+    if(GetFileAttributesW((dir+L"desktop-audio").c_str())!=INVALID_FILE_ATTRIBUTES){
+        wstring device;
+        if(!getline(wifstream((dir+L"desktop-audio").c_str()),device) || device.empty())return 130;
+        SA_Receiver* stream=nullptr;
+        auto hr=SA_StartReceiver(device.c_str(),5000,&stream);
+        printf("audioReceiver=0x%08lx\n",hr);
+        if(FAILED(hr))return 130;
+        receiver.reset(stream);
+    }
     console_login::Request request;
     if(!request.read(nonce,console))return 39;
     full::Params p{};
@@ -265,13 +293,15 @@ static int run(PCWSTR nonce){
     if(!ok)return 32;
     const auto id=static_cast<DWORD>(sid);
     if(sid<=0||id==console||contains(before,id)||id==WTSGetActiveConsoleSessionId())return 33;
+    // Publish only the verified new login, before waiting for the display and seat.
+    if(receiver)ofstream((dir+L"full.id").c_str())<<id;
     Sleep(1800);
     const auto createdAt=logonTime(id);
     int worker=96;
     if(snapshot("created",now)&&contains(now,id)&&console==WTSGetActiveConsoleSessionId())
         worker=launchSeat(id);
     if(!snapshot("exit",now))return 35;
-    if(!contains(now,id))return worker;
+    if(!contains(now,id)){printf("signedOut=1\n");return worker;}
     if(id==WTSGetActiveConsoleSessionId())return 34;
     if(createdAt && logonTime(id)!=createdAt){
         printf("logonTimeMismatch=1\n");
@@ -282,7 +312,7 @@ static int run(PCWSTR nonce){
     for(int i=0;i<40;i++){
         Sleep(500);
         if(!snapshot("cleanup",now))return 35;
-        if(!contains(now,id))return worker;
+        if(!contains(now,id)){printf("signedOut=1\n");return worker;}
     }
     return 36;
 }
@@ -294,7 +324,9 @@ static DWORD tryServiceCall(PCWSTR nonce){
     FILE* log=nullptr;
     if(_wfreopen_s(&log,(directory()+L"broker.log").c_str(),L"wx",stdout)||!log)return 43;
     setvbuf(stdout,nullptr,_IONBF,0);
-    int result=run(nonce);
+    auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    int result=FAILED(com)?130:run(nonce);
+    if(SUCCEEDED(com))CoUninitialize();
     printf("serviceResult=%d\n",result);
     fclose(log);
     return result;

@@ -4,15 +4,15 @@
 
 This is the experimental manual viewer in [AlongDesk](../README.md). Open the bundled connection dialog from **Full desktop (experimental)…** or `AlongDesk.exe --full`. Automation stays on RDP. The integrated build passed offline checks. A separate live Full login tested audio. The complete viewer workflow still needs validation.
 
-> **Main audio loss can persist after sign-out.** Choose **检查主桌面声音…** on the connection page or in the F12 menu. The viewer asks before restarting services.
+> **Automatic audio recovery is on by default.** A Windows Audio restart briefly interrupts playback and recording if the console is still silent after Full signs out.
 
 ## Main desktop audio
 
-By default the manager checks after a successful connection and at exit. Clear the checkbox or pass `-SkipAudioCheck` to `Open.ps1` to disable both checks. The viewer warns on a silent result after login. In the [live test](docs/testing.md#live-audio-evidence), restarting Windows Audio during Full selected Full again. Use RDP if uninterrupted console audio is important. Manual checks work without login. Each sample plays a quiet half-second tone and reads meters without recording, switching devices or changing volume or mute. The manager writes results to `host.log`.
+Full [relays compatible shared playback](docs/audio-relay.md) from existing and new console apps. In the Windows volume mixer on each desktop, use **AlongDesk · 主桌面** or **AlongDesk · Full** for that desktop and the usual app entries for individual levels. Full starts muted as a group. The speaker master is shared. Setup and updates briefly restart Windows Audio. Use `Open.ps1 -KeepFullAudio` to start Full unmuted or `-NativeMainAudio` to skip routing.
 
-1. In the F12 or tray menu, choose **检查主桌面声音并安排恢复…**. After two silent measurements, review affected services and approve recovery for this sign-out. The same menu can cancel it. Consent stays in memory for this login only. Manual scheduling works even when automatic probes are off.
-2. Save work and choose **结束第二桌面**. Hiding and detaching leave Full running. After a normal exit the manager checks again. It uses prior consent only if silence persists, no other Full session is detected and all running dependents were approved. It skips a recovered device and asks if new dependencies appear or no consent was given.
-3. If cleanup is uncertain, confirm Full has ended before checking again from the connection dialog. Recovery never signs out other desktops.
+The default sign-out option waits for confirmed sign-out, stops the relay and plays a quiet probe. When the test stream has a signal but the same device is silent on two checks, the manager verifies that no Full session remains. It rechecks, restarts Windows Audio if necessary, restores its previously running dependents and tests again. Normal output, mute or zero volume skips the restart. The check leaves the device and volume settings alone and logs to `host.log`.
+
+Clear the checkbox or pass `Open.ps1 -SkipAudioCheck` to skip automatic checking and recovery. Hiding or detaching keeps Full alive. The in-session viewer check is read-only. After an abnormal exit, confirm sign-out and select **检查主桌面声音…** on the connection page. Manual repair asks before restarting services.
 
 The standalone helper below emits one JSON line. `check` works without elevation. `repair` requires elevation and explicit restart approval. It checks the signal again and needs a separate authorization for each running dependent service. Use the second command only if `dependents` includes `LightingService` and its restart was approved. Omit `--allow-dependent` when there are no running dependents.
 

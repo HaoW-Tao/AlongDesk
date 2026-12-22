@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../App/AudioReport.cs" />
+    <Compile Include="../App/DesktopSpeaker.cs" />
     <Compile Include="../App/FullCredentials.cs;../App/LaunchOptions.cs;../App/PreviewCheck.cs;../App/SessionInput.cs;../App/StartupApproval.cs" />
   </ItemGroup>
 </Project>
