@@ -5,7 +5,8 @@ using static AlongDesk.ComputerProtocol;
 namespace AlongDesk;
 
 // One registered Worker per child, whether the owner uses the SDK, Bridge, MCP, or short CLI calls.
-internal sealed class ComputerSessions(uint hostId, string instanceId, string workerPath, Func<string, bool> releaseRdp, Action? onChanged = null)
+internal sealed class ComputerSessions(uint hostId, string instanceId, string workerPath, Func<string, Task<bool>> releaseForwarded, Action? onChanged = null,
+    Func<SessionIdentity?>? currentLogin = null)
 {
     private readonly object _gate = new();
     private readonly List<ComputerSession> _history = [];
@@ -80,7 +81,7 @@ internal sealed class ComputerSessions(uint hostId, string instanceId, string wo
             p.Only("_connection");
             var snapshot = await new PipeClient(hostId).CallAsync("session.status", new { }, cancellation);
             return Json(new { computerProtocol = ComputerProtocol.Version, computerFeatures = ComputerProtocol.AllFeatures, instanceId, ready = snapshot.Flag("ready"),
-                connected = snapshot.Flag("connected"), hostDesktop = snapshot.Text("hostDesktop"),
+                connected = snapshot.Flag("connected"), sessionRoute = snapshot.Text("sessionRoute") ?? "rdp", hostDesktop = snapshot.Text("hostDesktop"),
                 hostDesktopInteractive = snapshot.Flag("hostDesktopInteractive"), childSessionId = snapshot.Field("childSessionId"),
                 occupied = State != null || snapshot.Field("worker")?.Field("worker") != null,
                 takeoverActive = snapshot.Field("viewer")?.Flag("takeoverActive") == true,
@@ -91,10 +92,15 @@ internal sealed class ComputerSessions(uint hostId, string instanceId, string wo
         {
             if (method == "computer.open")
             {
-                p.Only("_instance", "_child", "_connection", "openRequestId", "idleSeconds", "timeoutSeconds", "defaultTransport", "inputMethod", "allowedExecutables");
+                p.Only("route", "_generation", "_instance", "_child", "_connection", "openRequestId", "idleSeconds", "timeoutSeconds", "defaultTransport", "inputMethod", "allowedExecutables");
                 string[] paths = ValidateOpen(p);
                 if (_shutdown || p.Text("_instance") != instanceId || p.Field("_child")?.GetUInt32() is not uint child)
                     throw new ApiException("session_changed", "Host or child session changed.");
+                var login = currentLogin?.Invoke();
+                if (currentLogin != null && (login?.SessionId != child ||
+                    p.Field("_generation") is { } generation && generation.GetGuid() != login.Generation))
+                    throw SessionCoordinator.Changed();
+                Protocol.RequireRoute(Protocol.Route(p), login?.Route);
                 if (_takeover) throw new ApiException("busy", "User takeover is active.");
                 string hash = Digest(p, "timeoutSeconds", "_connection");
                 var existing = _history.Find(x => x.OpenId == openId);
@@ -112,7 +118,7 @@ internal sealed class ComputerSessions(uint hostId, string instanceId, string wo
                     peer = new(process.Id, process.StartTime.ToUniversalTime().Ticks, hostId);
                     if (!peer.IsAlive()) throw new ApiException("session_changed", "MCP owner exited.");
                 }
-                session = new(hostId, instanceId, child, workerPath, paths, p, hash, peer, releaseRdp, Retire);
+                session = new(hostId, instanceId, child, workerPath, paths, p, hash, peer, releaseForwarded, Retire, login);
                 _history.Add(session);
                 _current = session;
                 session.Start();

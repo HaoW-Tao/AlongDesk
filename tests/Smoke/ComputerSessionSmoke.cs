@@ -21,8 +21,13 @@ internal static class ComputerSessionSmoke
 
     public static async Task RunAsync()
     {
+        foreach (var route in SessionCoordinator.Routes) await RunAsync(route);
+    }
+
+    private static async Task RunAsync(string route)
+    {
         using CancellationTokenSource limit = new(TimeSpan.FromSeconds(45));
-        using MockHost mock = new();
+        using MockHost mock = new() { Route = route };
         int releases = 0, stateNotifications = 0;
         bool allowRelease = true;
         string? releaseChannel = null;
@@ -31,8 +36,8 @@ internal static class ComputerSessionSmoke
             Check(channel.StartsWith(Protocol.WorkerChannelPrefix), "RDP cleanup used the wrong channel.");
             releases++;
             releaseChannel = channel;
-            return allowRelease;
-        }, () => Interlocked.Increment(ref stateNotifications));
+            return Task.FromResult(allowRelease);
+        }, () => Interlocked.Increment(ref stateNotifications), () => mock.Login);
         mock.ComputerEndpoint = sessions.DispatchAsync;
         const string window = "fixture:window";
         var bounds = new { x = 20, y = 30, width = 400, height = 240 };
@@ -70,7 +75,7 @@ internal static class ComputerSessionSmoke
         Task server = mock.RunAsync();
         Task<JsonElement> Call(string method, object p) => new PipeClient(mock.HostId).CallAsync(method, p, limit.Token);
         Task<JsonElement> Open(string id, int idle = 900) => Call("computer.open",
-            new { openRequestId = id, idleSeconds = idle, _instance = mock.InstanceId, _child = mock.ChildId });
+            new { openRequestId = id, route, _generation = mock.Generation, idleSeconds = idle, _instance = mock.InstanceId, _child = mock.ChildId });
         try
         {
             Check(!(await Call("computer.status", new { })).Flag("occupied"), "Initial status started a Worker.");
@@ -91,6 +96,7 @@ internal static class ComputerSessionSmoke
                 "Missing managed handshake must reject the Worker.");
             mock.OmitManagedHandshake = false;
             var opening = await Open("first");
+            Check(opening.Text("sessionRoute") == route, "Wrong computer route");
             Check(opening.Text("state") == "ready" && mock.LastLaunchManaged && opening.Flag("viewerProtected"), $"Open failed: {opening}");
             Check(opening.Flag("inputReleased") && opening.Field("input")?.Field("held")?.GetArrayLength() == 0,
                 "Initial status must reflect the live Worker handshake.");
@@ -330,7 +336,7 @@ internal static class ComputerSessionSmoke
         ComputerSession? session = null;
         ProcessIdentity peer = ProcessIdentity.Current();
         ComputerSession Create(JsonElement p) => new(mock.HostId, mock.InstanceId, mock.ChildId, Environment.ProcessPath!, [],
-            p, Digest(p), peer, _ => true, _ => { });
+            p, Digest(p), peer, _ => Task.FromResult(true), _ => { }, mock.Login);
         async Task<JsonElement> Gateway(uint hostId, string method, JsonElement p, string? connection, CancellationToken ct)
         {
             Check(hostId == mock.HostId && !string.IsNullOrEmpty(connection), "Missing MCP transport identity.");

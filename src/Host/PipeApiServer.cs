@@ -107,7 +107,8 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
                         throw new ArgumentException("请求需要 id、method 和对象类型的 params。");
                     if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint callerSessionId))
                         throw new Win32Exception(Marshal.GetLastWin32Error());
-                    if (method.StartsWith("computer.", StringComparison.Ordinal) ||
+                    if (method is "input.forward" or "worker.register" or "worker.unregister" ||
+                        method.StartsWith("computer.", StringComparison.Ordinal) ||
                         method == "session.status" && request.Params.TryGetProperty("previewChannel", out _))
                     {
                         if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid))

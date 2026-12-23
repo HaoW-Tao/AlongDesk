@@ -8,13 +8,15 @@ internal sealed class WorkerLoop(WorkerOptions options)
     private readonly PipeClient _host = new(options.HostSessionId);
     private readonly string _workerId = options.Channel[Protocol.WorkerChannelPrefix.Length..];
     private long _lastHostCheckTick;
+    private string? _route;
+    private Guid? _generation;
 
     public async Task RunAsync()
     {
         using CancellationTokenSource lifetime = new();
         CancellationTokenSource active = new();
         await CheckHostAsync(lifetime.Token, allowCached: false);
-        using DesktopActions actions = new(options);
+        using DesktopActions actions = new(options) { SessionRoute = _route!, SessionGeneration = _generation };
         object captureSupport = WindowCapture.Support();
         SemaphoreSlim dispatchLock = new(1);
         Task? running = null;
@@ -45,20 +47,21 @@ internal sealed class WorkerLoop(WorkerOptions options)
             inputReleased = running is not { IsCompleted: false } && actions.InputReleased,
             activeMethod = running is { IsCompleted: false } ? activeMethod : null,
             allowAnyExecutable = options.AllowAnyExecutable,
-            defaultTransport = options.DefaultTransport,
+            sessionRoute = _route, defaultTransport = options.DefaultTransport,
             directPipe = Protocol.WorkerPipeName(_workerId),
             methods = Capabilities.WorkerMethods, windowCapture = captureSupport,
             frameStream = actions.FrameStatus,
             recorder = actions.RecorderStatus,
             input = actions.InputStatus,
-            inputTransports = new { sendInput = "keyboard_mouse_unicode", rdp = "keyboard_scan_code_absolute_mouse_vertical_wheel" },
+            inputTransports = new { sendInput = "keyboard_mouse_unicode", rdp = "keyboard_scan_code_absolute_mouse_vertical_wheel",
+                effectiveRdp = _route == "full" ? "sendInput" : "rdp", batchReceipts = _route == "full" },
             limits = new { processRecords = ProcessTracker.Capacity, elementNodes = ElementReader.MaxNodes,
                 elementDepth = ElementReader.MaxDepth, clipboardCharacters = TextClipboard.MaxCharacters },
             applicationsPreserved = true }, status: true);
 
         async Task PublishAsync(bool isPaused) => await CallAsync("worker.register", ManagedInfo(new
         {
-            channel = options.Channel, process = ProcessIdentity.Current(), owner = options.Owner,
+            sessionGeneration = _generation, channel = options.Channel, process = ProcessIdentity.Current(), owner = options.Owner,
             paused = isPaused, inputReleased = actions.InputReleased,
             allowAnyExecutable = options.AllowAnyExecutable, directPipe = Protocol.WorkerPipeName(_workerId)
         }), lifetime.Token);
@@ -285,12 +288,17 @@ internal sealed class WorkerLoop(WorkerOptions options)
     {
         if (allowCached && Environment.TickCount64 - Volatile.Read(ref _lastHostCheckTick) < 1000) return;
         JsonElement state = await CallAsync("session.status", new { }, cancellation);
-        if (state.GetProperty("instanceId").GetString() != options.InstanceId ||
+        string route = state.TryGetProperty("sessionRoute", out var r) ? r.GetString()! : "rdp";
+        Guid? generation = state.TryGetProperty("sessionGeneration", out var g) && g.ValueKind == JsonValueKind.String ? g.GetGuid() : null;
+        if (_route != null && (_route != route || generation != _generation) ||
+            state.GetProperty("instanceId").GetString() != options.InstanceId ||
             state.GetProperty("childSessionId").ValueKind != JsonValueKind.Number ||
             state.GetProperty("childSessionId").GetUInt32() != options.SessionId)
             throw new ApiException("session_changed", "宿主或子会话已变化，执行器已停止。");
         if (!state.GetProperty("ready").GetBoolean())
             throw new ApiException("not_ready", "连接未就绪或已断开，执行器已停止。");
+        _route ??= route;
+        _generation ??= generation;
         if (options.ManagedComputer && method != null) ManagedWorker.CheckRegistration(state, options.Channel, method);
         Volatile.Write(ref _lastHostCheckTick, Environment.TickCount64);
     }

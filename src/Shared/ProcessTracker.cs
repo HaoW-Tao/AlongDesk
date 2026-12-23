@@ -6,7 +6,7 @@ namespace AlongDesk;
 internal sealed class ProcessTracker : IDisposable
 {
     public const int Capacity = 128;
-    private sealed record Entry(string Token, int Id, long StartedAt, Task<int> Exit);
+    private sealed record Entry(string Token, int Id, long StartedAt, Task<int> Exit, Action? VerifyLogin);
     private readonly Dictionary<string, Entry> _entries = new();
     private readonly object _sync = new();
     private readonly CancellationTokenSource _stop = new();
@@ -30,16 +30,16 @@ internal sealed class ProcessTracker : IDisposable
         catch { process.Dispose(); throw; }
     }
 
-    public object Track(Process process, uint sessionId)
+    public object Track(Process process, uint sessionId, Action? verifyLogin = null)
     {
         _ = process.Handle;
         int id = process.Id;
         long startedAt = process.StartTime.ToUniversalTime().Ticks;
-        return Add(new(Guid.NewGuid().ToString("N"), id, startedAt, WatchAsync(process)), sessionId);
+        return Add(new(Guid.NewGuid().ToString("N"), id, startedAt, WatchAsync(process), verifyLogin), sessionId);
     }
 
-    public object TrackExited(int processId, long startedAt, int exitCode, uint sessionId) =>
-        Add(new(Guid.NewGuid().ToString("N"), processId, startedAt, Task.FromResult(exitCode)), sessionId);
+    public object TrackExited(int processId, long startedAt, int exitCode, uint sessionId, Action? verifyLogin = null) =>
+        Add(new(Guid.NewGuid().ToString("N"), processId, startedAt, Task.FromResult(exitCode), verifyLogin), sessionId);
 
     private object Add(Entry entry, uint sessionId)
     {
@@ -64,6 +64,7 @@ internal sealed class ProcessTracker : IDisposable
         Entry? entry;
         lock (_sync) _entries.TryGetValue(token, out entry);
         if (entry is null) return new { processToken = token, state = "unknown", reason = "not_tracked_or_evicted", timedOut = false };
+        entry.VerifyLogin?.Invoke();
         bool timedOut = false;
         if (wait)
         {
@@ -71,6 +72,7 @@ internal sealed class ProcessTracker : IDisposable
             if (seconds is < 1 or > 90) throw new ArgumentException("timeoutSeconds: 1..90.");
             try { await entry.Exit.WaitAsync(TimeSpan.FromSeconds(seconds), cancellation).ConfigureAwait(false); }
             catch (TimeoutException) { timedOut = true; }
+            entry.VerifyLogin?.Invoke();
         }
         bool exited = entry.Exit.IsCompletedSuccessfully;
         return new { processToken = token, processId = entry.Id, processStartedAt = entry.StartedAt,

@@ -4,7 +4,7 @@
 
 适用 AlongDesk 0.9.1。
 
-`AlongDesk.exe --full` 在同一个双语 Host 中选择 [Full](../HeadlessSession/README.zh-CN.md)，加 `--connect` 才登录。默认仍为 `rdp`。两条路线共用登录凭据。Full 支持 GPU 预览和人工接管，Worker 自动化、MCP 和 Computer Use 仍使用 RDP。Full 登录可能中断主桌面声音。
+`AlongDesk.exe --full` 在同一个双语 Host 中选择 [Full](../HeadlessSession/README.zh-CN.md)，加 `--connect` 才登录。默认仍为 `rdp`。两条路线共用登录凭据。Full 支持 GPU 预览和人工接管。两条路线均支持 Worker 自动化、MCP 和 Computer Use。Full 登录可能中断主桌面声音。
 
 ## 1. 准备与启动
 

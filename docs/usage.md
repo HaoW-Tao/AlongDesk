@@ -4,7 +4,7 @@
 
 Applies to AlongDesk 0.9.1.
 
-`AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Worker automation, MCP and Computer Use still require RDP. Full login can interrupt console audio.
+`AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
 
 ## 1. Extract and Launch
 

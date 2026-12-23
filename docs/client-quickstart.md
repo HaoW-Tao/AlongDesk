@@ -4,7 +4,9 @@
 
 `AlongDesk.Client` is a standalone .NET 10 Windows class library under the `AlongDesk` namespace. You can reference the source project or the packaged `sdk/AlongDesk.Client.dll` directly without copying Host, Worker, or named-pipe code. (Not published to NuGet.org.)
 
-`session.status.sessionRoute` reports the selected `rdp` (default) or `full` route. `session.connect` accepts an optional `route`. `host.capabilities.fullSession` reports `installed`, `supported` (console and Windows exports) and `automation:false`. Check the route before launching automation. [Session routes](session-routes.md)
+In .NET use `await client.StartHostAsync(route: "full", connect: true, waitReady: true)` or `await client.ConnectAsync(route: "full")` on a running Host. Read `SessionStatus.SessionRoute` and `SessionGeneration`. The Python wrapper provides `start_host(route="full", connect=True, waitReady=True)`, `connect(route="full")` and `open_computer("job-1", route="full")`.
+
+`session.status.sessionRoute` reports the selected `rdp` (default) or `full` route. `host.start`, `session.connect` and `computer.open` accept an optional `route`. Omit it to keep the current route. `host.capabilities.fullSession` reports `installed`, `supported` (console and Windows exports) and `automation:true`. Check the route before launching automation. [Session routes](session-routes.md)
 
 ## 1. Run the Bundled QuickStart
 

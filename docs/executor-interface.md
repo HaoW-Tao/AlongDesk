@@ -4,6 +4,8 @@
 
 Applies to AlongDesk 0.9.1 (protocol `0.9`). The Host, Worker, Client SDK, CLI bridge, and built-in `alongdesk-mcp.exe` are part of the core runtime. For keyboard/mouse transports and IME locking see [Input Reference](input.md); for agent workflows see [SKILL.md](../SKILL.md) and [Managed Agent Protocol](computer-agent.md).
 
+Both routes expose the same Worker methods. `worker.status` reports `sessionRoute` and `inputTransports.effectiveRdp`. On Full, `transport:"rdp"` and `defaultTransport:"rdp"` use the authenticated Seat and report `effectiveTransport:"sendInput"`. Hiding the viewer leaves automation active. Disconnecting ends the Worker connection.
+
 ## Responsibilities and Entrypoints
 
 | Capability | Owner | Entrypoint |

@@ -35,6 +35,43 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
         if (!interactive)
             throw new ApiException("host_desktop_isolated",
                 $"Host is running on isolated desktop '{desktop}', where IMsRdpInputSink drops events. Restart Host via alongdeskctl host.start.");
+        JsonElement events = Validate(p, paused, width, height);
+        foreach (var e in events.EnumerateArray())
+        {
+            string kind = e.GetProperty("kind").GetString()!;
+            bool up = e.TryGetProperty("up", out var u) && u.GetBoolean();
+            switch (kind)
+            {
+                case "key": Key(e.GetProperty("scanCode").GetInt32(), e.GetProperty("extended").GetBoolean(), up, e.GetProperty("repeat").GetBoolean()); break;
+                case "move":
+                    Move(e.GetProperty("x").GetUInt32(), e.GetProperty("y").GetUInt32()); break;
+                case "button":
+                    _x = e.GetProperty("x").GetUInt32(); _y = e.GetProperty("y").GetUInt32();
+                    MouseButton(Button(e.GetProperty("button").GetString()), up); break;
+                case "wheel": Wheel(e.GetProperty("delta").GetInt32()); break;
+            }
+        }
+        return new { forwarded = true, transport = "rdp", effectiveTransport = "rdp", sessionRoute = "rdp",
+            inputReleased = Released, heldKeys = _keys.Count, heldButtons = _buttons.Count };
+    }
+
+    internal static SeatEvent[] SeatBatch(JsonElement p, bool paused, int width, int height) =>
+        Validate(p, paused, width, height).EnumerateArray().Select(e =>
+        {
+            bool up = e.TryGetProperty("up", out var u) && u.GetBoolean();
+            return e.GetProperty("kind").GetString() switch
+            {
+                "key" => new SeatEvent(SeatCommand.Key, e.GetProperty("scanCode").GetInt32(),
+                    (e.GetProperty("extended").GetBoolean() ? 1 : 0) | (up ? 2 : 0)),
+                "move" => new SeatEvent(SeatCommand.Move, e.GetProperty("x").GetInt32(), e.GetProperty("y").GetInt32()),
+                "button" => new SeatEvent(SeatCommand.Button, (up ? 4 : 2) << (2 * Button(e.GetProperty("button").GetString())),
+                    X: e.GetProperty("x").GetInt32(), Y: e.GetProperty("y").GetInt32()),
+                _ => new SeatEvent(SeatCommand.Wheel, e.GetProperty("delta").GetInt32())
+            };
+        }).ToArray();
+
+    private static JsonElement Validate(JsonElement p, bool paused, int width, int height)
+    {
         JsonElement events = p.GetProperty("events");
         if (events.ValueKind != JsonValueKind.Array || events.GetArrayLength() is < 1 or > 20)
             throw new ArgumentException("events must contain 1..20 items.");
@@ -43,7 +80,7 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
         {
             string? kind = e.GetProperty("kind").GetString();
             bool up = e.TryGetProperty("up", out var u) && u.GetBoolean();
-            if (paused && !up) throw new ApiException("worker_paused", "Only releases are accepted while paused.");
+            if (paused && (!up || kind is not ("key" or "button"))) throw new ApiException("worker_paused", "Only releases are accepted while paused.");
             if (kind == "key")
             {
                 int scan = e.GetProperty("scanCode").GetInt32();
@@ -63,22 +100,7 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
             }
             else throw new ArgumentException("Unknown RDP input kind.");
         }
-        foreach (var e in events.EnumerateArray())
-        {
-            string kind = e.GetProperty("kind").GetString()!;
-            bool up = e.TryGetProperty("up", out var u) && u.GetBoolean();
-            switch (kind)
-            {
-                case "key": Key(e.GetProperty("scanCode").GetInt32(), e.GetProperty("extended").GetBoolean(), up, e.GetProperty("repeat").GetBoolean()); break;
-                case "move":
-                    Move(e.GetProperty("x").GetUInt32(), e.GetProperty("y").GetUInt32()); break;
-                case "button":
-                    _x = e.GetProperty("x").GetUInt32(); _y = e.GetProperty("y").GetUInt32();
-                    MouseButton(Button(e.GetProperty("button").GetString()), up); break;
-                case "wheel": Wheel(e.GetProperty("delta").GetInt32()); break;
-            }
-        }
-        return new { forwarded = true, transport = "rdp", heldKeys = _keys.Count, heldButtons = _buttons.Count };
+        return events;
     }
     private void Run(Action<IRdpInputSink> action)
     {

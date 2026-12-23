@@ -9,6 +9,8 @@ description: Understand and operate the experimental AlongDesk Full Headless Ses
 
 ## English
 
+Use `computer_open` (agent) or `desktop_host_start` (all) with `"route":"full"`. Verify `sessionRoute`. Use `viewer.hide` to keep automation active. On Full the `rdp` transport uses Seat with `effectiveTransport:"sendInput"`. Check `inputReleased` before manual takeover.
+
 `--route full` and `--full` select Full without saving the route. `--route rdp` selects RDP. An existing Host shows its window. Sign out the current desktop before switching (`session_route_busy`). `session.disconnect` keeps Full signed in. A subsequent `session.connect` reattaches. `viewer.hide`, `viewer.show`, PiP, ghost and crop only change the viewer. `session.logoff` closes all applications. During Full operation `host.quit` returns `full_session_active`. If sign-out cannot be verified, check Windows sessions before retrying (`full_logoff_unconfirmed`).
 
 Use `settings.set` to save `sessionRoute` (`rdp` or `full`), `fullRefreshHz` (60, 120, 144, 240 or 333, default 144), `fullCaptureMode` (`auto`, `dxgi`, `dxgiSync`, `wgc`), `fullAudioMode` (`relay` or `native`), `fullKeepAudio` (false) and `fullRecoverAudioOnExit` (true). Auto tries DXGI then WGC. Full uses `desktopWidth` and `desktopHeight` on the next new login. `session.status.fullDisplay` reports actual `width`, `height`, `refreshHz`, `originX`, `originY` and `orientation`. The last exit measurement is in `fullAudioStatus`.
@@ -18,6 +20,8 @@ Full requires a Windows password (`full_password_required` for blank accounts). 
 Run `dotnet build AlongDesk.sln -c Release`, `dotnet run --project tests/Smoke -c Release` and `pwsh -File tests/Check-Diagnostics.ps1` from the repository root. `HeadlessSession\build.cmd` builds the native payload. `alongdesk-worker.exe --check-full-support` checks console eligibility and exports without starting a login. Live display, input, audio and sign-out require separate validation.
 
 ## 简体中文
+
+在 `computer_open`（agent）或 `desktop_host_start`（all）中传 `"route":"full"`，并核对 `sessionRoute`。使用 `viewer.hide` 保持自动化运行。Full 下 `rdp` 传输由 Seat 执行，返回 `effectiveTransport:"sendInput"`。人工接管前检查 `inputReleased`。
 
 `--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
 

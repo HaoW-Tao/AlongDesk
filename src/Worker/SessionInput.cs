@@ -15,6 +15,9 @@ sealed class SessionInput(Func<SessionInput.Native,bool> inject, int width, int 
     }
     readonly HashSet<(int scan,int ext,int vk)> down=new();
     readonly HashSet<int> buttons=new();
+    internal SessionInput? Other { get; set; }
+    internal int[] HeldKeys => down.Select(k => k.scan | (k.ext << 8)).ToArray();
+    internal int[] HeldButtons => buttons.ToArray();
     public int Events,Failed;
     bool Input(Native e){
         if(!inject(e)){Failed++;return false;}
@@ -23,7 +26,7 @@ sealed class SessionInput(Func<SessionInput.Native,bool> inject, int width, int 
     public void Key(int scan,int f,int vk){
         var token=(scan,f&1,scan==0?vk:0);
         if((f&2)!=0&&!down.Contains(token))return;
-        if(Input(new Native{type=1,keyFlags=(scan==0?0:8)|(f&3),scan=(ushort)scan,vk=(ushort)(scan==0?vk:0)})){
+        if(((f&2)!=0 && Other?.down.Contains(token)==true) || Input(new Native{type=1,keyFlags=(scan==0?0:8)|(f&3),scan=(ushort)scan,vk=(ushort)(scan==0?vk:0)})){
             if((f&2)!=0)down.Remove(token);else down.Add(token);
         }
     }
@@ -33,7 +36,7 @@ sealed class SessionInput(Func<SessionInput.Native,bool> inject, int width, int 
         bool up=code is 4 or 16 or 64 or 256;
         int pair=(up?code/2:code)|(extra<<16);
         if(up&&!buttons.Contains(pair))return;
-        if(Input(new Native{flags=code,data=extra})){if(up)buttons.Remove(pair);else buttons.Add(pair);}
+        if((up && Other?.buttons.Contains(pair)==true) || Input(new Native{flags=code,data=extra})){if(up)buttons.Remove(pair);else buttons.Add(pair);}
     }
     public void Release(){
         foreach(var k in down.ToArray())Key(k.scan,k.ext|2,k.vk);

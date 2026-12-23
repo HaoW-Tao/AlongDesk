@@ -68,9 +68,8 @@ internal sealed partial class MainForm : Form
     private HashSet<int> _baselineCredentialBrokers = [];
     private DateTimeOffset? _startupRestoreDue;
     private static readonly TimeSpan LoginHoldLimit = TimeSpan.FromMinutes(3);
-    private static readonly TimeSpan ReadyHold = TimeSpan.FromSeconds(90);
     private bool _recovering, _endingSession;
-    private int _publishedChildSession = -1;
+    private SessionTarget Target() => _sessions.Target(_childSessionId ?? throw SessionCoordinator.Changed());
     private uint? _childSessionId;
     private uint? _reconnectingSession;
     private int _width, _height;
@@ -117,7 +116,8 @@ internal sealed partial class MainForm : Form
         _rdpInput = new(GetRdpControl, () => (_hostDesktopName, _hostDesktopInteractive));
         _viewerInput = new(GetRdpControl);
         _computers = new(parentSessionId, _instanceId, ManagedWorkerPath(), channel =>
-            !IsDisposed && (bool)Invoke(() => _worker.Current is { } other && other.Channel != channel || _rdpInput.ReleaseAll()),
+            IsDisposed ? Task.FromResult(false) : (Task<bool>)Invoke(() =>
+                _worker.Current is { } other && other.Channel != channel ? Task.FromResult(false) : ReleaseForwardedAsync()),
             () =>
             {
                 if (!IsDisposed && IsHandleCreated)
@@ -126,7 +126,7 @@ internal sealed partial class MainForm : Form
                     catch (ObjectDisposedException) { }
                     catch (InvalidOperationException) { }
                 }
-            });
+            }, () => _sessions.Snapshot);
         _previewTest = options.PreviewTest;
         try { _settings = _previewTest ? new(InputMethodPolicy: "plainLayout") : HostSettings.Load(HostSettings.FilePath); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
@@ -241,7 +241,8 @@ internal sealed partial class MainForm : Form
             }
             if (_worker.Current is not { } ownerWorker || !ownerWorker.Owner.IsAlive())
             {
-                _rdpInput.ReleaseAll();
+                await ReleaseForwardedAsync();
+                if (IsDisposed || _exiting) return;
                 if (_worker.Current is null && _workerScopedInputMethod)
                 {
                     _workerScopedInputMethod = false;
@@ -459,7 +460,7 @@ internal sealed partial class MainForm : Form
     private async Task ConnectAsync(JsonElement? connectParams)
     {
         if (_exiting || _quitTimer.Enabled) throw PipeApiServer.StoppingError();
-        if (connectParams is { ValueKind: JsonValueKind.Object } request && OptionalText(request, "route") is string route)
+        if (connectParams is { ValueKind: JsonValueKind.Object } request && Protocol.Route(request) is string route)
             SelectRoute(route);
         if (_connectionTimedOut && !_ready && _setup != null) Disconnect();
         if (IsConnected() || _promptingCredential || _state is "connecting" or "initializing") return;
@@ -480,8 +481,9 @@ internal sealed partial class MainForm : Form
         if (Full && _full.Current != null)
         {
             _full.Reconnect();
+            _setup = new();
             _lastError = null;
-            FullReady();
+            await FullReadyAsync(_setup.Token);
             return;
         }
         if (_full.Active) throw new ApiException("busy", "Full login pending.");
@@ -565,12 +567,14 @@ internal sealed partial class MainForm : Form
             if (!_childSessionId.HasValue) _appliedStartupPolicy = _settings.StartupPolicy;
             if (!_childSessionId.HasValue && _settings.StartupPolicy == "suppress")
             {
-                StartupSuppression? selection = await Task.Run(StartupSuppression.Read, preparation);
-                preparation.ThrowIfCancellationRequested();
-                if (selection is not null)
+                StartupSuppression? selection;
+                try { selection = await Task.Run(StartupSuppression.Acquire, preparation); }
+                catch (Exception error) when (error is not OperationCanceledException)
+                { _restoreError = error.GetBaseException().Message; throw; }
+                if (preparation.IsCancellationRequested)
                 {
-                    try { selection.Hold(); }
-                    catch (Exception error) { _restoreError = error.GetBaseException().Message; throw; }
+                    selection?.Restore();
+                    preparation.ThrowIfCancellationRequested();
                 }
                 if (selection is { Count: > 0 })
                 {
@@ -640,6 +644,13 @@ internal sealed partial class MainForm : Form
         }
     }
 
+    private async Task ApplyInputPolicyAsync(CancellationToken cancellation)
+    {
+        if (_settings.InputMethodPolicy.Equals("preserve", StringComparison.OrdinalIgnoreCase)) return;
+        try { await _inputMethods.QueryAsync(Target(), _settings.InputMethodPolicy, locked: true, cancellation); }
+        catch { /* Optional policy is best-effort during connection setup. */ }
+    }
+
     private async Task InitializeChildAsync()
     {
         if (_initializing || _ready || _setup is null) return;
@@ -655,13 +666,13 @@ internal sealed partial class MainForm : Form
             {
                 cancellation.ThrowIfCancellationRequested();
                 RefreshChild();
-                if (_childSessionId.HasValue) break;
+                if (_sessions.Snapshot is { LogonTime: > 0 }) break;
                 await Task.Delay(250, cancellation);
             }
             uint sessionId = _childSessionId ?? throw new InvalidOperationException(UiText.Choose("已登录，但 Windows 未返回子会话编号。", "Signed in, but Windows did not return a child session ID."));
             cancellation.ThrowIfCancellationRequested();
             RefreshChild();
-            if (_childSessionId != sessionId || !IsConnected() || _reconnectingSession is { } expected && expected != sessionId)
+            if (_sessions.Snapshot is not { LogonTime: > 0 } || _childSessionId != sessionId || !IsConnected() || _reconnectingSession is { } expected && expected != sessionId)
                 throw new InvalidOperationException(UiText.Choose("初始化期间会话已改变。", "The session changed during initialization."));
             ReleaseBlankPasswordGuard();
             ObserveSystemCredentialPrompt();
@@ -681,17 +692,13 @@ internal sealed partial class MainForm : Form
             // here as some controls cannot answer during OnConnected.
             _frameBuffer.ReadAfterConnect(ReadFrameBuffer);
             _refresh.Restore();
-            if (!_settings.InputMethodPolicy.Equals("preserve", StringComparison.OrdinalIgnoreCase))
-            {
-                try { await _inputMethods.QueryAsync(sessionId, _settings.InputMethodPolicy, locked: true, cancellation); }
-                catch { /* Optional policy best-effort during connection ready. */ }
-                if (cycle != _connectCycle || cancellation.IsCancellationRequested) return;
-            }
+            await ApplyInputPolicyAsync(cancellation);
+            if (cycle != _connectCycle || cancellation.IsCancellationRequested) return;
             if (_childSessionId != sessionId || !IsConnected()) throw new InvalidOperationException();
             SyncAudioMute();
             _ready = true;
             if (_guard is not null && _startupRestoreDue.HasValue)
-                _startupRestoreDue = DateTimeOffset.UtcNow + ReadyHold;
+                _startupRestoreDue = DateTimeOffset.UtcNow + StartupSuppression.ReadyHold("rdp");
             SetState("ready");
         }
         catch (OperationCanceledException) { }
@@ -723,10 +730,15 @@ internal sealed partial class MainForm : Form
         _initializing = false;
     }
 
+    private Task<bool> ReleaseForwardedAsync() =>
+        Full ? _full.ReleaseWorkerAsync() : Task.FromResult(_rdpInput.ReleaseAll());
+
+    private bool ForwardedReleased => Full ? _full.WorkerReleased : _rdpInput.Released;
+
     private void Disconnect()
     {
         _computers.Interrupt(lost: true);
-        _rdpInput.ReleaseAll();
+        _ = ReleaseForwardedAsync();
         CancelSetup();
         _ready = false;
         _pendingCredentialToSave = null;
@@ -848,15 +860,16 @@ internal sealed partial class MainForm : Form
 
     private void RefreshChild()
     {
-        uint? current = _sessions.Active.Current?.SessionId;
-        Volatile.Write(ref _publishedChildSession, current.HasValue ? (int)current.Value : -1);
-        if (current == _childSessionId) return;
+        var before = _sessions.Snapshot;
+        var identity = _sessions.Refresh();
+        if (before == identity && identity?.SessionId == _childSessionId) return;
+        uint? current = identity?.SessionId;
         StopGpu();
         _computers.Interrupt(lost: true);
         uint? previous = _childSessionId;
         _inputMethods.Dispose();
         _workerScopedInputMethod = false;
-        if (previous.HasValue) RestoreGuard();
+        if (previous.HasValue && (previous != current || before?.LogonTime > 0)) RestoreGuard();
         _childSessionId = current;
         _ready = false;
         _worker.Clear();
@@ -868,13 +881,13 @@ internal sealed partial class MainForm : Form
 
     private object Status()
     {
-        RefreshChild();
+        if (!_ready) RefreshChild();
         bool audioReconnect = !Full && IsConnected() && (_appliedRedirectAudio != _settings.RedirectAudio) &&
             !(_settings.EnableAudioTap && _audioRedirectionActive);
         return new
         {
             instanceId = _instanceId, hostProcessId = Environment.ProcessId, hostSessionId = _parentSessionId,
-            sessionRoute = _sessions.Active.Route,
+            sessionRoute = _sessions.Active.Route, sessionGeneration = _sessions.Snapshot?.Generation,
             fullDisplay = Full && _full.Current != null ? (FullDisplay?)_full.Display : null,
             fullAudioStatus = _lastAudioStatus,
             hostDesktop = _hostDesktopName, hostDesktopInteractive = _hostDesktopInteractive,
@@ -909,12 +922,11 @@ internal sealed partial class MainForm : Form
         if (request.Method.StartsWith("computer.", StringComparison.Ordinal))
         {
             if (caller != _parentSessionId) throw new ApiException("wrong_session", "Computer calls require the main Windows session.");
-            if (Full && request.Method == "computer.open") throw new ApiException("unsupported_route", "Computer Use requires RDP.");
             if (request.Method == "computer.open" && !_settings.AllowUnrestrictedWorker && request.Params.Field("allowedExecutables") == null)
                 throw new ApiException("app_not_allowed", "Host requires allowedExecutables. Provide the full paths of the target applications.");
             return await _computers.DispatchAsync(request, cancellation).ConfigureAwait(false);
         }
-        int publishedChild = Volatile.Read(ref _publishedChildSession);
+        int publishedChild = (int?)_sessions.Snapshot?.SessionId ?? -1;
         bool knownCaller = caller == _parentSessionId || (publishedChild > 0 && caller == (uint)publishedChild);
         if (knownCaller)
         {
@@ -964,7 +976,8 @@ internal sealed partial class MainForm : Form
 
     private object? Dispatch(ApiRequest request, uint caller, CancellationToken cancellation)
     {
-        RefreshChild();
+        if (request.Method is not ("input.forward" or "worker.register" or "worker.unregister" or "session.status" or "host.capabilities"))
+            RefreshChild();
         if (caller != _parentSessionId && caller != _childSessionId)
             throw new ApiException("wrong_session", UiText.Choose("调用者不在此宿主的主会话或子会话内。", "The caller is not in this host's parent or child session."));
         string method = request.Method;
@@ -979,13 +992,15 @@ internal sealed partial class MainForm : Form
         {
             case "host.capabilities":
                 return new { hostVersion = Capabilities.AssemblyVersion, protocolVersion = Protocol.Version,
-                    fullSession = new { installed = FullRunDirectory.Installed && File.Exists(ManagedWorkerPath()), supported = FullNative.Probe() == 0, automation = false },
+                    sessionRoutes = SessionCoordinator.Routes,
+                    fullSession = SessionCoordinator.FullCapabilities(FullRunDirectory.Installed && File.Exists(ManagedWorkerPath()), FullNative.Probe() == 0),
                     computerProtocol = ComputerProtocol.Version, computerObservationModes = new[] { "auto", "tree", "image", "both" },
                     computerFeatures = ComputerProtocol.AllFeatures,
                     allowUnrestrictedWorker = _settings.AllowUnrestrictedWorker,
                     methods = Capabilities.HostMethods, workerMethods = Capabilities.WorkerMethods,
                     workerMethodsScope = "bundled_worker_not_live_probe", cliMethods = Capabilities.CliMethods,
-                    rdpInput = _rdpInput.Capabilities(),
+                    rdpInput = Full ? new { keyboard = true, mouse = true, absoluteMove = true, verticalWheel = true,
+                        relativeMove = false, horizontalWheel = false, unicode = false, api = "SendInput", verification = "seat_receipt" } : _rdpInput.Capabilities(),
                     limits = new { connectedChildSessions = 1, eventHistory = EventBuffer.Capacity,
                         eventPage = EventBuffer.PageSize, eventWaitMs = EventBuffer.MaxWaitMs,
                         messagePayloadCharacters = 16384, pendingMessages = MessageRelay.Capacity,
@@ -1076,11 +1091,11 @@ internal sealed partial class MainForm : Form
                 return EndAndStatusAsync();
             case "application.list":
                 RequireSession(p);
-                uint listedSession = _childSessionId!.Value;
+                var listedSession = Target();
                 return Task.Run<object?>(() => new { applications = ChildSessionApplications.List(listedSession) });
             case "application.terminate":
                 RequireSession(p);
-                uint terminatedSession = _childSessionId!.Value;
+                var terminatedSession = Target();
                 ChildApplication application = JsonSerializer.Deserialize<ChildApplication>(p.GetProperty("application"), Protocol.Json)
                     ?? throw new ArgumentException("application is required.");
                 return Task.Run<object?>(() => ChildSessionApplications.Terminate(terminatedSession, application, cancellation), cancellation);
@@ -1096,6 +1111,11 @@ internal sealed partial class MainForm : Form
             case "process.get": return _launches.GetAsync(p.Clone(), false, cancellation);
             case "process.wait": return _launches.GetAsync(p.Clone(), true, cancellation);
             case "worker.register":
+                RequireReady();
+                if (p.GetProperty("process").GetProperty("processId").GetInt32() != request.PeerProcessId ||
+                    p.Field("sessionGeneration") is { } login && login.GetGuid() != _sessions.Snapshot?.Generation)
+                    throw SessionCoordinator.Changed();
+                if (_worker.Current == null) Target().Require();
                 if (caller != _childSessionId) throw new ApiException("wrong_session", "Worker must register from the child session.");
                 if (p.Flag("managedComputer") && !_computers.Accepts(RequiredText(p, "channel")))
                     throw new ApiException("session_changed", "Managed Worker context expired.");
@@ -1104,8 +1124,8 @@ internal sealed partial class MainForm : Form
                 if (p.TryGetProperty("allowAnyExecutable", out JsonElement allowAny) && allowAny.ValueKind == JsonValueKind.True &&
                     !_settings.AllowUnrestrictedWorker)
                     throw new ApiException("app_not_allowed", "Unrestricted Workers (--allow-any-exe) are disabled in Host settings.");
-                if (_worker.Current is null && (!ViewerInput.ReleaseAll() || !_rdpInput.ReleaseAll()))
-                    throw new ApiException("input_release_unconfirmed", "Previous RDP input must be released before registering another Worker.");
+                if (_worker.Current is null && (!ViewerInput.ReleaseAll() || !(Full ? _full.WorkerReleased : _rdpInput.ReleaseAll())))
+                    throw new ApiException("input_release_unconfirmed", "Previous forwarded input must be released before registering another Worker.");
                 RequestOutputPause(false);
                 object registration = _worker.Register(p, caller);
                 if (_worker.Current is { } changed) _computers.WorkerChanged(changed);
@@ -1115,7 +1135,9 @@ internal sealed partial class MainForm : Form
                 if (caller != _childSessionId) throw new ApiException("wrong_session", "Worker must unregister from the child session.");
                 if (_worker.Current is { } registered && registered.Channel != RequiredText(p, "channel"))
                     return new { removed = false };
-                if (_worker.Current?.Channel == RequiredText(p, "channel")) _rdpInput.ReleaseAll();
+                if (_worker.Current is { } removing && removing.Process.ProcessId != request.PeerProcessId)
+                    throw SessionCoordinator.Changed();
+                var cleanup = ReleaseForwardedAsync();
                 _worker.Remove(RequiredText(p, "channel"), p.TryGetProperty("clear", out JsonElement clear) && clear.GetBoolean());
                 if (_worker.Current is null && _workerScopedInputMethod)
                 {
@@ -1125,18 +1147,25 @@ internal sealed partial class MainForm : Form
                 _manualTakeoverActive = false;
                 _computers.Interrupt(takeover: false);
                 UpdateButtons();
-                return new { removed = true };
+                return UnregisterAsync(cleanup);
             case "input.forward":
                 RequireReady();
                 RegisteredWorker forwarder = _worker.Current ?? throw new ApiException("worker_stopped", "No registered Worker.");
-                if (caller != _childSessionId || p.GetProperty("sessionId").GetUInt32() != caller ||
+                if (p.Field("sessionGeneration") is { } forwardedLogin && forwardedLogin.GetGuid() != _sessions.Snapshot?.Generation)
+                    throw SessionCoordinator.Changed();
+                if (request.PeerProcessId != forwarder.Process.ProcessId || caller != _childSessionId || p.GetProperty("sessionId").GetUInt32() != caller ||
                     RequiredText(p, "instanceId") != _instanceId || RequiredText(p, "channel") != forwarder.Channel)
-                    throw new ApiException("wrong_session", "RDP forwarding belongs to the registered child Worker.");
+                    throw new ApiException("wrong_session", "Input forwarding belongs to the registered child Worker.");
                 if (p.TryGetProperty("prepareKeyboardFor", out JsonElement keyboardTarget))
                 {
                     if (forwarder.Paused) throw new ApiException("worker_paused", "Resume automation before preparing a key.");
                     return _inputMethods.PrepareKeyboardAsync(keyboardTarget.GetInt64(),
                         p.TryGetProperty("refocused", out JsonElement refocused) && refocused.GetBoolean(), cancellation);
+                }
+                if (Full)
+                {
+                    if (p.Flag("releaseAll")) return _full.ForwardAsync([]);
+                    return _full.ForwardAsync(RdpInput.SeatBatch(p, forwarder.Paused, _full.Display.Width, _full.Display.Height));
                 }
                 return _rdpInput.Forward(p, forwarder.Paused, _actualWidth ?? _width, _actualHeight ?? _height);
             case "worker.status": return _worker.Snapshot();
@@ -1149,7 +1178,10 @@ internal sealed partial class MainForm : Form
             case "viewer.benchmark" when Full: throw new ApiException("unsupported_route", "This comparison requires RDP.");
             case "viewer.benchmark": return CompareFromApiAsync(p, cancellation);
             case "viewer.set": return SetViewerAsync(p, cancellation);
-            case "viewer.show": Wake(p); return Status();
+            case "viewer.show":
+                if (p.Flag("selectOnly")) SelectRoute(Protocol.Route(p) ?? throw new ArgumentException("Missing route."));
+                else Wake(p);
+                return Status();
             case "viewer.hide": HideViewer(); return Status();
             case "display.set": SetDisplay(p); return Status();
             case "event.read":
@@ -1203,13 +1235,18 @@ internal sealed partial class MainForm : Form
         LaunchRequest request = new(executable, arguments, workingDirectory, parameters.Clone(), _childSessionId!.Value,
             profileName, profileRoot, redirectTemp, redirectUserProfile, captureOutput, waitSeconds);
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(_setup!.Token, requestCancellation);
-        return await Task.Run(() => _launches.LaunchAsync(request, elevated, allowExistingInstance, lifetime.Token), lifetime.Token);
+        var target = Target();
+        return await Task.Run(() => _launches.LaunchAsync(target, request, elevated, allowExistingInstance, lifetime.Token), lifetime.Token);
     }
+
+    private static async Task<object?> UnregisterAsync(Task<bool> cleanup) =>
+        new { removed = true, inputReleased = await cleanup };
 
     private void RequireSession(JsonElement parameters)
     {
         if (!parameters.TryGetProperty("sessionId", out JsonElement id) || id.GetUInt32() != _childSessionId)
             throw new ApiException("session_changed", UiText.Choose("sessionId 必须与当前子会话编号一致，请重新读取状态。", "sessionId must match the current child session. Read the status again."));
+        _sessions.Target(id.GetUInt32(), parameters.Field("sessionGeneration")?.GetGuid());
     }
 
     private void RequireReady()
@@ -1271,15 +1308,16 @@ internal sealed partial class MainForm : Form
         RequireReady();
         if (id is not null && _worker.Current is { } worker && !worker.InputReleased)
             throw new ApiException("busy", "Wait for held Worker inputs to release before changing the child input method.");
-        if (id is not null && !_rdpInput.Released)
+        if (id is not null && !ForwardedReleased)
             throw new ApiException("busy", "Release held RDP inputs before changing the child input method.");
         if (scope is not (null or "session" or "worker"))
             throw new ArgumentException("scope must be session or worker.");
         uint child = _childSessionId!.Value;
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(_setup!.Token, cancellation);
-        SessionInputMethodState result = await _inputMethods.QueryAsync(child, id, locked, lifetime.Token);
+        var target = Target();
+        SessionInputMethodState result = await _inputMethods.QueryAsync(target, id, locked, lifetime.Token);
         RefreshChild();
-        if (_childSessionId != child || !_ready) throw new ApiException("session_changed", "The child session changed while selecting its input method.");
+        if (_sessions.Snapshot != target.Identity || !_ready) throw new ApiException("session_changed", "The child session changed while selecting its input method.");
         if (id is not null)
         {
             _workerScopedInputMethod = scope == "worker" && result.Locked;
@@ -1430,7 +1468,7 @@ internal sealed partial class MainForm : Form
     {
         RefreshChild();
         if (!_childSessionId.HasValue) throw new ApiException("no_session", UiText.Choose("没有子桌面。", "No child desktop exists."));
-        using ApplicationsForm dialog = new(_childSessionId.Value);
+        using ApplicationsForm dialog = new(Target());
         dialog.ShowDialog(this);
     }
 
@@ -1441,7 +1479,9 @@ internal sealed partial class MainForm : Form
         if (!_childSessionId.HasValue) return;
         if (_state is "connecting" or "initializing")
             throw new ApiException("busy", UiText.Choose("请等启动恢复完成后再结束子桌面。", "Wait for startup recovery to finish before ending the child desktop."));
-        uint session = _childSessionId.Value;
+        var target = Target();
+        target.Require();
+        uint session = target.Id;
         bool wasReady = _ready;
         _endingSession = true;
         _ready = false;
@@ -1457,7 +1497,7 @@ internal sealed partial class MainForm : Form
         {
             _endingSession = false;
             RefreshChild();
-            _ready = wasReady && _childSessionId == session && IsConnected();
+            _ready = wasReady && _sessions.Snapshot == target.Identity && IsConnected();
             if (!_ready) { CancelSetup(); RetireControl(); }
             if (!Full || _state != "error") SetState(_ready ? "ready" : "disconnected");
         }
@@ -1575,9 +1615,7 @@ internal sealed partial class MainForm : Form
         panel.SendToBack();
         if (Full) ApplyViewportLayout();
         SetInputGate(ContainsFocus && Visible);
-        var identity = _full.Current;
-        _ = panel.RunAsync(_parentSessionId, child, ManagedWorkerPath(),
-            identity == null ? null : () => _full.Matches(identity));
+        _ = panel.RunAsync(_parentSessionId, Target(), ManagedWorkerPath());
     }
 
     // The notification goes only to our own hidden RDP control. A request
@@ -1596,7 +1634,7 @@ internal sealed partial class MainForm : Form
     {
         RegisteredWorker? worker = _worker.Current;
         bool manualAllowed = _comparison == null && (_manualTakeoverActive || (!_settings.ViewOnly && !IsAutomationShieldActive(worker)));
-        bool allow = enabled && manualAllowed && _rdpInput.Released &&
+        bool allow = enabled && manualAllowed && ForwardedReleased &&
             (worker is null || (worker.Paused && worker.InputReleased));
         if (!allow) ViewerInput.ReleaseAll();
         RequestOutputPause(_gpu is { Active: true, Mode: "eco" } && EffectiveViewOnly &&
@@ -1909,10 +1947,9 @@ internal sealed partial class MainForm : Form
         _restore.Enabled = !_recovering && _state is not ("connecting" or "initializing");
         _connect.Enabled = !_recovering && !_endingSession && _restoreError is null && (_connectionTimedOut || !IsConnected() && _state is not ("connecting" or "initializing"));
         _disconnect.Enabled = !_endingSession && (IsConnected() || _state is "connecting" or "initializing");
-        _launch.Enabled = !Full && _ready && IsConnected();
+        _launch.Enabled = _ready && IsConnected();
         _inputMethod.Enabled = _launch.Enabled && (worker is null || worker.InputReleased);
         _endSession.Enabled = _applications.Enabled = !_endingSession && _childSessionId.HasValue && _state is not ("connecting" or "initializing");
-        if (Full) _applications.Enabled = false;
         _trayConnect.Enabled = _connect.Enabled;
         _trayDisconnect.Enabled = _disconnect.Enabled;
         _trayEnd.Enabled = _endSession.Enabled;
@@ -2052,6 +2089,10 @@ internal sealed partial class MainForm : Form
         if (message.Msg == WmWtsSessionChange)
         {
             uint sessionId = unchecked((uint)message.LParam.ToInt64());
+            if (!_exiting && sessionId == _childSessionId)
+            {
+                RefreshChild();
+            }
             if (sessionId == _parentSessionId || sessionId == _childSessionId)
                 AddEvent("windows.session_changed", new { sessionId, reason = message.WParam.ToInt32() });
         }

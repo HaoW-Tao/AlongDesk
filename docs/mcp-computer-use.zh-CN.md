@@ -4,6 +4,8 @@
 
 `alongdesk-mcp.exe` 使用标准 MCP stdio（JSON-RPC 2.0）通信，与主程序共用发行包内的 `runtime/`。服务同时兼容 `2025-11-25` 初始化握手协议与 `2026-07-28` 无状态逐请求协议。
 
+`agent`（6 个工具）中的 `computer_open` 和 `all`（27 个工具）中的 `desktop_host_start` 均可传 `route`（`rdp` 或 `full`）。操作前检查 `sessionRoute`。两条路线共用工具名。
+
 | 使用场景 | 工具集参数 | 控制范围 |
 | --- | --- | --- |
 | 让通用 AI Agent 在主会话操作子桌面 | `--toolset agent` | **6 个托管工具**：由 Host 维护任务句柄、UIA/视觉观察、复合 `steps`、单步直接回图与取消 |

@@ -8,6 +8,7 @@ internal sealed partial class ComputerSession
 {
     private readonly object _gate = new();
     private readonly uint _child;
+    private readonly SessionIdentity? _login;
     private readonly string _instance;
     private readonly AlongDeskClient _client;
     private readonly string[] _paths;
@@ -22,7 +23,7 @@ internal sealed partial class ComputerSession
     private readonly string? _connection;
     private readonly ProcessIdentity? _peer;
     private readonly int _idle;
-    private readonly Func<string, bool> _releaseRdp;
+    private readonly Func<string, Task<bool>> _releaseForwarded;
     private readonly Action<ComputerSession> _retire;
     private long _lastActivity = Stopwatch.GetTimestamp();
     private string _state = "opening";
@@ -51,10 +52,11 @@ internal sealed partial class ComputerSession
     internal Task Opening { get; private set; } = Task.CompletedTask;
 
     internal ComputerSession(uint hostId, string instance, uint child, string worker, string[] paths, JsonElement p,
-        string hash, ProcessIdentity? peer, Func<string, bool> releaseRdp, Action<ComputerSession> retire)
+        string hash, ProcessIdentity? peer, Func<string, Task<bool>> releaseForwarded, Action<ComputerSession> retire, SessionIdentity? login)
     {
         _instance = instance;
         _child = child;
+        _login = login;
         _paths = paths;
         _transport = p.Text("defaultTransport") ?? "sendInput";
         string? ime = p.Text("inputMethod");
@@ -63,12 +65,12 @@ internal sealed partial class ComputerSession
         _idle = p.Field("idleSeconds")?.GetInt32() ?? 900;
         _connection = p.Text("_connection");
         _peer = peer;
-        _releaseRdp = releaseRdp;
+        _releaseForwarded = releaseForwarded;
         _retire = retire;
         OpenId = p.Id("openRequestId");
         Hash = hash;
         _client = new(hostId, worker, new WorkerStartOptions { AllowAnyExecutable = paths.Length == 0, DefaultTransport = _transport }, paths)
-            { ManagedTarget = (Channel, instance, child) };
+            { ManagedTarget = (Channel, instance, child, login?.Generation) };
     }
 
     internal bool OwnedBy(string? connection, int pid) =>
@@ -133,7 +135,7 @@ internal sealed partial class ComputerSession
             else if (operationId != null) throw new ApiException("receipt_unavailable", "No retained receipt. Inspect current state before deciding what to do.");
             return Json(new
             {
-                computerId = Id, openRequestId = OpenId, state = _state, instanceId = _instance, childSessionId = _child,
+                computerId = Id, openRequestId = OpenId, state = _state, instanceId = _instance, childSessionId = _child, sessionRoute = _login?.Route ?? "rdp",
                 computerProtocol = ComputerProtocol.Version, computerFeatures = _features,
                 inputMethodGuard = new { requested = _requestedIme ?? "preserve", previous = _previousIme,
                     effective = _activeIme, locked = _imeLocked, status = _guardStatus, restoration = _restoration },
@@ -151,7 +153,9 @@ internal sealed partial class ComputerSession
     private async Task VerifyAsync(CancellationToken ct, bool starting = false, bool allowTakeover = false)
     {
         var s = await _client.CallHostAsync("session.status", cancellationToken: ct);
-        if (!s.Flag("ready") || !s.Flag("connected") || s.Text("instanceId") != _instance ||
+        if (_login != null && (_login.Route != (s.Text("sessionRoute") ?? "rdp") ||
+                _login.Generation != s.Field("sessionGeneration")?.GetGuid()) ||
+            !s.Flag("ready") || !s.Flag("connected") || s.Text("instanceId") != _instance ||
             s.Field("childSessionId")?.GetUInt32() != _child || !s.Flag("hostDesktopInteractive") ||
             !string.Equals(s.Text("hostDesktop"), "Default", StringComparison.OrdinalIgnoreCase))
             throw new ApiException("session_changed", "Check the child session and Host instance.");
@@ -404,17 +408,17 @@ internal sealed partial class ComputerSession
             if (drained != null) await drained.WaitAsync(TimeSpan.FromSeconds(12));
             // Keep the original binding across retries, even once the SDK drops its stopped Worker.
             bool released = _workerChannel == null || _client.ReleaseConfirmed;
-            bool rdpReleased = _workerChannel == null || _releaseRdp(_workerChannel);
+            bool forwardedReleased = _workerChannel == null || await _releaseForwarded(_workerChannel);
             await RestoreInputMethodGuardAsync();
             lock (_gate)
             {
                 _view?.Dispose();
                 _view = null;
                 _held = false;
-                _released = released && rdpReleased;
+                _released = released && forwardedReleased;
                 _window = null;
                 _input = null;
-                _state = !rdpReleased ? "stop_unconfirmed" : !released || _lost ? "lost" : "closed";
+                _state = !forwardedReleased ? "stop_unconfirmed" : !released || _lost ? "lost" : "closed";
                 _error = _released ? null : Error(new ApiException("stop_unconfirmed", "Worker exited without input release confirmation."));
                 retire = Terminal;
             }
@@ -430,7 +434,7 @@ internal sealed partial class ComputerSession
         if (_requestedIme == null) return;
         try
         {
-            var before = await _client.CallHostAsync("inputMethod.list", new { sessionId = _child }, ct);
+            var before = await _client.CallHostAsync("inputMethod.list", new { sessionGeneration = _login?.Generation, sessionId = _child }, ct);
             _previousIme = before.Text("activeId");
             bool alreadyLocked = before.Flag("locked");
             if (alreadyLocked && !_explicitIme)
@@ -441,7 +445,7 @@ internal sealed partial class ComputerSession
                 return;
             }
             var applied = await _client.CallHostAsync("inputMethod.set",
-                new { sessionId = _child, id = _requestedIme, locked = true, scope = "worker" }, ct);
+                new { sessionGeneration = _login?.Generation, sessionId = _child, id = _requestedIme, locked = true, scope = "worker" }, ct);
             _activeIme = applied.Text("selectedId") ?? applied.Text("activeId");
             _imeLocked = applied.Flag("locked");
             _guardStatus = _imeLocked ? "applied" : "degraded";
@@ -461,7 +465,7 @@ internal sealed partial class ComputerSession
         {
             using CancellationTokenSource limit = new(TimeSpan.FromSeconds(8));
             var restored = await _client.CallHostAsync("inputMethod.set",
-                new { sessionId = _child, id = _previousIme, locked = false }, limit.Token);
+                new { sessionGeneration = _login?.Generation, sessionId = _child, id = _previousIme, locked = false }, limit.Token);
             _activeIme = restored.Text("activeId");
             _imeLocked = restored.Flag("locked");
             _restoration = !_imeLocked && _activeIme == _previousIme ? "restored" : "restore_failed";

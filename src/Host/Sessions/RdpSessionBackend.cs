@@ -9,18 +9,23 @@ internal sealed class RdpSessionBackend : ISessionBackend
     internal AxMsRdpClient10NotSafeForScripting? Control;
     internal readonly RdpRefresh Refresh = new();
     internal IDisposable? BlankLease;
-    private SessionIdentity? identity;
+    private volatile SessionIdentity? identity;
     public SessionIdentity? Current
     {
         get
         {
             var id = ChildSessionNative.GetCurrentChildSessionId();
             if (id == null) return identity = null;
-            if (id != identity?.SessionId || identity.LogonTime == 0)
-                identity = new(Route, id.Value, ChildSessionNative.LogonTime(id.Value), Guid.NewGuid());
+            long logon = ChildSessionNative.LogonTime(id.Value);
+            if (identity?.SessionId != id || identity.LogonTime != logon)
+                identity = new(Route, id.Value, logon, Guid.NewGuid());
             return identity;
         }
     }
+    public bool Matches(SessionIdentity login) => identity == login &&
+        ChildSessionNative.GetCurrentChildSessionId() == login.SessionId &&
+        ChildSessionNative.LogonTime(login.SessionId) == login.LogonTime;
+
     internal void Configure(bool fresh, string userName, HostSettings options, Action<AxMsRdpClient10NotSafeForScripting> attach)
     {
         if (fresh)
@@ -62,6 +67,16 @@ internal sealed class RdpSessionBackend : ISessionBackend
     public void ReleaseBlank() { BlankLease?.Dispose(); BlankLease = null; }
     public bool Connected => Control is { IsDisposed: false, IsHandleCreated: true } && Control.Connected != 0;
     public void Disconnect() { if (Connected) Control!.Disconnect(); }
-    public Task LogoffAsync(uint id) => Task.Run(() => ChildSessionNative.EndConnection(id, true));
-    public Task DetachAsync(uint id) => Task.Run(() => ChildSessionNative.EndConnection(id, false));
+    public Task LogoffAsync(uint id) => EndAsync(id, true);
+    public Task DetachAsync(uint id) => EndAsync(id, false);
+
+    private Task EndAsync(uint id, bool logoff)
+    {
+        var login = identity;
+        return Task.Run(() =>
+        {
+            if (login?.SessionId != id || login.LogonTime <= 0 || !Matches(login)) throw SessionCoordinator.Changed();
+            ChildSessionNative.EndConnection(id, logoff);
+        });
+    }
 }

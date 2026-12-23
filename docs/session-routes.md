@@ -4,7 +4,9 @@
 
 ## Choosing a desktop
 
-`AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Worker automation, MCP and Computer Use still require RDP. Full login can interrupt console audio.
+`host.start`, `session.connect` and `computer.open` accept `"route":"rdp"` or `"route":"full"`. Omit it to keep the effective Host route (factory default `rdp`). Check `sessionRoute` in `session.status` or `computer.status`. If you get `session_route_busy`, leave the existing login intact. Ask the owner before signing out. With startup suppression enabled, Host restores unchanged startup approvals 90 seconds after RDP becomes ready or 45 seconds after Full becomes ready. Failure and sign-out trigger early recovery. The shared journal also reads legacy Full records.
+
+`AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
 
 `--route full` and `--full` select Full without saving the route. `--route rdp` selects RDP. An existing Host shows its window. Sign out the current desktop before switching (`session_route_busy`). `session.disconnect` keeps Full signed in. A subsequent `session.connect` reattaches. `viewer.hide`, `viewer.show`, PiP, ghost and crop only change the viewer. `session.logoff` closes all applications. During Full operation `host.quit` returns `full_session_active`. If sign-out cannot be verified, check Windows sessions before retrying (`full_logoff_unconfirmed`).
 
@@ -23,6 +25,6 @@ Full [relays compatible shared playback](../HeadlessSession/docs/audio-relay.md)
 
 1. Finish automation, close the previous Host and replace the complete extracted directory. Keep the same location for existing paths. A running Host can still own the shared pipe. Verify `host.capabilities.hostVersion` and `session.status.sessionRoute` before starting work.
 2. Keep the CLI, Host, Worker and MCP from the same release. The wire protocol stays `0.9`, the computer protocol stays `1` and the frame header stays `ADFRM001` version 1. Existing .NET 10 and Python clients use the same public calls. Readers with strict schemas should allow the added status fields. Clients that pin a build number must accept 0.9.1. Refresh vendored copies separately.
-3. `host.capabilities.fullSession.installed` checks the native payload and Worker. It cannot predict Windows login support. `automation` is false. For RDP the new fields and `viewer.benchmark` are documented in [Host interfaces](interfaces.md). GPU preview affects the viewer only. The Worker frame stream retains its separate 120 FPS ceiling. A comparison temporarily covers the child desktop and requires idle automation.
+3. `host.capabilities.fullSession.installed` checks the native payload and Worker. It cannot predict Windows login support. `automation` is true. For RDP the new fields and `viewer.benchmark` are documented in [Host interfaces](interfaces.md). GPU preview affects the viewer only. The Worker frame stream retains its separate 120 FPS ceiling. A comparison temporarily covers the child desktop and requires idle automation.
 
 4. Keep custom Workers paired with their matching builds. Port any private operations to the consuming application before switching. A .NET 8 project can call the CLI bridge, or retarget to .NET 10 to use the SDK. See [Client examples](client-quickstart.md).

@@ -4,6 +4,8 @@
 
 适用 AlongDesk 0.9.1（协议 `0.9`）。调用前请确认子桌面已就绪且宿主运行在交互 `WinSta0\Default` 桌面上，随后启动 Worker 并选择目标窗口。指针坐标以最近一次 `window.capture` 返回的 PNG 像素为准。
 
+Full 的兼容传输 `rdp` 由 Seat 执行扫描码、绝对移动、鼠标按键和纵向滚轮。`input.forward` 返回 `transport`、`effectiveTransport`、`sessionRoute`、`inputReleased`。每批 `receipt` 包含 `sequence`、`executed`、`heldKeys`、`heldButtons`、`errorCode`、`inputReleased`。部分执行或回执缺失时，重试前先检查现状。预览失焦只释放人工按键。暂停或停止 Worker 只释放自动化按键。Windows 输入完整性限制仍然适用。
+
 ## 1. 两条输入通道
 
 输入请求通过 `transport` 选择通道，默认遵循 Worker 启动时的 `--default-transport`（未指定时为 `"sendInput"`）；失败不会静默切换通道或自动重放。若宿主处于非 `Default` 隔离桌面，`"rdp"` 通道会明确返回 `host_desktop_isolated`。

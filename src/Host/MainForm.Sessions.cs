@@ -75,7 +75,8 @@ internal sealed partial class MainForm
         }
         _fullExit = ObserveFullExitAsync(_full.Completion!);
         if (cycle != _connectCycle || token.IsCancellationRequested) { _full.Disconnect(); RefreshChild(); return; }
-        FullReady();
+        await FullReadyAsync(token);
+        if (cycle != _connectCycle || token.IsCancellationRequested) return;
         if (_pendingCredentialToSave is { } saved)
         {
             _pendingCredentialToSave = null;
@@ -90,12 +91,18 @@ internal sealed partial class MainForm
         _usingSavedCredential = false;
     }
 
-    private void FullReady()
+    private async Task FullReadyAsync(CancellationToken token)
     {
         RefreshChild();
+        if (!_settings.InputMethodPolicy.Equals("preserve", StringComparison.OrdinalIgnoreCase))
+        {
+            SetState("initializing");
+            await ApplyInputPolicyAsync(token);
+            if (token.IsCancellationRequested) return;
+        }
         _actualWidth = _full.Display.Width;
         _actualHeight = _full.Display.Height;
-        if (_guard != null) _startupRestoreDue = DateTimeOffset.UtcNow + ReadyHold;
+        if (_guard != null) _startupRestoreDue = DateTimeOffset.UtcNow + StartupSuppression.ReadyHold("full");
         _ready = true;
         SetState("ready");
         if (Visible && !_customViewerBounds && !_viewerCrop.HasValue && _viewerMode != "pip")

@@ -16,7 +16,7 @@ internal static class ComputerCliSmoke
         string exe = SmokePaths.Built(root, "Cli", "alongdeskctl");
         using MockHost mock = new();
         using CancellationTokenSource limit = new(TimeSpan.FromSeconds(60));
-        ComputerSessions sessions = new(mock.HostId, mock.InstanceId, Environment.ProcessPath!, _ => true);
+        ComputerSessions sessions = new(mock.HostId, mock.InstanceId, Environment.ProcessPath!, _ => Task.FromResult(true), currentLogin: () => mock.Login);
         mock.ComputerEndpoint = sessions.DispatchAsync;
         int clicks = 0, toggles = 0;
         var bounds = new { x = 0, y = 0, width = 1, height = 1 };
@@ -102,7 +102,11 @@ internal static class ComputerCliSmoke
             Require((await Cli("open", declined, false)).Text("code") == "app_not_allowed", "Unscoped Worker accepted.");
             mock.RequireAllowList = false;
             Require(!(await Cli("status", new { })).Flag("occupied") && mock.Launches == 0, "Discovery allocated a Worker.");
-            var started = await Cli("open", new { openRequestId = "cli-test" });
+            mock.Route = "full";
+            Require((await Cli("open", new { openRequestId = "different", route = "rdp" }, false)).Text("code") == "session_route_busy" &&
+                mock.Launches == 0, "Gateway ignored the requested route.");
+            var started = await Cli("open", new { openRequestId = "cli-test", route = "full" });
+            Require(started.Text("sessionRoute") == "full", "CLI lost the route.");
             Require(started.Text("state") == "ready", started.ToString());
             string computerId = started.Id("computerId");
             Require((await Cli("status", new { openRequestId = "cli-test" })).Id("computerId") == computerId, "Wrong open receipt.");

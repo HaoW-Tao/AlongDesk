@@ -6,17 +6,33 @@ namespace AlongDesk;
 
 internal sealed partial class DesktopActions
 {
+    internal Guid? SessionGeneration { get; init; }
+    internal string SessionRoute { get; init; } = "rdp";
+    private SeatReceipt? _receipt;
+    private bool _seatUnconfirmed;
+    private bool SeatReleased => !_seatUnconfirmed && _receipt?.InputReleased != false;
     private InputSession? _inputs;
     private InputSession Inputs => _inputs ??= options.ManagedComputer
         ? new(SendInputAsync, SendCleanupAsync, CheckManagedInput, () => _dispatch)
         : new(SendInputAsync);
-    public bool InputReleased => Inputs.Released && NativeDesktop.InputReleased;
-    public bool InputReleaseFailed => Inputs.ReleaseFailed || !NativeDesktop.InputReleased;
+    public bool InputReleased => Inputs.Released && NativeDesktop.InputReleased && SeatReleased;
+    public bool InputReleaseFailed => Inputs.ReleaseFailed || !NativeDesktop.InputReleased || _seatUnconfirmed;
     public object InputStatus => Inputs.Snapshot();
     public async Task<bool> ReleaseInputAsync()
     {
         bool released = await Inputs.ReleaseAllAsync();
-        return NativeDesktop.RetryRelease() && released;
+        if (SessionRoute == "full" && !SeatReleased)
+        {
+            using CancellationTokenSource limit = new(TimeSpan.FromSeconds(3));
+            try
+            {
+                var result = await _host.CallAsync("input.forward", new { channel = options.Channel,
+                    instanceId = options.InstanceId, sessionId = options.SessionId, SessionGeneration, releaseAll = true }, limit.Token);
+                Confirm(result, 0);
+            }
+            catch (Exception) { _seatUnconfirmed = true; }
+        }
+        return NativeDesktop.RetryRelease() && released && SeatReleased;
     }
 
     private (int X, int Y)? _rdpMouse;
@@ -77,9 +93,24 @@ internal sealed partial class DesktopActions
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(TimeSpan.FromSeconds(3));
         dispatch?.Begin();
-        await _host.CallAsync("input.forward", new { channel = options.Channel, instanceId = options.InstanceId,
-            sessionId = options.SessionId, events = forwarded }, limit.Token);
-        dispatch?.Acknowledge();
+        _seatUnconfirmed = SessionRoute == "full";
+        var result = await _host.CallAsync("input.forward", new { channel = options.Channel, instanceId = options.InstanceId,
+            sessionId = options.SessionId, SessionGeneration, events = forwarded }, limit.Token);
+        if (SessionRoute == "full") Confirm(result, forwarded.Count, dispatch);
+        else dispatch?.Acknowledge();
+    }
+
+    private void Confirm(JsonElement result, int count, DispatchEvidence? dispatch = null)
+    {
+        var receipt = result.GetProperty("receipt").Deserialize<SeatReceipt>(Protocol.Json);
+        if (receipt == null || receipt.Sequence <= (_receipt?.Sequence ?? 0))
+            throw new ApiException("input_release_unconfirmed", "Missing or stale Seat receipt.");
+        dispatch?.Acknowledge(checked((uint)receipt.Executed));
+        _receipt = receipt;
+        _seatUnconfirmed = false;
+        if (receipt.ErrorCode != null || receipt.Executed != count)
+            throw new ApiException(receipt.ErrorCode ?? "input_failed",
+                $"Full batch {receipt.Sequence}: {receipt.Executed}/{count} events executed, inputReleased={receipt.InputReleased}.");
     }
 
     private static int Number(JsonElement p, string name, int fallback, int min, int max)
@@ -90,8 +121,12 @@ internal sealed partial class DesktopActions
     }
     private object InputResult(string transport, JsonElement? keyboard = null) =>
         options.ManagedComputer && _keyboardAction && _receiver.Summary() is { } receiver
-            ? new { inserted = true, transport, inputReleased = InputReleased, input = InputStatus, keyboard, receiver, applicationResult = "observe_again" }
-            : new { inserted = true, transport, inputReleased = InputReleased, input = InputStatus, keyboard, applicationResult = "observe_again" };
+            ? new { inserted = true, transport, sessionRoute = SessionRoute,
+                effectiveTransport = SessionRoute == "full" ? "sendInput" : transport,
+                receipt = transport == "rdp" ? _receipt : null, inputReleased = InputReleased, input = InputStatus, keyboard, receiver, applicationResult = "observe_again" }
+            : new { inserted = true, transport, sessionRoute = SessionRoute,
+                effectiveTransport = SessionRoute == "full" ? "sendInput" : transport,
+                receipt = transport == "rdp" ? _receipt : null, inputReleased = InputReleased, input = InputStatus, keyboard, applicationResult = "observe_again" };
 
     private async Task<JsonElement> PrepareRdpKeyboardAsync(JsonElement p, WindowRef targetWindow, bool verifyCapture, CancellationToken cancellation)
     {
@@ -100,11 +135,13 @@ internal sealed partial class DesktopActions
         using CancellationTokenSource prepare = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         prepare.CancelAfter(TimeSpan.FromSeconds(3));
         JsonElement keyboard = await _host.CallAsync("input.forward", new { channel = options.Channel, instanceId = options.InstanceId,
-            sessionId = options.SessionId, prepareKeyboardFor = targetHandle.ToInt64(),
+            sessionId = options.SessionId, SessionGeneration, prepareKeyboardFor = targetHandle.ToInt64(),
             refocused = _keyboardNeedsSelection }, prepare.Token);
         // Resolve scan codes only after the child target's layout has settled.
         if (verifyCapture) RequireCapture(p);
         else if (targetWindow.Handle != IntPtr.Zero) CheckForeground(targetWindow);
+        if (SessionRoute == "full" && GetForegroundWindow() != targetHandle)
+            throw new ApiException("focus_changed", "Full keyboard target changed.");
         _keyboardNeedsSelection = false;
         return keyboard;
     }
@@ -118,21 +155,28 @@ internal sealed partial class DesktopActions
         if (method == "input.keyUp")
         {
             InputKey key = InputSession.Resolve(p);
-            bool released = await Inputs.UpAsync(Inputs.KeyIdForRelease(key, p.TryGetProperty("scanCode", out _)), explicitRelease: true);
+            string id = Inputs.KeyIdForRelease(key, p.TryGetProperty("scanCode", out _));
+            var heldTransport = Inputs.TransportFor(id);
+            bool released = await Inputs.UpAsync(id, explicitRelease: true);
             if (released) _dispatch?.Complete();
             if (!(p.TryGetProperty("keepCapture", out JsonElement keepUp) && keepUp.GetBoolean())) _capture = null;
             if (options.ManagedComputer && !released) return new { released, inputReleased = InputReleased, input = InputStatus, dispatch = "not_sent" };
-            return new { released, inputReleased = InputReleased, input = InputStatus };
+            return new { released, transport = heldTransport, sessionRoute = SessionRoute,
+                effectiveTransport = SessionRoute == "full" ? "sendInput" : heldTransport,
+                receipt = heldTransport == "rdp" ? _receipt : null, inputReleased = InputReleased, input = InputStatus };
         }
         if (method == "input.mouseUp")
         {
             string button = OptionalText(p, "button") ?? "left";
             InputSession.Button(button);
+            var heldTransport = Inputs.TransportFor("mouse:" + button);
             bool released = await Inputs.UpAsync("mouse:" + button, explicitRelease: true);
             if (released) _dispatch?.Complete();
             if (!(p.TryGetProperty("keepCapture", out JsonElement keepMouseUp) && keepMouseUp.GetBoolean())) _capture = null;
             if (options.ManagedComputer && !released) return new { released, inputReleased = InputReleased, input = InputStatus, dispatch = "not_sent" };
-            return new { released, inputReleased = InputReleased, input = InputStatus };
+            return new { released, transport = heldTransport, sessionRoute = SessionRoute,
+                effectiveTransport = SessionRoute == "full" ? "sendInput" : heldTransport,
+                receipt = heldTransport == "rdp" ? _receipt : null, inputReleased = InputReleased, input = InputStatus };
         }
         int? holdMs = null;
         if (options.ManagedComputer && method is ("input.keyDown" or "input.mouseDown"))

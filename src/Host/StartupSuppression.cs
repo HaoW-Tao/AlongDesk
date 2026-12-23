@@ -9,8 +9,10 @@ internal sealed class StartupSuppression
     private const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ApprovalPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
     private const string JournalPath = @"SOFTWARE\AlongDesk\StartupRecovery";
-    private sealed record Entry(bool Machine, string Group, string Name, byte[]? Original);
-    private sealed record ChangeSet(byte[] Disabled, List<Entry> Entries);
+    internal const string LegacyPath = @"SOFTWARE\AlongDeskLab\HeadlessSession\StartupRecovery";
+    internal static TimeSpan ReadyHold(string route) => TimeSpan.FromSeconds(route == "full" ? 45 : 90);
+    internal sealed record Entry(bool Machine, string Group, string Name, byte[]? Original);
+    private sealed record ChangeSet(byte[] Disabled, List<Entry> Entries, ProcessIdentity? Process = null);
     private readonly ChangeSet _changes;
     private readonly string _owner;
     private bool _restored;
@@ -18,7 +20,23 @@ internal sealed class StartupSuppression
 
     private StartupSuppression(string owner, ChangeSet changes) { _owner = owner; _changes = changes; }
 
-    public static StartupSuppression? Read()
+    private static T Locked<T>(Func<T> action)
+    {
+        using var mutex = new Mutex(false, @"Global\AlongDesk-StartupSuppression");
+        try { mutex.WaitOne(); }
+        catch (AbandonedMutexException) { }
+        try { return action(); }
+        finally { mutex.ReleaseMutex(); }
+    }
+
+    public static StartupSuppression? Acquire() => Locked(() =>
+    {
+        var selection = Read();
+        selection?.Hold();
+        return selection;
+    });
+
+    private static StartupSuppression? Read()
     {
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
         string owner = identity.User!.Value;
@@ -56,10 +74,10 @@ internal sealed class StartupSuppression
         byte[] disabled = new byte[12];
         disabled[0] = 3;
         BitConverter.TryWriteBytes(disabled.AsSpan(4), DateTime.UtcNow.ToFileTimeUtc());
-        return new(owner, new(disabled, entries));
+        return new(owner, new(disabled, entries, ProcessIdentity.Current()));
     }
 
-    public void Hold()
+    private void Hold()
     {
         using RegistryKey journal = Registry.LocalMachine.CreateSubKey(JournalPath);
         if (journal.GetValue(_owner) is not null) throw new InvalidOperationException("Pending startup settings must be restored before connecting.");
@@ -79,51 +97,77 @@ internal sealed class StartupSuppression
                     Count++;
                 }
             }
-            if (Count == 0) Restore();
+            if (Count == 0) RestoreCore();
         }
         catch
         {
-            Restore();
+            RestoreCore();
             throw;
         }
     }
 
     private static RegistryKey Root(Entry entry) => entry.Machine ? Registry.LocalMachine : Registry.CurrentUser;
 
-    public static void Recover()
+    public static void Recover() => Locked(() =>
     {
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
         string owner = identity.User!.Value;
-        using RegistryKey? journal = Registry.LocalMachine.OpenSubKey(JournalPath);
-        if (journal?.GetValue(owner) is string json)
-            new StartupSuppression(owner, JsonSerializer.Deserialize<ChangeSet>(json)
-                ?? throw new InvalidDataException("Unreadable startup recovery record.")).Restore();
+        foreach (var path in JournalPaths)
+        {
+            using var journal = Registry.LocalMachine.OpenSubKey(path, writable: true);
+            if (journal?.GetValue(owner) is not string json) continue;
+            if (RestoreRecord(json, RestoreEntry)) journal.DeleteValue(owner, false);
+        }
+        return true;
+    });
+
+    internal static bool RestoreRecord(string json, Action<Entry, byte[]> restore)
+    {
+        var changes = Parse(json);
+        if (changes.Process is { } process && process.ProcessId != Environment.ProcessId && process.IsAlive()) return false;
+        RestoreEntries(changes, restore);
+        return true;
     }
 
-    public void Restore()
+    internal static readonly string[] JournalPaths = [JournalPath, LegacyPath];
+    private static ChangeSet Parse(string json) => JsonSerializer.Deserialize<ChangeSet>(json)
+        ?? throw new InvalidDataException("Unreadable startup recovery record.");
+
+    public void Restore() => Locked(() => { RestoreCore(); return true; });
+
+    private void RestoreCore()
     {
-        lock (_changes)
+        if (_restored) return;
+        using var journal = Registry.LocalMachine.OpenSubKey(JournalPath, writable: true);
+        if (journal?.GetValue(_owner) is string json && Parse(json).Disabled.SequenceEqual(_changes.Disabled))
         {
-            if (_restored) return;
-            List<Exception> failures = [];
-            foreach (Entry entry in _changes.Entries)
-            {
-                try
-                {
-                    using RegistryKey? key = Root(entry).OpenSubKey(ApprovalPath + entry.Group, writable: true);
-                    if (key?.GetValue(entry.Name) is not byte[] current || !current.SequenceEqual(_changes.Disabled)) continue;
-                    if (entry.Original is null) key.DeleteValue(entry.Name, false);
-                    else key.SetValue(entry.Name, entry.Original, RegistryValueKind.Binary);
-                    object? restored = key.GetValue(entry.Name);
-                    if (entry.Original is null ? restored is not null : restored is not byte[] data || !data.SequenceEqual(entry.Original))
-                        throw new IOException("Windows did not confirm startup restoration.");
-                }
-                catch (Exception error) { failures.Add(error); }
-            }
-            if (failures.Count != 0) throw new AggregateException("Could not restore all startup approvals.", failures);
-            using RegistryKey? journal = Registry.LocalMachine.OpenSubKey(JournalPath, writable: true);
-            journal?.DeleteValue(_owner, false);
-            _restored = true;
+            RestoreEntries(_changes, RestoreEntry);
+            journal.DeleteValue(_owner, false);
         }
+        _restored = true;
+    }
+
+    private static void RestoreEntries(ChangeSet changes, Action<Entry, byte[]> restore)
+    {
+        List<Exception> failures = [];
+        foreach (var entry in changes.Entries)
+        {
+            try { restore(entry, changes.Disabled); }
+            catch (Exception error) { failures.Add(error); }
+        }
+        if (failures.Count != 0) throw new AggregateException("Could not restore all startup approvals.", failures);
+    }
+
+    internal static bool Owned(object? current, byte[] disabled) => current is byte[] bytes && bytes.SequenceEqual(disabled);
+
+    private static void RestoreEntry(Entry entry, byte[] disabled)
+    {
+        using RegistryKey? key = Root(entry).OpenSubKey(ApprovalPath + entry.Group, writable: true);
+        if (key == null || !Owned(key.GetValue(entry.Name), disabled)) return;
+        if (entry.Original is null) key.DeleteValue(entry.Name, false);
+        else key.SetValue(entry.Name, entry.Original, RegistryValueKind.Binary);
+        object? restored = key.GetValue(entry.Name);
+        if (entry.Original is null ? restored is not null : !Owned(restored, entry.Original))
+            throw new IOException("Windows did not confirm startup restoration.");
     }
 }

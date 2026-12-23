@@ -7,23 +7,26 @@ using Microsoft.Win32.SafeHandles;
 namespace AlongDesk;
 
 internal sealed record ApplicationProcess(int ProcessId, long ProcessStartedAt);
-internal sealed record ChildApplication(string Name, string Executable, ApplicationProcess[] Processes, int[] OtherSessions);
+internal sealed record ChildApplication(string Name, string Executable, ApplicationProcess[] Processes, int[] OtherSessions, Guid? SessionGeneration = null);
 internal sealed record ApplicationTerminationResult(int[] TerminatedProcessIds, int[] SkippedProcessIds, int[] FailedProcessIds);
 
 internal static class ChildSessionApplications
 {
     private sealed record Entry(string Executable, int SessionId, ApplicationProcess Process);
 
-    public static ChildApplication[] List(uint sessionId)
+    public static ChildApplication[] List(SessionTarget target)
     {
+        uint sessionId = target.Id;
         RequireChild(sessionId);
+        target.Require();
         Entry[] entries = Enumerate();
+        target.Require();
         return entries.Where(entry => entry.SessionId == sessionId)
             .GroupBy(entry => entry.Executable, StringComparer.OrdinalIgnoreCase)
             .Select(group => new ChildApplication(Path.GetFileNameWithoutExtension(group.Key), group.Key,
                 group.Select(entry => entry.Process).ToArray(),
                 entries.Where(entry => entry.SessionId != sessionId && string.Equals(entry.Executable, group.Key,
-                    StringComparison.OrdinalIgnoreCase)).Select(entry => entry.SessionId).Distinct().ToArray()))
+                    StringComparison.OrdinalIgnoreCase)).Select(entry => entry.SessionId).Distinct().ToArray(), target.Identity.Generation))
             .OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -36,9 +39,13 @@ internal static class ChildSessionApplications
             .Select(entry => entry.SessionId).Distinct().ToArray();
     }
 
-    public static ApplicationTerminationResult Terminate(uint sessionId, ChildApplication application, CancellationToken cancellation = default)
+    public static ApplicationTerminationResult Terminate(SessionTarget target, ChildApplication application, CancellationToken cancellation = default)
     {
+        uint sessionId = target.Id;
         RequireChild(sessionId);
+        target.Require();
+        if (application.SessionGeneration.HasValue && application.SessionGeneration != target.Identity.Generation)
+            throw SessionCoordinator.Changed();
         if (string.IsNullOrWhiteSpace(application.Executable) || !AllowedPath(application.Executable) ||
             application.Processes is not { Length: > 0 })
             throw new ArgumentException("Choose a listed child-session application.");
@@ -48,7 +55,7 @@ internal static class ChildSessionApplications
         foreach (ApplicationProcess expected in application.Processes.Distinct())
         {
             cancellation.ThrowIfCancellationRequested();
-            RequireChild(sessionId);
+            target.Require();
             try
             {
                 using Process process = Process.GetProcessById(expected.ProcessId);
@@ -68,19 +75,19 @@ internal static class ChildSessionApplications
         return new(terminated.ToArray(), skipped.ToArray(), failed.ToArray());
     }
 
-    private static void RequireChild(uint sessionId)
+    internal static void RequireChild(uint sessionId)
     {
         if (sessionId == 0 || sessionId == Process.GetCurrentProcess().SessionId)
             throw new ApiException("wrong_session", "Application management can only target the child desktop.");
-        if (ChildSessionNative.GetCurrentChildSessionId() != sessionId)
-            throw new ApiException("session_changed", "Read the current child session again.");
     }
 
-    private static bool AllowedPath(string path)
+    internal static bool AllowedPath(string path)
     {
         string full = Path.GetFullPath(path);
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
-        return !full.StartsWith(windows, StringComparison.OrdinalIgnoreCase) &&
+        string runs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AlongDesk", "FullRuns") + "\\";
+        return !full.StartsWith(runs, StringComparison.OrdinalIgnoreCase) &&
+            !full.StartsWith(windows, StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(full, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(Path.GetFileName(full), "alongdesk-worker.exe", StringComparison.OrdinalIgnoreCase);
     }

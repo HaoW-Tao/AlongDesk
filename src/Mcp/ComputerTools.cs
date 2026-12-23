@@ -40,7 +40,8 @@ internal static class ComputerTools
     [
         Define("computer.open", "Open a managed Windows child desktop context. Check computer.status first to record whether Host and a child session already existed beforehand. Cold-starting Host automatically enables view-only protection; while automation runs, Host locks the viewer input shield and a plain keyboard layout (restored on close). Preserve the returned computerId for all calls.",
             OpenRequestId + """
-            ,"allowedExecutables":{"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":"Optional full EXE paths. Omit to allow operating the entire child desktop."},
+            ,"route":{"type":"string","enum":["rdp","full"]},
+            "allowedExecutables":{"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":"Optional full EXE paths. Omit to allow operating the entire child desktop."},
             "defaultTransport":{"type":"string","enum":["sendInput","rdp"]},
             "inputMethod":{"type":"string","description":"plainLayout (default, avoids IME intercepting shortcuts; restored on close), preserve (keep active IME), or an inputMethod.list ID."},
             "idleSeconds":{"type":"integer","minimum":30,"maximum":86400,"default":900},

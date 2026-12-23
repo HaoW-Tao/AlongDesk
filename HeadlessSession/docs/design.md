@@ -4,7 +4,7 @@
 
 ## Responsibilities
 
-Host calls `FullHost.dll` through `RunDesktopInDirectory`. The restricted `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` holds native files, the Worker path and `broker.json`. The temporary Broker launches `alongdesk-worker.exe --full-seat` on the new default desktop. The handshake binds pipe PIDs, session ID and logon time. Seat handles display, mixing and manual input. Preview uses a separate Worker channel.
+Host calls `FullHost.dll` through `RunDesktopInDirectory`. The restricted `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` holds native files, the Worker path and `broker.json`. The temporary Broker launches `alongdesk-worker.exe --full-seat` on the new default desktop. The handshake binds pipe PIDs, session ID and logon time. Seat handles display, mixing, manual input and acknowledged Worker batches with separate held-key states. Preview uses a separate Worker channel.
 
 `--route full` and `--full` select Full without saving the route. `--route rdp` selects RDP. An existing Host shows its window. Sign out the current desktop before switching (`session_route_busy`). `session.disconnect` keeps Full signed in. A subsequent `session.connect` reattaches. `viewer.hide`, `viewer.show`, PiP, ghost and crop only change the viewer. `session.logoff` closes all applications. During Full operation `host.quit` returns `full_session_active`. If sign-out cannot be verified, check Windows sessions before retrying (`full_logoff_unconfirmed`).
 

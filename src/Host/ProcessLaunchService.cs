@@ -14,7 +14,7 @@ internal sealed class ProcessLaunchService : IDisposable
     private readonly SemaphoreSlim _launchGate = new(1);
     private readonly ProcessTracker _processes = new();
 
-    public async Task<object?> LaunchAsync(LaunchRequest request, bool elevated, bool allowExistingInstance, CancellationToken cancellation)
+    public async Task<object?> LaunchAsync(SessionTarget target, LaunchRequest request, bool elevated, bool allowExistingInstance, CancellationToken cancellation)
     {
         int launchBudget = request.CaptureOutput ? Math.Max(Protocol.LaunchTimeoutSeconds, request.WaitSeconds + 35) : Protocol.LaunchTimeoutSeconds;
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(launchBudget));
@@ -30,12 +30,12 @@ internal sealed class ProcessLaunchService : IDisposable
             string helper = InteractiveDesktopLauncher.ResolveCompanionExecutable(
                 "alongdesk-worker.exe", "Worker", "net10.0-windows10.0.19041.0");
             if (!File.Exists(helper)) throw new FileNotFoundException("Keep alongdesk-worker.exe beside AlongDesk.exe.", helper);
-            await Task.Run(() => ChildSessionProcessLauncher.Launch(request.SessionId, helper,
-                $"--launch-helper {name} {request.SessionId}", AppContext.BaseDirectory, elevated), limit.Token).ConfigureAwait(false);
-            await pipe.WaitForConnectionAsync(limit.Token).ConfigureAwait(false);
+            if (target.Id != request.SessionId) throw SessionCoordinator.Changed();
+            await ChildSessionProcessLauncher.ConnectAsync(target, helper, $"--launch-helper {name} {request.SessionId}",
+                AppContext.BaseDirectory, elevated, pipe, SeatCommand.Launch, Guid.ParseExact(name[^32..], "N"), limit.Token).ConfigureAwait(false);
             if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session) || session != request.SessionId)
                 throw new ApiException("wrong_session", "Launch helper connected from a different session.");
-            return await CompleteHandshakeAsync(request, pipe, limit.Token, timeout.Token).ConfigureAwait(false);
+            return await CompleteHandshakeAsync(request with { RequireElevation = elevated }, pipe, limit.Token, timeout.Token, target).ConfigureAwait(false);
         }
         finally { _launchGate.Release(); }
     }
@@ -52,7 +52,7 @@ internal sealed class ProcessLaunchService : IDisposable
     }
 
     internal async Task<object?> CompleteHandshakeAsync(LaunchRequest request, NamedPipeServerStream pipe, CancellationToken cancellation,
-        CancellationToken completionDeadline = default)
+        CancellationToken completionDeadline = default, SessionTarget? target = null)
     {
         cancellation.ThrowIfCancellationRequested();
         using StreamReader reader = new(pipe, new UTF8Encoding(false), false, 4096, true);
@@ -63,6 +63,7 @@ internal sealed class ProcessLaunchService : IDisposable
             throw new ApiException(response.GetProperty("error").GetProperty("code").GetString()!, response.GetProperty("error").GetProperty("message").GetString()!);
         if (!response.GetProperty("result").GetProperty("prepared").GetBoolean()) throw new IOException("Launch helper did not prepare the request.");
         cancellation.ThrowIfCancellationRequested();
+        target?.Require();
         // Commit boundary: from here, finish recording the actual process even if the caller cancels.
         using CancellationTokenSource committed = CancellationTokenSource.CreateLinkedTokenSource(completionDeadline);
         committed.CancelAfter(TimeSpan.FromSeconds(request.CaptureOutput ? request.WaitSeconds + 25 : 35));
@@ -78,15 +79,18 @@ internal sealed class ProcessLaunchService : IDisposable
             {
                 process = Process.GetProcessById(started.ProcessId);
                 _ = process.Handle;
-                if (process.StartTime.ToUniversalTime().Ticks != started.StartedAt)
+                if (process.StartTime.ToUniversalTime().Ticks != started.StartedAt || process.SessionId != request.SessionId)
+                {
+                    process.Dispose();
                     throw new ApiException("session_changed", "Launched process identity changed.");
+                }
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException)
             { process?.Dispose(); process = null; }
             object result;
             if (process is not null)
             {
-                try { result = _processes.Track(process, request.SessionId); }
+                try { result = _processes.Track(process, request.SessionId, target == null ? null : target.Require); }
                 catch { process.Dispose(); throw; }
                 await writer.WriteLineAsync("tracked".AsMemory(), committed.Token).ConfigureAwait(false);
             }
@@ -94,9 +98,10 @@ internal sealed class ProcessLaunchService : IDisposable
             {
                 await writer.WriteLineAsync("exit".AsMemory(), committed.Token).ConfigureAwait(false);
                 JsonElement exit = JsonSerializer.Deserialize<JsonElement>(await Protocol.ReadLineAsync(reader, committed.Token).ConfigureAwait(false));
-                result = _processes.TrackExited(started.ProcessId, started.StartedAt, exit.GetProperty("exitCode").GetInt32(), request.SessionId);
+                result = _processes.TrackExited(started.ProcessId, started.StartedAt, exit.GetProperty("exitCode").GetInt32(), request.SessionId, target == null ? null : target.Require);
             }
             Dictionary<string, JsonElement> tracked = JsonSerializer.SerializeToElement(result, Protocol.Json).Deserialize<Dictionary<string, JsonElement>>()!;
+            if (target != null) tracked["sessionGeneration"] = JsonSerializer.SerializeToElement(target.Identity.Generation);
             if (request.CaptureOutput)
             {
                 await writer.WriteLineAsync("capture".AsMemory(), committed.Token).ConfigureAwait(false);

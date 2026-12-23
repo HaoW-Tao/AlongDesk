@@ -1,7 +1,11 @@
 namespace AlongDesk;
 
 public sealed record SessionStatus(string InstanceId, uint HostSessionId, uint? ChildSessionId, bool Ready, string State,
-    string? HostDesktop = null, bool HostDesktopInteractive = true);
+    string? HostDesktop = null, bool HostDesktopInteractive = true)
+{
+    public string SessionRoute { get; init; } = "rdp";
+    public Guid? SessionGeneration { get; init; }
+}
 public sealed record WorkerBinding(string DesktopId, uint SessionId, string InstanceId, int WorkerProcessId,
     string? DirectPipe = null);
 public sealed record ProcessLaunchRequest(string Executable)

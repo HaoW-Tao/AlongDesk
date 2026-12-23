@@ -18,7 +18,7 @@ internal sealed class WorkerRegistration(MessageRelay relay, uint parentSessionI
             !worker.Channel.StartsWith(Protocol.WorkerChannelPrefix, StringComparison.Ordinal) ||
             !Guid.TryParseExact(worker.Channel[Protocol.WorkerChannelPrefix.Length..], "N", out _))
             throw new ApiException("session_changed", "Worker or owner identity changed.");
-        if (Current is { } existing && existing.Channel != worker.Channel)
+        if (Current is { } existing && (existing.Channel != worker.Channel || existing.Process != worker.Process || existing.Owner != worker.Owner))
             throw new ApiException("busy", "A worker is already running in this child session.");
         if (_current is { } previous && previous.Channel != worker.Channel) relay.Clear(previous.Channel);
         _current = worker;

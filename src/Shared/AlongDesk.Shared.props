@@ -11,6 +11,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)PipeClient.cs" Link="Shared\PipeClient.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(AlongDeskSharedRole)' == 'Client'">
+    <Compile Include="$(MSBuildThisFileDirectory)InteractiveDesktopLauncher.cs;$(MSBuildThisFileDirectory)ComputerFiles.cs;$(MSBuildThisFileDirectory)Capabilities.cs" Link="Shared\%(Filename)%(Extension)" />
     <Compile Include="$(MSBuildThisFileDirectory)CommandLine.cs" Link="Shared\CommandLine.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ProcessIdentity.cs" Link="Shared\ProcessIdentity.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ElementModels.cs" Link="Shared\ElementModels.cs" />

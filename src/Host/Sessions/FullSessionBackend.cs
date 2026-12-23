@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -40,6 +41,10 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
     public string? AudioStatus { get; private set; }
     private Channel<byte[]>? commands;
     private bool holding;
+    private int sequence;
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<SeatReceipt>> pendingReceipts = new();
+    internal bool WorkerReleased { get; private set; } = true;
+
 
     internal static void ValidateAccount(AccountSnapshot account)
     {
@@ -53,7 +58,7 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         if (Active) throw new ApiException("busy", "Full is already running.");
         AudioStatus = null;
         var ready = new TaskCompletionSource<FullLogin>(TaskCreationOptions.RunContinuationsAsynchronously);
-        commands = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true, SingleWriter = true });
+        commands = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
         FullRun start = runner ?? Run;
         var reader = commands.Reader;
         Completion = Task.Run(() =>
@@ -80,7 +85,7 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         Connected = true;
     }
 
-    internal bool Matches(SessionIdentity identity) => Current == identity && Completion is { IsCompleted: false } &&
+    public bool Matches(SessionIdentity identity) => Current == identity && Completion is { IsCompleted: false } &&
         (validate?.Invoke(identity) ?? IsLive(identity));
 
     private static bool IsLive(SessionIdentity identity) =>
@@ -129,7 +134,7 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
             token.ThrowIfCancellationRequested();
             ready.SetResult(login);
             using var stop = new CancellationTokenSource();
-            var read = ReadVolumeAsync(pipe, speaker, stop.Token);
+            var read = ReadSeatAsync(pipe, speaker, stop.Token);
             var write = WriteAsync(pipe, queue, stop.Token);
             Task.WhenAny(read, write, broker).GetAwaiter().GetResult();
             stop.Cancel();
@@ -182,11 +187,18 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         return VerifyDisplay(state, id, ChildSessionNative.LogonTime((uint)id, true), p);
     }
 
-    private static async Task ReadVolumeAsync(Stream pipe, DesktopSpeaker? speaker, CancellationToken token)
+    internal async Task ReadSeatAsync(Stream pipe, DesktopSpeaker? speaker, CancellationToken token)
     {
         while (true)
         {
             var p = await FullTransport.ReadAsync(pipe, 3, token);
+            if (p[0] == (int)SeatCommand.Receipt)
+            {
+                var receipt = await FullTransport.BodyAsync<SeatReceipt>(pipe, p[2], token);
+                if (receipt.Sequence != p[1]) throw new IOException("Wrong Seat receipt.");
+                if (pendingReceipts.TryGetValue(receipt.Sequence, out var pending)) pending.TrySetResult(receipt);
+                continue;
+            }
             if (p[0] != (int)SeatCommand.Volume) throw new IOException("Invalid Seat command.");
             speaker?.FullVolume(BitConverter.Int32BitsToSingle(p[1]), p[2]);
         }
@@ -195,6 +207,47 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
     private static async Task WriteAsync(Stream pipe, ChannelReader<byte[]> queue, CancellationToken token)
     {
         await foreach (var packet in queue.ReadAllAsync(token)) await pipe.WriteAsync(packet, token);
+    }
+
+    internal void LaunchHelper(SessionIdentity login, SeatCommand kind, Guid ticket)
+    {
+        var writer = commands?.Writer;
+        if (kind is not (SeatCommand.Preview or SeatCommand.Launch) || login != Current ||
+            writer?.TryWrite(FullTransport.Frame(kind, 0, ticket)) != true)
+            throw SessionCoordinator.Changed();
+    }
+
+    // Issued on the UI dispatcher in order. Only Seat can confirm which SendInput calls succeeded.
+    internal async Task<SeatReceipt> SubmitAsync(SeatEvent[] batch)
+    {
+        var login = Current ?? throw SessionCoordinator.Changed();
+        int id = ++sequence;
+        var pending = new TaskCompletionSource<SeatReceipt>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pendingReceipts[id] = pending;
+        WorkerReleased = false;
+        try
+        {
+            if (commands?.Writer.TryWrite(FullTransport.Frame(SeatCommand.Batch, id, batch)) != true)
+                throw SessionCoordinator.Changed();
+            var receipt = await pending.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            if (login != Current) throw SessionCoordinator.Changed();
+            if (receipt.Executed < 0 || receipt.Executed > batch.Length ||
+                receipt.ErrorCode == null && receipt.Executed != batch.Length)
+                throw new IOException("Invalid input receipt.");
+            if (id == sequence) WorkerReleased = receipt.InputReleased;
+            return receipt;
+        }
+        catch (TimeoutException) { throw new ApiException("input_release_unconfirmed", "No Full input receipt."); }
+        finally { pendingReceipts.TryRemove(id, out _); }
+    }
+
+    internal async Task<object?> ForwardAsync(SeatEvent[] events) => (await SubmitAsync(events)).Result();
+
+    internal async Task<bool> ReleaseWorkerAsync()
+    {
+        if (WorkerReleased) return true;
+        try { return (await SubmitAsync([])).InputReleased; }
+        catch (Exception e) when (e is IOException or ApiException) { return false; }
     }
 
     private void Send(SeatCommand op, int a = 0, int b = 0) => commands?.Writer.TryWrite(FullTransport.Packet((int)op, a, b));
@@ -220,7 +273,7 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
     public async Task LogoffAsync(uint id)
     {
         var login = Current;
-        if (login?.SessionId != id || Completion == null) throw new ApiException("session_changed", "Full login changed.");
+        if (login?.SessionId != id || Completion == null || !Matches(login)) throw new ApiException("session_changed", "Full login changed.");
         Disconnect();
         Send(SeatCommand.Stop);
         var result = await Completion;
@@ -233,5 +286,7 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         commands?.Writer.TryComplete();
         commands = null;
         Current = null;
+        foreach (var pending in pendingReceipts.Values) pending.TrySetException(SessionCoordinator.Changed());
+        WorkerReleased = true;
     }
 }

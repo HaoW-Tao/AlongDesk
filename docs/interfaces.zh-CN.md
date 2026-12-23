@@ -4,7 +4,9 @@
 
 适用 AlongDesk 0.9.1（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。
 
-`session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`session.connect` 可传 `route`。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:false`。开始自动化前请核对路线。[两种会话](session-routes.zh-CN.md)
+`host.capabilities.sessionRoutes` 列出两条路线。`session.status.sessionGeneration` 标识一次登录，重建预览不会改变它。指定会话时可随 `sessionId` 传入该值，防止 Windows 编号复用（`session_changed`）。请把原应用记录完整传给 `application.terminate`。Host 进程令牌绑定本次登录。应用管理排除 Seat 及 Full 受保护运行目录。计划任务投递失败时，只有普通权限的 Full 辅助进程可由 Seat 代启动。提升请求始终走提升路径。
+
+`session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`host.start`、`session.connect` 和 `computer.open` 均可传 `route`，省略时沿用当前路线。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:true`。开始自动化前请核对路线。[两种会话](session-routes.zh-CN.md)
 
 `--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
 

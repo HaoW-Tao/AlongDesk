@@ -172,10 +172,10 @@ internal sealed class SessionInputMethods : IDisposable
         return user?.GetValue("Description") as string ?? machine?.GetValue("Description") as string ?? profile.Key;
     }
 
-    public Task<SessionInputMethodState> QueryAsync(uint child, string? id, CancellationToken cancellation) =>
+    public Task<SessionInputMethodState> QueryAsync(SessionTarget child, string? id, CancellationToken cancellation) =>
         QueryAsync(child, id, locked: id is not null, cancellation);
 
-    public async Task<SessionInputMethodState> QueryAsync(uint child, string? id, bool locked, CancellationToken cancellation)
+    public async Task<SessionInputMethodState> QueryAsync(SessionTarget child, string? id, bool locked, CancellationToken cancellation)
     {
         await _selectionTurn.WaitAsync(cancellation);
         try
@@ -194,7 +194,7 @@ internal sealed class SessionInputMethods : IDisposable
         finally { _selectionTurn.Release(); }
     }
 
-    private async Task<SessionInputMethodState> QueryCoreAsync(uint child, string? id, bool keepHelper, CancellationToken cancellation)
+    private async Task<SessionInputMethodState> QueryCoreAsync(SessionTarget child, string? id, bool keepHelper, CancellationToken cancellation)
     {
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(TimeSpan.FromSeconds(15));
@@ -205,10 +205,11 @@ internal sealed class SessionInputMethods : IDisposable
         {
             string executable = Environment.ProcessPath ?? throw new InvalidOperationException("Host executable unavailable.");
             await Task.Run(() => ChildSessionProcessLauncher.Launch(child, executable,
-                $"--input-method-helper {name} {child}", AppContext.BaseDirectory, elevated: true), limit.Token);
+                $"--input-method-helper {name} {child.Id}", AppContext.BaseDirectory, elevated: true), limit.Token);
             await pipe.WaitForConnectionAsync(limit.Token);
-            if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint actual) || actual != child)
+            if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint actual) || actual != child.Id)
                 throw new ApiException("wrong_session", "Input-method helper connected from the wrong session.");
+            child.Require();
             using StreamReader reader = new(pipe, Encoding.UTF8, false, 4096, true);
             using StreamWriter writer = new(pipe, new UTF8Encoding(false), 4096, true) { AutoFlush = true };
             await writer.WriteLineAsync(JsonSerializer.Serialize(new { id, locked = keepHelper }).AsMemory(), limit.Token);
@@ -217,6 +218,7 @@ internal sealed class SessionInputMethods : IDisposable
                 throw new ApiException(response.GetProperty("error").GetProperty("code").GetString()!, response.GetProperty("error").GetProperty("message").GetString()!);
             SessionInputMethodState result = response.GetProperty("result").Deserialize<SessionInputMethodState>(Protocol.Json)!;
             limit.Token.ThrowIfCancellationRequested();
+            child.Require();
             if (id is not null)
             {
                 _selection?.Dispose();

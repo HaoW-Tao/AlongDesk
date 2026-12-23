@@ -52,6 +52,7 @@ internal sealed record HostOptions(bool Connect, bool Hidden, bool? SuppressStar
         }
         if (onDemand && InteractiveDesktopLauncher.ConsumeOnDemandOptions() is { } demand)
         {
+            route ??= demand.Route;
             connect = connect || demand.Connect;
             hidden = hidden || demand.Hidden;
             viewOnly ??= demand.ViewOnly;

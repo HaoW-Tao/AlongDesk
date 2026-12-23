@@ -9,6 +9,9 @@ internal sealed class MockHost : IDisposable
     public uint HostId { get; } = (uint)Random.Shared.Next(1000000, 2000000);
     public uint ChildId => HostId + 1;
     public string InstanceId { get; set; } = Guid.NewGuid().ToString("N");
+    public string Route { get; set; } = "rdp";
+    public Guid Generation { get; set; } = Guid.NewGuid();
+    public SessionIdentity Login => new(Route, ChildId, 1234, Generation);
     public bool Ready { get; set; } = true;
     public string? DirectPipe { get; set; }
     public int HostProbes, Launches, Inputs, Stops, Cancels, Waits;
@@ -98,7 +101,7 @@ internal sealed class MockHost : IDisposable
             case "computer.status" when p.TryGetProperty("probe", out var probe) && probe.ValueEquals("host_image"):
                 return ComputerProbe.Run(p, host: true);
             case "host.capabilities" when ComputerEndpoint != null:
-                return new { computerProtocol = ComputerVersion, allowUnrestrictedWorker = !RequireAllowList,
+                return new { sessionRoutes = SessionCoordinator.Routes, fullSession = SessionCoordinator.FullCapabilities(true, true), computerProtocol = ComputerVersion, allowUnrestrictedWorker = !RequireAllowList,
                     session = Dispatch(request with { Method = "session.status" }) };
             case "worker.status" when ComputerEndpoint != null: return WorkerStatus();
             case "inputMethod.list":
@@ -107,13 +110,19 @@ internal sealed class MockHost : IDisposable
                 string? imeId = p.TryGetProperty("id", out var idProp) ? idProp.GetString() : "layout:04090409";
                 bool imeLocked = !p.TryGetProperty("locked", out var lockProp) || lockProp.GetBoolean();
                 return new { sessionId = ChildId, activeId = imeId == "plainLayout" ? "layout:04090409" : imeId, selectedId = imeLocked ? "layout:04090409" : null, foregroundLayout = "04090409", locked = imeLocked, methods = Array.Empty<object>() };
+            case "session.connect":
+            case "viewer.show":
+                if (Ready) Protocol.RequireRoute(Protocol.Route(p), Route);
+                Route = Protocol.Route(p) ?? Route;
+                Ready |= request.Method == "session.connect";
+                goto case "session.status";
             case "session.status" when ComputerEndpoint != null:
-                return new { hostSessionId = HostId, childSessionId = ChildId, instanceId = InstanceId,
-                    ready = Ready, connected = Ready, hostDesktopInteractive = !IsolatedDesktop, hostDesktop = IsolatedDesktop ? "other" : "Default",
+                return new { hostSessionId = HostId, childSessionId = ChildId, sessionRoute = Route, sessionGeneration = Generation, instanceId = InstanceId,
+                    state = Ready ? "ready" : "disconnected", ready = Ready, connected = Ready, hostDesktopInteractive = !IsolatedDesktop, hostDesktop = IsolatedDesktop ? "other" : "Default",
                     worker = WorkerStatus(), viewer = new { takeoverActive = false } };
             case "worker.status": return new { state = "stopped", worker = (object?)null, ownerAlive = false };
-            case "session.status": return new { hostSessionId = HostId, childSessionId = ChildId,
-                instanceId = InstanceId, ready = Ready, state = Ready ? "ready" : "initializing", recoveryError = (string?)null, lastError = (string?)null };
+            case "session.status": return new { hostSessionId = HostId, childSessionId = ChildId, sessionRoute = Route, sessionGeneration = Generation,
+                instanceId = InstanceId, ready = Ready, state = Ready ? "ready" : "disconnected", recoveryError = (string?)null, lastError = (string?)null };
             case "process.launch":
                 if (RejectWorkerLaunch) throw new ApiException("application_conflict", "Fixture rejected the launch before creating a process.");
                 Launches++;

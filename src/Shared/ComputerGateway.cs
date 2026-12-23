@@ -59,9 +59,11 @@ internal static class ComputerGateway
             }
             if (opening)
             {
+                string? route = Protocol.Route(p);
                 if (state is { } prior)
                 {
                     RequireDesktop(prior);
+                    if (prior.Flag("ready")) Protocol.RequireRoute(route, prior.Text("sessionRoute"));
                     if (!prior.Flag("ready") && prior.Field("worker")?.Field("worker") != null)
                         throw new ApiException("busy", "A worker is already registered. No reconnect attempted.");
                 }
@@ -76,7 +78,7 @@ internal static class ComputerGateway
                     {
                         await InteractiveDesktopLauncher.EnsureHostAsync(hostSessionId, Json(new
                         {
-                            viewOnly = true, timeoutSeconds = p.Field("timeoutSeconds")?.GetInt32() ?? 60
+                            route, viewOnly = true, timeoutSeconds = p.Field("timeoutSeconds")?.GetInt32() ?? 60
                         }), setup.Token);
                         var started = await InspectAsync(pipe, unrestricted, setup.Token);
                         RequireDesktop(started);
@@ -85,12 +87,14 @@ internal static class ComputerGateway
                     }
                     await InteractiveDesktopLauncher.EnsureHostAsync(hostSessionId, Json(new
                     {
-                        connect = true, waitReady = true, timeoutSeconds = p.Field("timeoutSeconds")?.GetInt32() ?? 60
+                        route, connect = true, waitReady = true, timeoutSeconds = p.Field("timeoutSeconds")?.GetInt32() ?? 60
                     }), setup.Token);
                     state = await InspectAsync(pipe, unrestricted, setup.Token);
                 }
                 var session = state.Value;
                 RequireDesktop(session);
+                Protocol.RequireRoute(route, session.Text("sessionRoute"));
+                if (session.Field("sessionGeneration") is { } generation) args["_generation"] = generation;
                 if (!session.Flag("connected") || !session.Flag("ready") || session.Field("childSessionId") == null)
                     throw new ApiException("not_ready", "Check AlongDesk connection and sign-in on the main desktop.");
                 args["_instance"] = Json(session.Id("instanceId"));

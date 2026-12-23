@@ -4,6 +4,8 @@
 
 Applies to `computerProtocol: 1`. Run the bundled `alongdeskctl.exe` from the main Windows session (one command per step while the Host retains the task Worker, selected window, and latest observation across CLI invocations), or run `alongdesk-mcp.exe --toolset agent` over stdio MCP with identical JSON parameters and receipts.
 
+`host.start`, `session.connect` and `computer.open` accept `"route":"rdp"` or `"route":"full"`. Omit it to keep the effective Host route (factory default `rdp`). Check `sessionRoute` in `session.status` or `computer.status`. If you get `session_route_busy`, leave the existing login intact. Ask the owner before signing out. Include `route` consistently when retrying the same `openRequestId`.
+
 **Shortest path: discover capabilities → open task → list windows → select window → observe (tree or image) → act & verify → close task.** If a [Worker Bridge / C# SDK](executor-interface.md) or [classic MCP toolset](mcp-computer-use.md) is already driving the child desktop, stay on that channel rather than interrupting an active Worker.
 
 ## 1. Environment and Capability Discovery

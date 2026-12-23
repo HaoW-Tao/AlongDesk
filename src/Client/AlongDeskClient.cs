@@ -8,6 +8,7 @@ public sealed class AlongDeskClient : IAsyncDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    private readonly uint _hostSessionId;
     private readonly PipeClient _host;
     private readonly WorkerClient _worker;
     private readonly SemaphoreSlim _lifecycle = new(1);
@@ -19,12 +20,13 @@ public sealed class AlongDeskClient : IAsyncDisposable
 
     public AlongDeskClient(uint hostSessionId, string workerExecutable, WorkerStartOptions? options, params string[] allowedExecutables)
     {
+        _hostSessionId = hostSessionId;
         _host = new(hostSessionId);
         _worker = new(hostSessionId, Path.GetFullPath(workerExecutable), allowedExecutables.Select(Path.GetFullPath).ToArray(), options);
     }
 
     public WorkerBinding? Worker => _binding;
-    internal (string Channel, string Instance, uint Child) ManagedTarget { init => _worker.ManagedTarget = value; }
+    internal (string Channel, string Instance, uint Child, Guid? Generation) ManagedTarget { init => _worker.ManagedTarget = value; }
     internal bool ReleaseConfirmed => _worker.ReleaseConfirmed;
 
     public async Task<JsonElement> CallHostAsync(string method, object? parameters = null, CancellationToken cancellationToken = default)
@@ -43,6 +45,18 @@ public sealed class AlongDeskClient : IAsyncDisposable
     public async Task<SessionStatus> GetSessionAsync(CancellationToken cancellationToken = default) =>
         Decode<SessionStatus>(await CallHostAsync("session.status", cancellationToken: cancellationToken).ConfigureAwait(false));
 
+    public async Task<SessionStatus> ConnectAsync(string? route = null, CancellationToken cancellationToken = default) =>
+        Decode<SessionStatus>(await CallHostAsync("session.connect", new { route }, cancellationToken).ConfigureAwait(false));
+
+    public async Task<SessionStatus> StartHostAsync(string? route = null, bool connect = false, bool waitReady = false,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed || _disposing, this);
+        var result = await InteractiveDesktopLauncher.EnsureHostAsync(_hostSessionId,
+            Serialize(new { route, connect, waitReady }), cancellationToken).ConfigureAwait(false);
+        return Decode<SessionStatus>(Serialize(result).GetProperty("session"));
+    }
+
     public async Task<WorkerBinding> StartWorkerAsync(CancellationToken cancellationToken = default)
     {
         await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -51,7 +65,7 @@ public sealed class AlongDeskClient : IAsyncDisposable
             SessionStatus session = await GetSessionAsync(cancellationToken).ConfigureAwait(false);
             ObjectDisposedException.ThrowIf(_disposed || _disposing, this);
             if (!session.Ready || session.ChildSessionId is null) throw new ApiException("not_ready", "Connect AlongDesk and wait for ready first.");
-            object started = await _worker.StartAsync(Serialize(new { session.InstanceId, sessionId = session.ChildSessionId.Value }), cancellationToken).ConfigureAwait(false);
+            object started = await _worker.StartAsync(Serialize(new { session.InstanceId, session.SessionGeneration, sessionId = session.ChildSessionId.Value }), cancellationToken).ConfigureAwait(false);
             if (_disposing)
             {
                 await _worker.StopOwnedAsync().ConfigureAwait(false);

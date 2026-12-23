@@ -135,6 +135,7 @@ internal sealed class WorkerClient(uint hostSessionId, string workerExecutable, 
 
     private sealed record Connection(string DesktopId, string InstanceId, uint SessionId)
     {
+        internal Guid? SessionGeneration { get; set; }
         public string WorkerId => DesktopId[Protocol.WorkerChannelPrefix.Length..];
         public int? WorkerProcessId { get; set; }
         public long? WorkerStartedAt { get; set; }
@@ -148,7 +149,7 @@ internal sealed class WorkerClient(uint hostSessionId, string workerExecutable, 
     private readonly ConcurrentDictionary<string, byte> _replyChannels = new();
     private volatile Connection? _connection;
     private volatile bool _stopping;
-    internal (string Channel, string Instance, uint Child)? ManagedTarget { get; set; }
+    internal (string Channel, string Instance, uint Child, Guid? Generation)? ManagedTarget { get; set; }
     private bool ManagedComputer => ManagedTarget != null;
     internal bool ReleaseConfirmed { get; private set; }
 
@@ -171,10 +172,12 @@ internal sealed class WorkerClient(uint hostSessionId, string workerExecutable, 
                 throw new ApiException("app_not_allowed", "请为客户端指定至少一个允许操作的 EXE 路径，或启用 AllowAnyExecutable。");
             if (!File.Exists(workerExecutable)) throw new FileNotFoundException("找不到 alongdesk-worker.exe，请指定底座执行器路径。", workerExecutable);
             Connection connection = new(ManagedTarget?.Channel ?? Protocol.WorkerChannelPrefix + Guid.NewGuid().ToString("N"),
-                p.GetProperty("instanceId").GetString()!, p.GetProperty("sessionId").GetUInt32());
+                p.GetProperty("instanceId").GetString()!, p.GetProperty("sessionId").GetUInt32())
+                { SessionGeneration = p.TryGetProperty("sessionGeneration", out var gen) ? gen.GetGuid() : null };
             if (ManagedTarget is { } target)
             {
-                if (connection.InstanceId != target.Instance || connection.SessionId != target.Child)
+                if (connection.InstanceId != target.Instance || connection.SessionId != target.Child ||
+                    target.Generation.HasValue && target.Generation != connection.SessionGeneration)
                     throw new ApiException("session_changed", "Host or child changed before launch.");
                 if ((File.GetAttributes(workerExecutable) & FileAttributes.ReparsePoint) != 0)
                     throw new ApiException("invalid_request", "Use the bundled Worker executable.");
@@ -191,7 +194,7 @@ internal sealed class WorkerClient(uint hostSessionId, string workerExecutable, 
             {
                 await _host.CallAsync("inputMethod.set", new
                 {
-                    sessionId = connection.SessionId,
+                    sessionId = connection.SessionId, connection.SessionGeneration,
                     id = startOptions.InputMethod,
                     locked = startOptions.LockInputMethod,
                     scope = "worker"
@@ -209,7 +212,7 @@ internal sealed class WorkerClient(uint hostSessionId, string workerExecutable, 
             _connection = connection;
             try
             {
-                JsonElement launched = await HostCallAsync("process.launch", new { sessionId = connection.SessionId,
+                JsonElement launched = await HostCallAsync("process.launch", new { sessionId = connection.SessionId, connection.SessionGeneration,
                     executable = workerExecutable, arguments, workingDirectory = Path.GetDirectoryName(workerExecutable), elevated = true }, cancellation);
                 connection.WorkerProcessId = launched.GetProperty("processId").GetInt32();
                 connection.WorkerStartedAt = launched.GetProperty("processStartedAt").GetInt64();
@@ -481,6 +484,11 @@ internal sealed class WorkerClient(uint hostSessionId, string workerExecutable, 
     private async Task RequireHostAsync(Connection connection, CancellationToken cancellation)
     {
         JsonElement state = await StatusAsync(cancellation);
+        Guid? generation = state.TryGetProperty("sessionGeneration", out var gen) && gen.ValueKind == JsonValueKind.String
+            ? gen.GetGuid() : null;
+        if (connection.SessionGeneration.HasValue && connection.SessionGeneration != generation)
+            throw new ApiException("session_changed", "Managed login changed.");
+        connection.SessionGeneration ??= generation;
         if (state.GetProperty("hostSessionId").GetUInt32() != hostSessionId ||
             state.GetProperty("instanceId").GetString() != connection.InstanceId ||
             state.GetProperty("childSessionId").ValueKind != JsonValueKind.Number ||

@@ -9,6 +9,25 @@ internal static class FullSeat
 {
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, ref SessionInput.Native input, int size);
 
+    // The authenticated Host supplies only the ticket. No path or arbitrary command crosses this pipe.
+    internal static void StartHelper(SeatCommand kind, Guid ticket, int id, Process host)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) return;
+        string args = kind switch
+        {
+            SeatCommand.Launch => $"--launch-helper AlongDesk-Launch-{ticket:N} {id}",
+            SeatCommand.Preview => $"--rdp-preview {host.SessionId} {id} {ticket:N} {host.Id}",
+            _ => throw new ArgumentException("Invalid helper.")
+        };
+        try
+        {
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!, args)
+                { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception) { /* No handshake. Host times out without committing. */ }
+    }
+
     public static async Task<int> RunAsync(int id, string root)
     {
         using var self = Process.GetCurrentProcess();
@@ -31,19 +50,31 @@ internal static class FullSeat
         string device = Path.Combine(root, "desktop-audio");
         bool routed = File.Exists(device), muted = !File.Exists(Path.Combine(root, "keep-full-audio"));
         nint monitor = !routed && muted ? FullNative.StartFullMute(id) : 0;
-        var input = new SessionInput(e => SendInput(1, ref e, Marshal.SizeOf<SessionInput.Native>()) == 1, mode.Width, mode.Height);
+        var owners = new SeatInputs(e => SendInput(1, ref e, Marshal.SizeOf<SessionInput.Native>()) == 1, mode.Width, mode.Height);
+        var input = owners.Manual;
+        object writeLock = new();
+        void Send(byte[] packet) { lock (writeLock) pipe.Write(packet); }
         try
         {
             await pipe.WriteAsync(FullTransport.Packet(id, mode.Width, mode.Height, mode.RefreshHz,
                 mode.OriginX, mode.OriginY, mode.Orientation), limit.Token);
             using var mixer = routed ? new DesktopMixer(File.ReadAllText(device), "AlongDesk · Full", muted,
-                (gain, mute) => pipe.Write(FullTransport.Packet((int)SeatCommand.Volume, BitConverter.SingleToInt32Bits(gain), mute)),
+                (gain, mute) => Send(FullTransport.Packet((int)SeatCommand.Volume, BitConverter.SingleToInt32Bits(gain), mute)),
                 _ => { }) : null;
             while (true)
             {
                 var p = await FullTransport.ReadAsync(pipe, 3);
                 switch ((SeatCommand)p[0])
                 {
+                    case SeatCommand.Batch:
+                        var batch = await FullTransport.BodyAsync<SeatEvent[]>(pipe, p[2]);
+                        Send(FullTransport.Frame(SeatCommand.Receipt, p[1], owners.Execute(p[1], batch)));
+                        break;
+                    case SeatCommand.Launch:
+                    case SeatCommand.Preview:
+                        var ticket = await FullTransport.BodyAsync<Guid>(pipe, p[2]);
+                        StartHelper((SeatCommand)p[0], ticket, id, host);
+                        break;
                     case SeatCommand.Stop: return 0;
                     case SeatCommand.Release: input.Release(); break;
                     case SeatCommand.Move: input.Move(p[1], p[2]); break;
@@ -56,7 +87,7 @@ internal static class FullSeat
         }
         finally
         {
-            input.Release();
+            owners.Close();
             if (monitor != 0) FullNative.StopFullMute(monitor);
         }
     }

@@ -4,6 +4,7 @@ internal interface ISessionBackend
 {
     string Route { get; }
     SessionIdentity? Current { get; }
+    bool Matches(SessionIdentity identity) => Current == identity;
     bool Connected { get; }
     void Disconnect();
     Task LogoffAsync(uint id);

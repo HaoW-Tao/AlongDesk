@@ -12,7 +12,7 @@ internal static class V09Smoke
 
     public static async Task RunAsync(string root, string temporary)
     {
-        await VerifyDirectWorkerPipeAsync(root);
+        foreach (var route in SessionCoordinator.Routes) await VerifyDirectWorkerPipeAsync(root, route);
         VerifyProfilesAndSettings();
         VerifySessionAuth(temporary);
         VerifyFlightRecorder(temporary);
@@ -21,9 +21,9 @@ internal static class V09Smoke
         Console.WriteLine("PASS 0.9 features: direct worker pipe, profile sandbox, session auth DPAPI, v0.9 settings, flight recorder ZIP, MCP stdio, and diagnostic allowlist");
     }
 
-    private static async Task VerifyDirectWorkerPipeAsync(string root)
+    private static async Task VerifyDirectWorkerPipeAsync(string root, string route)
     {
-        using MockHost mock = new();
+        using MockHost mock = new() { Route = route };
         Task server = mock.RunAsync();
         string workerId = Guid.NewGuid().ToString("N");
         string pipeName = Protocol.WorkerPipeName(workerId);

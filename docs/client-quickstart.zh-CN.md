@@ -4,7 +4,9 @@
 
 `AlongDesk.Client` 是可直接引用的 .NET 10 Windows 类库（命名空间 `AlongDesk`），无需复制 Host、Worker 或命名管道代码。仓库提供源码，发行包 `sdk/` 目录包含编译好的 `AlongDesk.Client.dll`（未发布至 NuGet.org）。
 
-`session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`session.connect` 可传 `route`。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:false`。开始自动化前请核对路线。[两种会话](session-routes.zh-CN.md)
+在 .NET 中调用 `await client.StartHostAsync(route: "full", connect: true, waitReady: true)`，已有 Host 时可用 `await client.ConnectAsync(route: "full")`。读取 `SessionStatus.SessionRoute` 和 `SessionGeneration`。Python 封装提供 `start_host(route="full", connect=True, waitReady=True)`、`connect(route="full")` 和 `open_computer("job-1", route="full")`。
+
+`session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`host.start`、`session.connect` 和 `computer.open` 均可传 `route`，省略时沿用当前路线。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:true`。开始自动化前请核对路线。[两种会话](session-routes.zh-CN.md)
 
 ## 1. 运行随包完整示例
 

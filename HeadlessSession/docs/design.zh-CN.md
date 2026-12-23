@@ -4,7 +4,7 @@
 
 ## 每一层负责什么
 
-Host 通过 `FullHost.dll` 的 `RunDesktopInDirectory` 启动临时 Broker。受保护的 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` 保存固定原生组件、Worker 路径和 `broker.json`。Broker 在新登录的默认桌面启动 `alongdesk-worker.exe --full-seat`。双方核对管道进程、会话编号和登录时间，Seat 负责显示握手、混音和人工输入。预览由独立 Worker 通道承载。
+Host 通过 `FullHost.dll` 的 `RunDesktopInDirectory` 启动临时 Broker。受保护的 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` 保存固定原生组件、Worker 路径和 `broker.json`。Broker 在新登录的默认桌面启动 `alongdesk-worker.exe --full-seat`。双方核对管道进程、会话编号和登录时间，Seat 负责显示握手、混音、人工输入与 Worker 批次回执，两类输入分别跟踪按下状态。预览由独立 Worker 通道承载。
 
 `--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
 

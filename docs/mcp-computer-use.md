@@ -4,6 +4,8 @@
 
 `alongdesk-mcp.exe` speaks standard MCP over stdio (JSON-RPC 2.0) and shares the bundled `runtime/` folder with the Host. It supports both legacy `2025-11-25` initialization handshakes and stateless `2026-07-28` per-request metadata negotiation.
 
+Use `computer_open` in `agent` (6 tools) or `desktop_host_start` in `all` (27 tools) with optional `route` (`rdp` or `full`). Check `sessionRoute` before acting. Both routes use the same tool names.
+
 | Goal | Toolset | Scope |
 | --- | --- | --- |
 | General AI agent operating the child desktop | `--toolset agent` | **6 managed tools**: Host-owned session handle, UIA/visual observations, compound `steps`, inline PNG blocks, and cancellation |

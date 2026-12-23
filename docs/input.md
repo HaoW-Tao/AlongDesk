@@ -4,6 +4,8 @@
 
 Applies to AlongDesk 0.9.1 (protocol `0.9`). Ensure the child desktop is `ready` (with the Host running on the interactive `WinSta0\Default` desktop) before starting a Worker and selecting a target window. Pointer coordinates use pixels from the latest `window.capture` PNG.
 
+On Full, the compatibility transport `rdp` forwards scan codes, absolute moves, buttons and vertical wheel events to Seat. `input.forward` reports `transport`, `effectiveTransport`, `sessionRoute` and `inputReleased`. Each `receipt` contains `sequence`, `executed`, `heldKeys`, `heldButtons`, `errorCode` and `inputReleased`. A partial or missing receipt requires checking the current state before retrying. Losing viewer focus releases only manual holds. Pausing or stopping the Worker releases only its holds. Windows input integrity restrictions still apply.
+
 ## 1. Two Input Transports
 
 Each `input.*` call uses `transport` (defaulting to the Worker's `--default-transport`, which is `"sendInput"` unless configured otherwise). Failures never silently switch transports or replay events. If the Host is isolated off `WinSta0\Default`, `"rdp"` fails explicitly with `host_desktop_isolated`.

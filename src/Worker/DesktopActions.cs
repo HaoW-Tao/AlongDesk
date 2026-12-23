@@ -222,6 +222,7 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
         string executable = Path.GetFullPath(Text(p, "executable"));
         RequireAllowed(executable);
         Dictionary<string, JsonElement> parameters = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(p.GetRawText())!;
+        if (SessionGeneration.HasValue) parameters["sessionGeneration"] = JsonSerializer.SerializeToElement(SessionGeneration);
         parameters["sessionId"] = JsonSerializer.SerializeToElement(options.SessionId);
         cancellation.ThrowIfCancellationRequested();
         _dispatch?.Begin();

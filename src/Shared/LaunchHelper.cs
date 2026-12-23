@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 
@@ -8,7 +9,7 @@ namespace AlongDesk;
 internal sealed record LaunchRequest(string Executable, string Arguments, string WorkingDirectory,
     JsonElement Parameters, uint SessionId, string? ProfileName = null, string? ProfileRoot = null,
     bool ProfileRedirectTemp = true, bool RedirectUserProfile = false,
-    bool CaptureOutput = false, int WaitSeconds = 15);
+    bool CaptureOutput = false, int WaitSeconds = 15, bool RequireElevation = false);
 internal sealed record LaunchedProcess(int ProcessId, long StartedAt);
 
 // A short-lived helper starts the target under the Task Scheduler-selected token.
@@ -32,6 +33,12 @@ internal static class LaunchHelper
         {
             LaunchRequest request = JsonSerializer.Deserialize<LaunchRequest>(await Protocol.ReadLineAsync(reader, limit.Token), Protocol.Json)!;
             if (request.SessionId != expectedSession) throw new ApiException("wrong_session", "Launch request session changed.");
+            if (request.RequireElevation)
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                    throw new ApiException("access_denied", "Task Scheduler did not supply an elevated token.");
+            }
             ProcessStartInfo info = new(request.Executable, request.Arguments)
             { UseShellExecute = false, WorkingDirectory = request.WorkingDirectory };
             if (request.CaptureOutput)

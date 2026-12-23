@@ -6,6 +6,11 @@ using AlongDesk;
 if (args.Length == 1 && args[0] == "--uia-fixture") { await ElementSmoke.NativeAsync(); return 0; }
 if (args.Length == 2 && args[0] == "--launch-marker") { File.WriteAllText(args[1], "started"); return 0; }
 if (args.Length == 1 && args[0] == "--worker-fixture") { await Task.Delay(120000); return 0; }
+if (args.Length == 1 && args[0] == "--profile-fixture")
+{
+    Console.WriteLine(Environment.GetEnvironmentVariable("ALONGDESK_PROFILE"));
+    return 0;
+}
 if (args.Length == 1 && args[0] == "--quick-fixture")
     return Environment.GetEnvironmentVariable("ALONGDESK_TEST_VALUE") == "child-only" ? 37 : 38;
 if (args.Length == 1 && args[0] == "--process-fixture")
@@ -49,6 +54,7 @@ static Process Start(string executable, params string[] arguments)
 
 (string Name, Func<Task> Run)[] suites =
 [
+    ("FullAutomation", () => FullAutomationSmoke.RunAsync(temporary)),
     ("FullSession", () => FullSessionSmoke.RunAsync(root, temporary)),
     ("AudioInstaller", AudioInstallerSmoke.RunAsync),
     ("Connection", () => ConnectionSmoke.RunAsync(root)),
@@ -123,9 +129,7 @@ static Process Start(string executable, params string[] arguments)
     {
         foreach (uint forbidden in new[] { 0u, (uint)Process.GetCurrentProcess().SessionId })
         {
-            await ExpectError(() => Task.FromResult(ChildSessionApplications.List(forbidden)), "wrong_session");
-            await ExpectError(() => Task.FromResult(ChildSessionApplications.Terminate(forbidden,
-                new("test", Environment.ProcessPath!, [new(Environment.ProcessId, 0)], []))), "wrong_session");
+            await ExpectError(() => { ChildSessionApplications.RequireChild(forbidden); return Task.CompletedTask; }, "wrong_session");
         }
         string[] quoted = ["", "中文 文件", "trailing\\", "a\\\"b", "$(literal)`value", "two\\\\\"slashes"];
         string[] parsed = Native.Arguments("test.exe " + string.Join(" ", quoted.Select(CommandLine.Quote)));

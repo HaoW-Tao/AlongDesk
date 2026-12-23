@@ -1,10 +1,22 @@
-using System.IO.Pipes;
+using System.Text.Json;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 namespace AlongDesk;
 
-internal enum SeatCommand { Stop, Release, Move, Button, Wheel, Key, Volume }
+internal enum SeatCommand { Stop, Release, Move, Button, Wheel, Key, Volume, Batch, Receipt, Launch, Preview }
+
+internal readonly record struct SeatEvent(SeatCommand Kind, int A, int B = 0, int X = 0, int Y = 0);
+internal sealed record SeatReceipt(int Sequence, int Executed, int[] HeldKeys, int[] HeldButtons, string? ErrorCode)
+{
+    public bool InputReleased => HeldKeys.Length == 0 && HeldButtons.Length == 0;
+    internal object Result() => new
+    {
+        forwarded = ErrorCode == null, transport = "rdp", effectiveTransport = "sendInput", sessionRoute = "full",
+        inputReleased = InputReleased, heldKeys = HeldKeys.Length, heldButtons = HeldButtons.Length, receipt = this
+    };
+}
+
 internal readonly record struct FullDisplay(int Width, int Height, int RefreshHz, int OriginX, int OriginY, int Orientation);
 
 internal static class FullTransport
@@ -13,6 +25,20 @@ internal static class FullTransport
     [DllImport("kernel32.dll")] internal static extern uint WTSGetActiveConsoleSessionId();
     [DllImport("kernel32.dll")] internal static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out int pid);
     [DllImport("kernel32.dll")] internal static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out int pid);
+
+    internal static byte[] Frame<T>(SeatCommand op, int sequence, T data)
+    {
+        byte[] body = JsonSerializer.SerializeToUtf8Bytes(data, Protocol.Json);
+        return [.. Packet((int)op, sequence, body.Length), .. body];
+    }
+
+    internal static async Task<T> BodyAsync<T>(Stream stream, int length, CancellationToken token = default)
+    {
+        if (length is < 1 or > 16384) throw new IOException("Invalid Seat frame.");
+        byte[] bytes = new byte[length];
+        await stream.ReadExactlyAsync(bytes, token);
+        return JsonSerializer.Deserialize<T>(bytes, Protocol.Json) ?? throw new IOException("Empty Seat frame.");
+    }
 
     internal static byte[] Packet(params int[] words) => MemoryMarshal.AsBytes(words.AsSpan()).ToArray();
     internal static async Task<int[]> ReadAsync(Stream stream, int count, CancellationToken token = default)

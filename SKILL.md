@@ -7,7 +7,9 @@ description: Operate a Windows child desktop from the main session with AlongDes
 
 ## Session routes
 
-`session.status.sessionRoute` reports the selected `rdp` (default) or `full` route. `session.connect` accepts an optional `route`. `host.capabilities.fullSession` reports `installed`, `supported` (console and Windows exports) and `automation:false`. Check the route before launching automation. [Session routes](docs/session-routes.md)
+`session.status.sessionRoute` reports the selected `rdp` (default) or `full` route. `host.start`, `session.connect` and `computer.open` accept an optional `route`. Omit it to keep the current route. `host.capabilities.fullSession` reports `installed`, `supported` (console and Windows exports) and `automation:true`. Check the route before launching automation. [Session routes](docs/session-routes.md)
+
+Use `computer_open` (agent) or `desktop_host_start` (all) with `"route":"full"`. Verify `sessionRoute`. Use `viewer.hide` to keep automation active. On Full the `rdp` transport uses Seat with `effectiveTransport:"sendInput"`. Check `inputReleased` before manual takeover.
 
 `--route full` and `--full` select Full without saving the route. `--route rdp` selects RDP. An existing Host shows its window. Sign out the current desktop before switching (`session_route_busy`). `session.disconnect` keeps Full signed in. A subsequent `session.connect` reattaches. `viewer.hide`, `viewer.show`, PiP, ghost and crop only change the viewer. `session.logoff` closes all applications. During Full operation `host.quit` returns `full_session_active`. If sign-out cannot be verified, check Windows sessions before retrying (`full_logoff_unconfirmed`).
 
@@ -15,7 +17,9 @@ Full [relays compatible shared playback](docs/session-routes.md) from existing a
 
 - On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin. Check `audioPlugin.status` first. Use `audioPlugin.reset` or `audioPlugin.uninstall` with `confirm:true` only after approval.
 
-`session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`session.connect` 可传 `route`。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:false`。开始自动化前请核对路线。[两种会话](docs/session-routes.zh-CN.md)
+`session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`host.start`、`session.connect` 和 `computer.open` 均可传 `route`，省略时沿用当前路线。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:true`。开始自动化前请核对路线。[两种会话](docs/session-routes.zh-CN.md)
+
+在 `computer_open`（agent）或 `desktop_host_start`（all）中传 `"route":"full"`，并核对 `sessionRoute`。使用 `viewer.hide` 保持自动化运行。Full 下 `rdp` 传输由 Seat 执行，返回 `effectiveTransport:"sendInput"`。人工接管前检查 `inputReleased`。
 
 `--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
 

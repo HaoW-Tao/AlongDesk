@@ -27,8 +27,9 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, string mode, 
     internal bool Authorize(string ticket, int pid) =>
         pid > 0 && ticket == _ticket && _authorized.TrySetResult(pid);
 
-    public async Task RunAsync(uint host, uint child, string worker, Func<bool>? fullLogin)
+    public async Task RunAsync(uint host, SessionTarget target, string worker)
     {
+        uint child = target.Id;
         var handle = Handle;
         CancellationToken token = _stop.Token;
         try
@@ -48,13 +49,8 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, string mode, 
                     token.ThrowIfCancellationRequested();
                     string args = $"--rdp-preview {host} {child} {channel} {Environment.ProcessId}";
                     string directory = Path.GetDirectoryName(worker)!;
-                    if (fullLogin == null) ChildSessionProcessLauncher.Launch(child, worker, args, directory);
-                    else
-                    {
-                        if (!fullLogin()) throw new IOException("Full login changed.");
-                        InteractiveDesktopLauncher.LaunchInSession(child, worker, args, directory, false, "AlongDesk Full preview");
-                    }
-                    await pipe.WaitForConnectionAsync(start.Token);
+                    await ChildSessionProcessLauncher.ConnectAsync(target, worker, args, directory, false, pipe,
+                        SeatCommand.Preview, Guid.ParseExact(channel, "N"), start.Token);
                     if (!PipeApiServer.GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session) || session != child)
                         throw new InvalidOperationException("Unexpected preview session.");
                     if (!FullTransport.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out int peer) ||

@@ -4,6 +4,8 @@
 
 本文适用 `computerProtocol: 1`。Agent 在 Windows 主会话运行随包的 `alongdeskctl.exe`（单条命令执行一步，由 Host 跨调用保留任务 Worker、已选窗口与最近观察），或通过支持本机 stdio MCP 的宿主启动 `alongdesk-mcp.exe --toolset agent`（参数与回执结构一致）。
 
+`host.start`、`session.connect` 和 `computer.open` 可传 `"route":"rdp"` 或 `"route":"full"`。省略时沿用 Host 当前路线，初始默认为 `rdp`。通过 `session.status` 或 `computer.status` 的 `sessionRoute` 核对。遇到 `session_route_busy` 时保留已有登录，注销前先征得所有者同意。 用同一个 `openRequestId` 重试时保持 `route` 参数一致。
+
 **最短调用流程：发现能力 → 打开任务 → 枚举窗口 → 明确选窗 → 观察（树或图）→ 执行动作并后置核验 → 关闭任务。** 若已有 [Worker Bridge / C# SDK](executor-interface.zh-CN.md) 或[经典 MCP 工具集](mcp-computer-use.zh-CN.md)正在驱动该子会话，请沿用原通道完成当前任务，避免中断既有 Worker。
 
 ## 1. 环境与能力探测

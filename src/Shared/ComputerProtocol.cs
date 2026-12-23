@@ -79,6 +79,7 @@ internal static class ComputerProtocol
     internal static string[] ValidateOpen(JsonElement p)
     {
         p.Id("openRequestId");
+        Protocol.Route(p);
         string? ime = p.Text("inputMethod");
         if ((p.Int("idleSeconds") ?? 900) is < 30 or > 86400 ||
             (p.Int("timeoutSeconds") ?? 60) is < 5 or > 180 ||

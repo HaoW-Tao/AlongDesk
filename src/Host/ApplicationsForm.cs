@@ -2,16 +2,16 @@ namespace AlongDesk;
 
 internal sealed class ApplicationsForm : Form
 {
-    private readonly uint _sessionId;
+    private readonly SessionTarget _target;
     private readonly ListView _list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true,
         MultiSelect = false, HideSelection = false, ShowItemToolTips = true };
     private readonly Button _refresh = new() { AutoSize = true };
     private readonly Button _terminate = new() { AutoSize = true, Enabled = false };
     private readonly Label _status = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(8) };
 
-    public ApplicationsForm(uint sessionId)
+    public ApplicationsForm(SessionTarget target)
     {
-        _sessionId = sessionId;
+        _target = target;
         Text = UiText.Choose("子桌面应用", "Child desktop applications");
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1000, 560);
@@ -41,14 +41,14 @@ internal sealed class ApplicationsForm : Form
     {
         try
         {
-            ChildApplication[] apps = ChildSessionApplications.List(_sessionId);
+            ChildApplication[] apps = ChildSessionApplications.List(_target);
             _list.Items.Clear();
             foreach (ChildApplication app in apps)
                 _list.Items.Add(new ListViewItem([app.Name, app.Processes.Length.ToString(),
                     string.Join(", ", app.OtherSessions.Select(id => id == System.Diagnostics.Process.GetCurrentProcess().SessionId
                         ? UiText.Choose($"主桌面 ({id})", $"Main desktop ({id})") : UiText.Choose($"会话 {id}", $"Session {id}"))),
                     app.Executable]) { Tag = app, ToolTipText = app.Executable });
-            _status.Text = UiText.Choose($"子会话 {_sessionId} · {apps.Length} 个应用（按程序路径分组）", $"Child session {_sessionId} · {apps.Length} apps grouped by executable path");
+            _status.Text = UiText.Choose($"子会话 {_target.Id} · {apps.Length} 个应用（按程序路径分组）", $"Child session {_target.Id} · {apps.Length} apps grouped by executable path");
         }
         catch (Exception error) { _status.Text = error.Message; }
     }
@@ -62,7 +62,7 @@ internal sealed class ApplicationsForm : Form
         _terminate.Enabled = _refresh.Enabled = false;
         try
         {
-            ApplicationTerminationResult result = await Task.Run(() => ChildSessionApplications.Terminate(_sessionId, app));
+            ApplicationTerminationResult result = await Task.Run(() => ChildSessionApplications.Terminate(_target, app));
             if (IsDisposed) return;
             RefreshApps();
             _status.Text = UiText.Choose(

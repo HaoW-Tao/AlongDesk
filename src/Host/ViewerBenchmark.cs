@@ -58,7 +58,7 @@ internal sealed partial class MainForm
             string channel = Guid.NewGuid().ToString("N");
             using var pipe = PipeApiServer.CreateSameUserPipe("AlongDesk-Preview-" + channel);
             string worker = ManagedWorkerPath();
-            ChildSessionProcessLauncher.Launch(child, worker, $"--rdp-preview {_parentSessionId} {child} {channel}",
+            ChildSessionProcessLauncher.Launch(Target(), worker, $"--rdp-preview {_parentSessionId} {child} {channel}",
                 Path.GetDirectoryName(worker)!);
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(token);
             startup.CancelAfter(TimeSpan.FromSeconds(8));

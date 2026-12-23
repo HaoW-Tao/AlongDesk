@@ -36,7 +36,7 @@ internal static class InteractiveDesktopLauncher
     private const int UoiName = 2;
 
     internal sealed record OnDemandLaunchOptions(bool Connect, bool Hidden, bool? ViewOnly, bool? SuppressStartup,
-        int? Width, int? Height, DateTimeOffset CreatedAtUtc);
+        int? Width, int? Height, DateTimeOffset CreatedAtUtc, string? Route = null);
 
     public static string OnDemandOptionsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -83,6 +83,7 @@ internal static class InteractiveDesktopLauncher
     {
         if (hostSessionId == 0)
             throw new ArgumentException("Interactive hostSessionId (> 0) is required.");
+        string? route = Protocol.Route(parameters);
         bool connect = parameters.TryGetProperty("connect", out JsonElement c) && c.GetBoolean();
         bool hidden = parameters.TryGetProperty("hidden", out JsonElement h) && h.GetBoolean();
         bool allowIsolated = parameters.TryGetProperty("allowIsolatedDesktop", out JsonElement iso) && iso.GetBoolean();
@@ -111,6 +112,7 @@ internal static class InteractiveDesktopLauncher
             if (!File.Exists(hostExe))
                 throw new FileNotFoundException("AlongDesk.exe was not found beside caller or in build outputs.", hostExe);
             List<string> argList = [];
+            if (route != null) argList.AddRange(["--route", route]);
             if (hidden) argList.Add("--hidden");
             if (connect) argList.Add("--connect");
             if (viewOnly.HasValue) argList.Add(viewOnly.Value ? "--view-only" : "--interactive");
@@ -141,7 +143,7 @@ internal static class InteractiveDesktopLauncher
                     int? reqWidth = parameters.TryGetProperty("width", out JsonElement wEl) && wEl.ValueKind == JsonValueKind.Number ? wEl.GetInt32() : null;
                     int? reqHeight = parameters.TryGetProperty("height", out JsonElement hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt32() : null;
                     bool launchedViaTask = await Task.Run(() => TryRunOnDemandTask(hostSessionId, hostExe,
-                        new OnDemandLaunchOptions(connect, hidden, viewOnly, suppress, reqWidth, reqHeight, DateTimeOffset.UtcNow)), limit.Token).ConfigureAwait(false);
+                        new OnDemandLaunchOptions(connect, hidden, viewOnly, suppress, reqWidth, reqHeight, DateTimeOffset.UtcNow, route)), limit.Token).ConfigureAwait(false);
 
                     if (!launchedViaTask)
                     {
@@ -171,16 +173,25 @@ internal static class InteractiveDesktopLauncher
             }
         }
 
+        if (route != null && session.TryGetProperty("sessionRoute", out var selected) && selected.GetString() != route)
+        {
+            if (session.GetProperty("ready").GetBoolean() || session.GetProperty("state").GetString() is "connecting" or "initializing")
+                Protocol.RequireRoute(route, selected.GetString());
+            if (!connect)
+                session = await client.CallAsync("viewer.show", new { route, selectOnly = true }, limit.Token).ConfigureAwait(false);
+        }
+
         if (connect)
         {
             bool ready = session.GetProperty("ready").GetBoolean();
             string? state = session.GetProperty("state").GetString();
             if (!ready && state is not ("connecting" or "initializing"))
-                session = await client.CallAsync("session.connect", new { }, limit.Token).ConfigureAwait(false);
+                session = await client.CallAsync("session.connect", route == null ? new { } : new { route }, limit.Token).ConfigureAwait(false);
             if (waitReady && !session.GetProperty("ready").GetBoolean())
                 session = await client.WaitReadyAsync(JsonSerializer.SerializeToElement(new { }, Protocol.Json), limit.Token).ConfigureAwait(false);
         }
 
+        Protocol.RequireRoute(route, session.TryGetProperty("sessionRoute", out var effective) ? effective.GetString() : null);
         string? hostDesktop = session.TryGetProperty("hostDesktop", out JsonElement hd) ? hd.GetString() : null;
         bool hostDesktopInteractive = !session.TryGetProperty("hostDesktopInteractive", out JsonElement hdi) || hdi.GetBoolean();
         return new { started = !alreadyRunning, alreadyRunning, hostDesktop, hostDesktopInteractive, session };

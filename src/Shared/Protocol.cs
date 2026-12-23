@@ -33,6 +33,20 @@ internal static class Protocol
     // A cold Windows Task Scheduler launch can take most of the former 25-second window.
     public const int LaunchTimeoutSeconds = 55;
     public const int LaunchRpcTimeoutSeconds = 60;
+    internal static string? Route(JsonElement p)
+    {
+        if (!p.TryGetProperty("route", out var field) || field.ValueKind == JsonValueKind.Null) return null;
+        if (field.ValueKind != JsonValueKind.String || field.GetString() is not ("rdp" or "full"))
+            throw new ArgumentException("route must be rdp or full.");
+        return field.GetString();
+    }
+
+    internal static void RequireRoute(string? route, string? actual)
+    {
+        if (route != null && route != (actual ?? "rdp"))
+            throw new ApiException("session_route_busy", "End the current desktop before switching routes.");
+    }
+
     public const string Version = "0.9";
     public const string WorkerChannelPrefix = "alongdesk-";
     public const int MaxLineCharacters = 262144;

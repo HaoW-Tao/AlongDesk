@@ -14,6 +14,16 @@ class AlongDeskClient:
         self.executable = str(Path(executable).resolve())
         self.host_session = host_session
 
+    def start_host(self, route: str | None = None, **options):
+        return self.call("host.start", **options, **({} if route is None else {"route": route}))
+
+    def connect(self, route: str | None = None, **options):
+        return self.call("session.connect", **options, **({} if route is None else {"route": route}))
+
+    def open_computer(self, open_request_id: str, route: str | None = None, **options):
+        return self.call("computer.open", openRequestId=open_request_id, **options,
+                         **({} if route is None else {"route": route}))
+
     def call(self, method: str, **parameters):
         result = subprocess.run(
             [self.executable, "--host-session", str(self.host_session), method, "--stdin"],
