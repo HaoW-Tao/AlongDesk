@@ -99,6 +99,7 @@ struct DefaultIdentity {
 
 #ifdef FULL_HOST
 #include "../Audio/FullMute.hpp"
+#include <audioenginebaseapo.h>
 // The opt-out mode has no system effect. Only that mode uses per-app muting.
 extern "C" __declspec(dllexport) along_audio::FullMute* WINAPI StartFullMute(DWORD login) {
     try {
@@ -114,6 +115,30 @@ extern "C" __declspec(dllexport) UINT WINAPI StopFullMute(along_audio::FullMute*
     return count;
 }
 #define API extern "C" __declspec(dllexport) int WINAPI
+// UnregisterAPO is linked from the Windows SDK static library. Old AlongDeskAudio
+// installations need this even when no SessionSetup.exe was ever installed.
+API UnregisterLegacyAudio(REFCLSID cls) {
+    return UnregisterAPO(cls);
+}
+
+// WinPcmFork is session agnostic. Include disconnected stations and fail closed
+// if the old login still exists or the station list cannot be verified.
+API CanRecoverConsoleAudio(DWORD previous) {
+    DWORD console=WTSGetActiveConsoleSessionId();
+    if(!previous || !console || selfSession()!=console)return 0;
+    WTS_SESSION_INFOW* all=nullptr;
+    DWORD count=0;
+    if(!WTSEnumerateSessionsW(nullptr,0,1,&all,&count))return 0;
+    unique_ptr<WTS_SESSION_INFOW,decltype(&WTSFreeMemory)> release(all,WTSFreeMemory);
+    for(DWORD i=0;i<count;++i) {
+        auto& s=all[i];
+        if(s.SessionId==previous)return 0;
+        if(!s.SessionId || s.SessionId==console || s.State==WTSListen)continue;
+        auto name=s.pWinStationName;
+        if(!name || (!_wcsnicmp(name,L"headless",8) && (!name[8] || name[8]==L'#')))return 0;
+    }
+    return 1;
+}
 API CheckFullSupport(){
     if(!selfSession()||selfSession()!=WTSGetActiveConsoleSessionId())return 60;
     return full::Api{}.status();
@@ -249,7 +274,7 @@ API RunDesktopInDirectory(PendingLogin* prepared,PCWSTR runDirectory){
     return rc;
 }
 #else
-#include "../Audio/SessionAudio/include/session_audio.h"
+#include "../../third_party/WinPcmFork/include/winpcmfork.h"
 #include <fstream>
 static bool snapshot(const char* stage, vector<DWORD>& ids) {
     WTS_SESSION_INFOW *all=nullptr; DWORD n=0;
@@ -341,13 +366,13 @@ static int run(PCWSTR nonce){
     const auto console=WTSGetActiveConsoleSessionId();
     vector<DWORD> before,now;
     if(!console||console==MAXDWORD||!snapshot("before",before)||!contains(before,console))return 44;
-    unique_ptr<SA_Receiver,decltype(&SA_StopReceiver)> receiver(nullptr,SA_StopReceiver);
+    unique_ptr<WPF_Receiver,decltype(&WPF_StopReceiver)> receiver(nullptr,WPF_StopReceiver);
     auto dir=directory();
     if(GetFileAttributesW((dir+L"desktop-audio").c_str())!=INVALID_FILE_ATTRIBUTES){
         wstring device;
         if(!getline(wifstream((dir+L"desktop-audio").c_str()),device) || device.empty())return 130;
-        SA_Receiver* stream=nullptr;
-        auto hr=SA_StartReceiver(device.c_str(),5000,&stream);
+        WPF_Receiver* stream=nullptr;
+        auto hr=WPF_StartReceiver(device.c_str(),5000,&stream);
         printf("audioReceiver=0x%08lx\n",hr);
         if(FAILED(hr))return 130;
         receiver.reset(stream);

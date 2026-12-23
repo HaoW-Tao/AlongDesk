@@ -26,7 +26,7 @@ GPU 首帧后，`preview.outputLuid`、`captureLuid` 和 `viewerLuid` 分别标�
 
 Full 需要 Windows 密码，空密码账户会收到 `full_password_required`，可切回 RDP。两条路线共用 `%LOCALAPPDATA%\AlongDesk\session-credential.dat`。主凭据缺失时，Host 用当前用户 DPAPI 导入可用的 `HeadlessSession\Private\<SID>.dat`，成功后删除旧副本。新输入的 Full 密码仅在可信 Seat 握手后按选择保存。
 
-[主桌面声音检查](../HeadlessSession/README.zh-CN.md#主桌面声音)使用独立命令。`headlessSessionId` 标识检测到的无头会话。`repair` 返回 `deferred`（退出码 6）时，应等该会话真正注销后再复查。两条路线下，Worker 的 `audio.status` 和 `audio.sample` 都使用 Worker 所在会话的默认播放端点，采样前请核对 `available`。
+[主桌面声音检查](../HeadlessSession/README.zh-CN.md#主桌面声音)使用 WinPcmFork 的 `probe --json`。Host 恢复前须确认注销并重新检查是否仍有 Full 会话。`fullAudioStatus:"deferred"` 表示会话检查未放行恢复。独立工具本身不检查 Full 会话。两条路线下，Worker 的 `audio.status` 和 `audio.sample` 仍使用 Worker 所在会话的默认播放端点，采样前请核对 `available`。
 
 ## 调用方式
 
@@ -74,7 +74,9 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 
 下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。
 
-`audioPlugin.status` 只读返回 `installed`、`ready`、`busy`、`defaultMatches`、`enhancementsEnabled`、`version`、`legacy`。`audioPlugin.reset` 会重装到默认设备，`audioPlugin.uninstall` 移除插件，两者要求 `{"confirm":true}`。路由运行时返回 `busy`。脚本可传 `buildDirectory` 指定可信构建目录，`capacity` 默认为 1024，`ifNeeded:true` 在匹配时跳过重装。这些本地命令不接受 `--host-session`。
+`audioPlugin.status` 只读返回 `installed`、`ready`、`busy`、`defaultMatches`、`enhancementsEnabled`、`version`、`legacy` 和 `legacyInstalled`。`installed` 表示 WinPcmFork 安装状态，安装记录版本为 1。尚未安装时，`version` 和 `defaultMatches` 为 null。检测到 WindowsSessionAudio 或 AlongDeskAudio 时，两项旧版标记均为 true，`ready` 为 false。
+
+`audioPlugin.reset` 将 WinPcmFork 安装或迁移到默认设备，`audioPlugin.uninstall` 卸载插件。两者均先清理旧版，要求本机管理员 CLI 传 `{"confirm":true}`。路由运行时返回 `busy`，成功时返回 `installed`。可用 `buildDirectory` 指定可信的音频组件目录。安装工具比较源文件哈希，组件与配置未变时跳过重装，兼容 `ifNeeded:true`。旧调用方仍可传正整数 `capacity`，当前 WinPcmFork 路由表固定为 1024 项。这些本地命令不接受 `--host-session`。
 
 `alongdeskctl diagnostic.export --params '{"outputPath":"C:\\Temp\\AlongDesk.diagnostic.zip"}'` 在本机离线生成脱敏诊断包（父目录须存在，不覆盖已有文件，无需 Host 运行，不接受 `--host-session`）。详见[诊断字段与脱敏说明](diagnostics.zh-CN.md)。
 
@@ -131,6 +133,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `startupPolicy` / `appliedStartupPolicy` | 新建子会话启动项策略（`normal` / `suppress`）及当次实际应用值（重连已有会话时为 `null`） |
 | `viewOnly` | 查看窗口是否拦截人工键鼠转发（不影响子会话 Worker） |
 | `redirectAudio` / `enableAudioTap` | 扬声器声音开关与静默音频采样开关（`enableAudioTap` 重连生效后改 `redirectAudio` 可即时静音/取消静音宿主进程） |
+| `fullAudioRebindRequired` | WinPcmFork 需要新建路由登录才能跟随默认输出时为 `true`，仍绑定默认设备时为 `false`，不可用时为 `null` |
 | `appliedRedirectAudio` / `audioReconnectRequired` | 当前连接声音配置与是否需重连生效 |
 | `enableFrameBufferRedirection` / `frameBufferRedirection` | 保存的选择及[本次连接的 FBR 状态](#rdp-帧缓冲区重定向) |
 | `enableFrameStream` / `inputMethodPolicy` | 是否允许 WGC 共享内存流，以及新子会话默认输入法策略（默认 `"preserve"`） |

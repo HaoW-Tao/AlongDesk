@@ -36,7 +36,7 @@ Full 可用 `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true
 
 ## 声音与恢复
 
-主桌面和 Full 在音量合成器中分别显示 **AlongDesk · 主桌面** 和 **AlongDesk · Full**。Full 默认静音，总音量共享。`fullKeepAudio:true` 可保留声音。更换输出后，下次使用路由连接会自动迁移插件，保留第三方音效。安装、迁移或恢复可能短暂中断播放和录音。`fullRecoverAudioOnExit:true` 为默认值，确认注销且主桌面持续静音时才尝试恢复。参见[音频路由](../HeadlessSession/docs/audio-relay.zh-CN.md)。
+主桌面和 Full 在音量合成器中分别显示 **AlongDesk · 主桌面** 和 **AlongDesk · Full**。Full 默认静音，总音量共享。`fullKeepAudio:true` 可保留声音。下次新建路由登录会自动迁移 WinPcmFork 并保留第三方音效。`session.status.fullAudioRebindRequired` 为 true 时，默认播放设备已切换。请保存工作并注销 Full，再启用路由新建登录。仅断开后重新附着会沿用原设备。安装、迁移或恢复可能短暂中断播放和录音。`fullRecoverAudioOnExit:true` 为默认值，确认注销且主桌面持续静音时才尝试恢复。参见[音频路由](../HeadlessSession/docs/audio-relay.zh-CN.md)。
 
 ## 从 0.9.0 升级
 

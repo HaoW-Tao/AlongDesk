@@ -905,6 +905,7 @@ internal sealed partial class MainForm : Form
             sessionRoute = _sessions.Active.Route, sessionGeneration = _sessions.Snapshot?.Generation,
             fullDisplay = Full && _full.Current != null ? (FullDisplay?)_full.Display : null,
             fullAudioStatus = _lastAudioStatus,
+            fullAudioRebindRequired = _full.AudioRebindRequired,
             hostDesktop = _hostDesktopName, hostDesktopInteractive = _hostDesktopInteractive,
             childSessionId = _childSessionId, state = _state,
             ready = _ready && IsConnected(),

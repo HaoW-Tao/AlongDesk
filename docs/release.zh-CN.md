@@ -8,7 +8,7 @@
 | --- | --- |
 | 根目录 | Host、CLI、Worker、MCP、两条路线共用的 `AlongDesk.Preview.dll`、`AlongDesk-环境诊断与修复.cmd` 及声明 |
 | `runtime/` 和 `sdk/` | 分别存放共享 .NET 10 桌面运行时和公共 .NET 客户端 |
-| `HeadlessSession/` | 兼容启动器、`out/FullBroker.exe`、`out/FullHost.dll`、`out/ConsoleAudio.exe` 和 `out/Audio/` |
+| `HeadlessSession/` | 兼容启动器、`out/FullBroker.exe`、`out/FullHost.dll`、`out/Audio/` 和 `licenses/WinPcmFork-MIT.txt` |
 | `docs/`、`skills/alongdesk/` 和 `examples/` | 双语参考文档、Skill 镜像与客户端示例 |
 
 从源码仓库运行 `python tests/Check-Docs.py`。打包后分别追加舞台目录和 ZIP 解压目录作为参数复查。在两处分别运行 `pwsh -File tests/Check-Package.ps1 -Package <目录>`。导出探针不会登录。核对 `computer.describe`、`system.inspect`、`diagnostic.check`、`audioPlugin.status` 和 MCP `tools/list`（agent 6 个，all 27 个）。
@@ -19,9 +19,12 @@
 
 发行包需要 Visual Studio C++ x64 工具和含 C++/WinRT、`IGraphicsCaptureSession5`、`fxc.exe` 的 Windows SDK（本机 26100 系列）。打包脚本重新编译两条路线的原生组件，缺少组件时报错。开发时仅运行 `dotnet build` 可编译托管项目。单独构建预览库用 `native/build.cmd`，构建 Full 和音频原生组件用 `HeadlessSession/build.cmd`。
 
+离线构建前先初始化固定版本的 `third_party/WinPcmFork` 子模块，并安装带 CTest 的 CMake 3.21 或更高版本。Full 构建在 `HeadlessSession/out/WinPcmForkBuild` 运行三项离线 CTest，Broker 链接 `WinPcmFork.lib`。ZIP 的音频目录包含 `WinPcmFork.dll`、`WinPcmForkEffect.dll`、`WinPcmForkSetup.exe`、`AudioRelay.exe` 和 `AlongDeskTap.dll`。导入库、构建目录和实机验证工具仅留在源码工作区。
+
 工具栏画面对比及 `viewer.benchmark` 使用同一个本地 DLL 中的 `Benchmark.cpp` 和 `FrameProbe.h`。即使只测纯 RDP，也需要随包附带 DLL。单独编译的测试程序仅供开发使用。
 
 ```powershell
+git submodule update --init --recursive
 dotnet build .\AlongDesk.sln -c Release
 .\scripts\package.ps1 -OutputDirectory .\artifacts\run-a
 ```
@@ -37,7 +40,7 @@ dotnet build .\AlongDesk.sln -c Release
 
 ## CI 与实机子会话测试
 
-CI 构建统一 Host、Worker 和 Full 原生组件。两条路线共用发行包根目录的 `runtime/`。`tests/Check-Package.ps1` 验证独立查看器已移除并运行 Worker 探针。
+CI 递归检出子模块。`tests/Check-Package.ps1` 核对原生导出、MIT 声明、CLI 协议、MCP 工具数量、只读插件状态和 Worker 支持探针。检查期间不登录、不安装音效、不执行音频恢复。
 
 在仓库根目录运行 `dotnet build AlongDesk.sln -c Release`、`dotnet run --project tests/Smoke -c Release` 和 `pwsh -File tests/Check-Diagnostics.ps1`。`HeadlessSession\build.cmd` 编译原生组件。`alongdesk-worker.exe --check-full-support` 只检查控制台和实验性导出。显示、输入、音频和注销需另行实机验收。
 

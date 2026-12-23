@@ -13,7 +13,7 @@ AlongDesk gives you a companion desktop on the same Windows PC and a general-pur
 | `rdp` (default) | Start here for broad compatibility. Local accounts with a blank password can connect directly. Use the native RDP picture or enable GPU shared textures. | `WTSEnableChildSessions` and the RDP ActiveX control |
 | `full` (optional) | For high refresh and low latency on supported systems. Requires a Windows password. Request 60, 120, 144, 240 or 333 Hz and resize while connected. Check the actual mode Windows accepts. | Experimental `EXPERIMENTAL_WTSCreateHeadlessSession` and a GPU viewer |
 
-Full negotiates the display adapter across integrated and discrete GPUs. Its default [audio relay](HeadlessSession/docs/audio-relay.md) gives each desktop a mixer entry. Full starts muted. After confirmed sign-out, the Host checks console playback and can recover persistent silence. Switching headphones or speakers triggers automatic plugin migration on the next routed connection, preserving third-party effects. Installation, migration and recovery can briefly interrupt playback and recording. Choose `fullAudioMode:"native"` to skip the relay.
+Full negotiates the display adapter across integrated and discrete GPUs. Its default WinPcmFork [audio relay](HeadlessSession/docs/audio-relay.md) gives each desktop a mixer entry. Full starts muted. After confirmed sign-out, the Host checks console playback and can recover persistent silence. Switching headphones or speakers triggers automatic plugin migration on the next routed connection, preserving third-party effects. Installation, migration and recovery can briefly interrupt playback and recording. Choose `fullAudioMode:"native"` to skip the relay. When `session.status.fullAudioRebindRequired` is true, the default output changed. Save work and sign out of Full before a new routed login. Disconnecting and reattaching keeps the old device.
 
 ## What changed since v0.9.0
 
@@ -22,7 +22,7 @@ The 0.9.0 baseline (`928e6e6`) used an RDP child desktop. In 0.9.1 the same Host
 | Area | Changes in 0.9.1 |
 | --- | --- |
 | Preview | `AlongDesk.Preview.dll` adds WGC, DXGI and synchronized DXGI. The child reports its monitor's `AdapterLUID` so both ends can select a common GPU and fall back when sharing fails. Compare frame rate and latency with `viewer.benchmark`. RDP adds eco mode and FBR control. Full accepts live size and 60–333 Hz requests. Some drivers expose one mode per login. Check `display.modeMatched` and the actual mode before relying on a change. |
-| Audio | Full adds independent mixer entries, a muted start and a console audio check with recovery after confirmed sign-out. Changing the default device migrates the plugin on the next relay connection with one service restart. Use `audioPlugin.*` to check, reset or uninstall it. |
+| Audio | Full adds independent mixer entries, a muted start and a console audio check with recovery after confirmed sign-out. Changing the default device migrates the plugin on the next relay connection with one service restart. `audioPlugin.status` flags old installations with `legacyInstalled:true`. A new routed login, reset or uninstall cleans them up. |
 | Input | `ViewportTransform` aligns clicks with the centered image or crop. Both routes support five buttons (`left/right/middle/x1/x2`) and horizontal scrolling, including forwarded input. Ctrl+Alt+M toggles relative mouse control for 3D views. Esc releases it. |
 | Recovery | The Host creates ActiveX on demand, isolates runtime errors and retries a cold 516 once. A policy watcher protects temporary LSA changes. Use the nonmodal bilingual diagnostics panel, `diagnostic.check`, `diagnostic.repair`, `diagnostic.restore` or the bundled `AlongDesk-环境诊断与修复.cmd`. |
 
@@ -95,9 +95,10 @@ After a failed connection open [Diagnose and repair](docs/diagnostics.md) from t
 
 ## Build from source
 
-Use Windows x64, PowerShell 7, stable .NET SDK 10.0.x, Visual Studio C++ x64 tools and Windows SDK 10.0.26100.0. In the repository root run the following [build and release](docs/release.md) commands.
+Use Windows x64, PowerShell 7, stable .NET SDK 10.0.x, Visual Studio C++ x64 tools, Windows SDK 10.0.26100.0 and CMake 3.21+ with CTest. Initialize the pinned `third_party/WinPcmFork` submodule before going offline. In the repository root run the following [build and release](docs/release.md) commands.
 
 ```powershell
+git submodule update --init --recursive
 .\native\build.cmd
 .\HeadlessSession\build.cmd --native-only
 dotnet build .\AlongDesk.sln -c Release

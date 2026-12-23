@@ -12,6 +12,7 @@
 
 | 组件 | 来源与用途 | 条款与声明 |
 | --- | --- | --- |
+| [WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) | Full 音频路由、音效与安装工具 | MIT License，详见 [Full 组件说明](HeadlessSession/THIRD_PARTY.zh-CN.md)。 |
 | `MSTSCLib.dll`, `AxMSTSCLib.dll` | Windows RDP ActiveX 控件（`mstscax.dll`）的 COM/ActiveX 互操作程序集 | 生成的互操作包装层；`mstscax.dll` 本体由 Windows 系统提供。 |
 | `AlongDesk.UIAutomation.Interop.dll` | 由本机 Windows `UIAutomationCore` 类型库生成（`EmbedInteropTypes`） | 仅含 COM 接口声明；`UIAutomationCore.dll` 本体由 Windows 系统提供。 |
 | `Microsoft.Windows.SDK.NET.dll` | `Microsoft.Windows.SDK.NET.Ref` **10.0.19041.57**（`net10.0-windows10.0.19041.0`），用于 Windows Graphics Capture | 适用 [Microsoft Windows SDK 许可条款](https://aka.ms/WinSDKLicenseURL) 及随包 [licenses/Windows-SDK-terms.txt](licenses/Windows-SDK-terms.txt)。 |

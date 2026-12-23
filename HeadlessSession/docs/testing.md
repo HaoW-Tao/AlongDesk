@@ -6,9 +6,11 @@ Run `dotnet build AlongDesk.sln -c Release`, `dotnet run --project tests/Smoke -
 
 ## Main audio
 
-`build.cmd` also runs `tests\AudioPolicy.cpp` with synthetic peaks, device switches, dependency changes and failed service stops. The managed checks cover `-SkipAudioCheck`, JSON parsing and refusal to repeat a restart. These cases do not play a tone or touch services.
+`HeadlessSession\build.cmd --native-only` runs the relay queue checks and three CTests in `out\WinPcmForkBuild`. `WinPcmForkTests`, `WinPcmForkRouterTests` and `WinPcmForkSetupTests` exercise the engine, routing, installer and console recovery offline. Smoke checks the native status layout, both legacy CLSIDs, third-party effect order, JSON responses and guarded recovery with fixtures. These tests play no tone and change no services.
 
-For a [real output check](../README.md#main-desktop-audio), run `out\ConsoleAudio.exe check` before connecting, during the session and after exit. Compare the endpoint, mute state, volume, app and output peaks. After recovery, confirm the status of every affected service and rerun the check. Check actual playback and lighting separately. A successful process exit alone cannot verify physical sound.
+For a [real output check](../README.md#main-desktop-audio), use `out\Audio\WinPcmForkSetup.exe probe --json` from the console. Compare the endpoint, volume and peaks. After a device change, check `session.status.fullAudioRebindRequired` and verify migration on a new login. Confirm sign-out before any recovery. Check affected services and actual playback afterward.
+
+The measurements below predate the WinPcmFork migration. Repeat live qualification separately for the current build.
 
 ## Live audio evidence
 
@@ -37,7 +39,7 @@ Three further Full logins on Windows 11 Pro 25H2 build 26200.9711 on December 21
 
 The console kept producing 510 Hz and 870 Hz markers in ordinary and RAW shared streams. Neither appeared in its endpoint loopback in any of 259 stable samples, taken from 650 ms after the switch until 200 ms before the stop request. The detection threshold was 0.0001 against a reference amplitude of 0.00075. In runs 2 and 3, a separate [session 0 loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording) lost both markers while retaining its own 1730 Hz control. It also detected Full at 1290 Hz when playing. No audio was saved.
 
-Run 2 reproduced the loss on four outputs across Microsoft USB Audio, Realtek and NVIDIA. Run 3 showed [AudioStateMonitor](https://learn.microsoft.com/en-us/uwp/api/windows.media.audio.audiostatemonitor.soundlevel) reporting `Muted` on the console, including a newly opened media stream, and `Full` in the second session. Restoring the test stream's volume, unmuting it and opting out of ducking did not clear the [system policy gain](https://learn.microsoft.com/en-us/windows/win32/coreaudio/session-volume-controls). A nonzero device peak can come from a different session. Do not use `ConsoleAudio.exe check` alone to certify uninterrupted playback.
+Run 2 reproduced the loss on four outputs across Microsoft USB Audio, Realtek and NVIDIA. Run 3 showed [AudioStateMonitor](https://learn.microsoft.com/en-us/uwp/api/windows.media.audio.audiostatemonitor.soundlevel) reporting `Muted` on the console, including a newly opened media stream, and `Full` in the second session. Restoring the test stream's volume, unmuting it and opting out of ducking did not clear the [system policy gain](https://learn.microsoft.com/en-us/windows/win32/coreaudio/session-volume-controls). A nonzero device peak can come from a different session. Do not use `WinPcmForkSetup.exe probe --json` alone to certify uninterrupted playback.
 
 On this build the [Full creation parameters](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/ns-wtsapi32-experimental_headless_session_params) offer no way to keep local audio ownership on the physical console. Viewer-side action after creation is too late for uninterrupted audio. All three runs still needed Windows Audio recovery **after** sign-out. An isolation fix must preserve the original streams through login, simultaneous playback and exit without a service restart. These tests cover shared playback only.
 

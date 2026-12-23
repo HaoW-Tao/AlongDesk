@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
@@ -19,7 +19,7 @@ $OutputEncoding = [Text.UTF8Encoding]::new($false)
 $response = $body | ConvertTo-Json -Compress | & $ctl $method --stdin | ConvertFrom-Json
 if ($LASTEXITCODE -or !$response.ok) { throw "Audio installation failed ($($response.error.code))." }
 if ($StageDevice -and !$Uninstall) {
-    $endpoint = & "$BuildDirectory\SessionSetup.exe" endpoint-json | ConvertFrom-Json
-    if ($LASTEXITCODE -or !$endpoint.device) { throw 'Default output unavailable.' }
+    $endpoint = & "$BuildDirectory\WinPcmForkSetup.exe" status --json | ConvertFrom-Json
+    if ($LASTEXITCODE -or !$endpoint.ready -or !$endpoint.device) { throw 'Default output unavailable.' }
     [IO.File]::WriteAllText("$PSScriptRoot\desktop-audio",$endpoint.device)
 }

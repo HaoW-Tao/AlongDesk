@@ -43,7 +43,7 @@ try {
     # Full uses the root Host and Worker apphosts. Only the native payload is staged.
     $full = Join-Path $stage 'HeadlessSession'
     $out = (New-Item -ItemType Directory -Path (Join-Path $full 'out') -Force).FullName
-    foreach ($name in @('FullBroker.exe','FullHost.dll','ConsoleAudio.exe')) {
+    foreach ($name in @('FullBroker.exe','FullHost.dll')) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/out/$name") -Destination $out
     }
     $player = New-Item -ItemType Directory -Path (Join-Path $full 'Audio')
@@ -51,7 +51,7 @@ try {
     foreach ($name in 'Play.ps1','InstallDesktopAudio.ps1') {
         Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/Audio/$name") -Destination $player.FullName
     }
-    foreach ($name in 'AudioRelay.exe','AlongDeskTap.dll','SessionAudio.dll','SessionSetup.exe','SessionEffect.dll') {
+    foreach ($name in 'AudioRelay.exe','AlongDeskTap.dll','WinPcmFork.dll','WinPcmForkSetup.exe','WinPcmForkEffect.dll') {
         Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/out/Audio/$name") -Destination $relay.FullName
     }
     foreach ($name in @('Open.ps1','Open Desktop.cmd','Connect Directly.cmd','View Only Test.cmd',
@@ -59,6 +59,7 @@ try {
         'docs','licenses')) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/$name") -Destination $full -Recurse
     }
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'third_party/WinPcmFork/LICENSE') -Destination (Join-Path $full 'licenses/WinPcmFork-MIT.txt')
     foreach ($example in @('DemoApp', 'QuickStart')) {
         $project = Join-Path $repoRoot "examples/$example/AlongDesk.$example.csproj"
         $target = Join-Path $stage "examples/$example"

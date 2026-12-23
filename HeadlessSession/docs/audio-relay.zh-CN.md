@@ -36,19 +36,24 @@ Full 应用 → 流音效 × Full 整体音量 → Windows 应用音量 ─┴�
 
 ### 覆盖范围
 
-当前使用一个共享播放设备，路由表默认可容纳 1024 条流。插件协商浮点格式。转播要求使用相同的音频引擎、采样率和兼容声道布局，支持单声道扩展。RAW 和独占播放会绕过该音效。受保护内容、硬件卸载及连接中切换设备未验证。流身份匹配依赖 Windows 版本。
+WinPcmFork 在一个共享播放端点上最多路由 1024 条流。插件协商浮点格式。转播要求相同的音频引擎和采样率，单声道和双声道可映射到接收端前置左右声道。RAW 和独占播放会绕过该音效。受保护内容和硬件卸载尚未验证，流身份匹配依赖 Windows 版本。
 
 Full 静音时，新建且归属未明的流先静音，匹配成功立即按所属桌面处理，最迟到音效初始化后 100 毫秒。期间的样本会丢弃，同一设备上未识别的新流开头可能被截短。已接入的流不增加等待。接入前就开始的播放、超时或无法匹配的流仍可能出声。见[双登录实测](testing.zh-CN.md#系统级-sfx-实测)。
 
 ## 安装与退出
 
-首次安装及更新会短暂中断 Windows Audio，并恢复原先运行的依赖服务。安装时替换默认音箱上旧版的 AlongDesk 插件，保留原有音效链。插件空闲时原样放行。主控、会话 0 接收端和插件要使用同一版本。`%ProgramFiles%\WindowsSessionAudio` 保存设备配置和控制表，表中只有标识、音量和运行状态。运行期间不要同时启动其他主控。
+Host、Worker 和会话 0 的 Broker 使用同一构建的 `WinPcmFork.dll`。`WinPcmForkSetup.exe` 管理 `%ProgramFiles%\WinPcmFork` 下的 `WinPcmForkEffect.dll`、`state.json` 及系统注册信息。控制数据存放在共享内存中，音效空闲时原样放行。一次只运行一个路由器。
 
-Host 关闭路由后检测声音。只有确认注销、启用恢复并持续无声时才允许恢复服务。可查 `session.status.fullAudioStatus`。
+1. 用 `alongdeskctl.exe audioPlugin.status` 只读检查。发现 WindowsSessionAudio 或 AlongDeskAudio 旧插件时，返回 `legacyInstalled:true`、`legacy:true` 和 `ready:false`。
+2. 启用路由新建 Full 登录或获准执行 `audioPlugin.reset` 时，先从播放端点的音效链移除旧 CLSID，尽可能恢复记录中的原始单音效，再移除旧注册和所属文件。随后 WinPcmFork 在默认设备上安装或迁移。组件和音效匹配时跳过重启。安装和迁移可能短暂中断播放与录音。
+3. 路由期间 `session.status.fullAudioRebindRequired:true` 表示默认输出已变更。保存工作后注销 Full，再新建路由登录即可迁移插件。仅断开会保留原绑定。
+4. 如需卸载，先注销 Full，使用管理员权限执行 `audioPlugin.uninstall` 并传 `confirm:true`。该操作同时清理旧插件。后续登录选择 `fullAudioMode:"native"` 可跳过安装。
 
-下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。
+若安装工具退出后 Windows 仍占用旧文件，AlongDesk 会将其改为唯一的备份文件名，安排在下次 Windows 重启时删除该备份，不会强制重启电脑。
 
-`InstallDesktopAudio.ps1` 支持 64 位 PowerShell 7 和 Windows PowerShell 5.1，复用发行包或本地构建中的 `alongdeskctl.exe`。`-Uninstall` 卸载，`-NativeMainAudio` 可在启动 Full 时跳过安装。`endpoint.json` v2 保留 v1 设备和原始单效果字段。
+64 位 `InstallDesktopAudio.ps1` 脚本复用本机 CLI。`-StageDevice` 保存 `status --json` 返回的设备 ID，`-Uninstall` 卸载插件。兼容旧参数 `-Capacity`，当前构建容量固定。
+
+路由停止后，Host [复查主桌面声音](../README.zh-CN.md#主桌面声音)。只有确认注销、没有残留 Full 会话、持续无声且启用恢复时，才允许恢复服务。结果见 `session.status.fullAudioStatus`。
 
 ## 可选的单文件入口
 
@@ -57,7 +62,7 @@ Host 关闭路由后检测声音。只有确认注销、启用恢复并持续无
 主桌面要持续播放本地音频，可在登录 Full **之前**，双击 `HeadlessSession\Play Audio.cmd` 选择文件，或把文件拖到该入口。也可以从普通用户的 PowerShell 运行以下命令。
 
 ```powershell
-powershell.exe -NoProfile -File .\HeadlessSession\Audio\Play.ps1 -Media "E:\Music\example.flac"
+pwsh -NoProfile -File .\HeadlessSession\Audio\Play.ps1 -Media "E:\Music\example.flac"
 ```
 
 需要可通过 PATH 找到的 64 位 Windows FFplay，构建需包含 LADSPA。发行包不附带 FFplay。可用 `-FFplay` 指定 ffplay.exe 的绝对路径，用 `-Log` 指定尚不存在的日志文件。默认日志在临时目录，文件名为 `AlongDesk-Render-<随机标识>.log`。同名附加 `.err` 记录错误。用户端播放时不要以管理员运行。Windows 会请求提升权限，以创建本次播放用的临时任务。等声音开始后再登录 Full。播放完成会注销临时任务并清理接收端文件。

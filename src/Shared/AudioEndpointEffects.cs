@@ -1,30 +1,42 @@
+using System.Text.Json;
+
 namespace AlongDesk;
 
-internal sealed record AudioEndpointEffects(string? Single, string[]? Chain, int? Disabled = null, bool MissingKey = false)
+// The two retired SFXs used the same single and composite FxProperties slots.
+internal sealed record AudioEndpointEffects(string? Single, string[]? Chain)
 {
-    internal const string Effect = "{E6A1D862-78F3-41C4-90DC-8653EEE980D3}";
-    internal const string Legacy = "{E01A69B2-26A2-4C4D-A64D-6BB195688AAD}";
-    private static bool Same(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-    public bool Has(string cls) => Same(Single, cls) || Chain?.Any(x => Same(x, cls)) == true;
+    internal const string WindowsSessionAudio = "{E6A1D862-78F3-41C4-90DC-8653EEE980D3}";
+    internal const string AlongDeskAudio = "{E01A69B2-26A2-4C4D-A64D-6BB195688AAD}";
 
-    public AudioEndpointEffects Detach(string cls, string? original)
+    internal static bool IsLegacy(string? cls) => Guid.TryParse(cls, out var id) &&
+        (id == new Guid(WindowsSessionAudio) || id == new Guid(AlongDeskAudio));
+    internal bool HasLegacy => IsLegacy(Single) || Chain?.Any(IsLegacy) == true;
+
+    // WindowsSessionAudio v1/v2 recorded the endpoint inside endpoint.json.
+    // AlongDeskAudio used the endpoint GUID as the file name.
+    internal static (Guid Id, string? Single) ReadOriginal(string json, Guid id)
     {
-        if (!Has(cls)) return this;
-        var remaining = Chain?.Where(x => !Same(x, cls)).ToArray() ?? [];
-        string? single = Same(Single, cls) ? null : Single;
-        // Only undo a single-to-chain conversion if nobody edited the remaining chain.
-        if (single == null && original != null && (remaining.Length == 1 && Same(remaining[0], original) ||
-            cls == Legacy && remaining.Length == 0))
-            return new(original, null, Disabled);
-        return new(single, remaining.Length == 0 ? null : remaining, Disabled);
+        using var doc = JsonDocument.Parse(json);
+        var state = doc.RootElement;
+        if (id == Guid.Empty && (!state.TryGetProperty("alongDesk", out var owned) || owned.ValueKind != JsonValueKind.True ||
+            !state.TryGetProperty("id", out var endpoint) || !Guid.TryParse(endpoint.GetString(), out id) || id == Guid.Empty))
+            throw new ApiException("audio_conflict", "Unrecognized legacy endpoint record.");
+        string? original = state.TryGetProperty("single", out var single) ? single.GetString() : null;
+        return (id, IsLegacy(original) ? null : original);
     }
 
-    public AudioEndpointEffects Attach()
+    internal AudioEndpointEffects Detach(string? original)
     {
-        if (Disabled == 1) throw new ApiException("enhancements_disabled", "Enable audio enhancements on the default output.");
-        var others = (Chain ?? []).Where(x => !Same(x, Effect)).ToList();
-        if (!string.IsNullOrEmpty(Single) && !Same(Single, Effect) && !others.Contains(Single, StringComparer.OrdinalIgnoreCase))
-            others.Add(Single);
-        return new(null, [Effect, .. others], Disabled);
+        if (!HasLegacy) return this;
+        var remaining = Chain?.Where(x => !IsLegacy(x)).ToArray() ?? [];
+        string? single = IsLegacy(Single) ? null : Single;
+        // AlongDeskAudio could replace the single outright. Later versions moved
+        // it into a chain. Never collapse a chain that another installer edited.
+        if (string.IsNullOrEmpty(single) && !string.IsNullOrEmpty(original) && !IsLegacy(original) &&
+            (remaining.Length == 1 && string.Equals(remaining[0], original, StringComparison.OrdinalIgnoreCase) ||
+             remaining.Length == 0 && (string.Equals(Single, AlongDeskAudio, StringComparison.OrdinalIgnoreCase) ||
+                Chain?.Contains(AlongDeskAudio, StringComparer.OrdinalIgnoreCase) == true)))
+            return new(original, null);
+        return new(single, remaining.Length == 0 ? null : remaining);
     }
 }

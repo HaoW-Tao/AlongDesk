@@ -8,7 +8,7 @@
 | --- | --- |
 | Root | Host, CLI, Worker, MCP, `AlongDesk.Preview.dll` for both routes, `AlongDesk-环境诊断与修复.cmd` and notices |
 | `runtime/` and `sdk/` | Shared .NET 10 desktop runtime and public .NET client, respectively |
-| `HeadlessSession/` | Compatibility launchers, `out/FullBroker.exe`, `out/FullHost.dll`, `out/ConsoleAudio.exe` and `out/Audio/` |
+| `HeadlessSession/` | Launchers, `out/FullBroker.exe`, `out/FullHost.dll`, `out/Audio/` and `licenses/WinPcmFork-MIT.txt` |
 | `docs/`, `skills/alongdesk/` and `examples/` | Bilingual references, mirrored Skill and sample clients |
 
 From a source checkout run `python tests/Check-Docs.py`. After packaging, repeat it with the staging path and the extracted ZIP path. Run `pwsh -File tests/Check-Package.ps1 -Package <directory>` on each. The export probe does not log in. Verify `computer.describe`, `system.inspect`, `diagnostic.check`, `audioPlugin.status` and MCP `tools/list` (agent 6, all 27).
@@ -19,9 +19,12 @@ Use Windows x64, PowerShell 7 and stable .NET SDK 10.0.x. `global.json` selects 
 
 Packaging requires Visual Studio C++ x64 tools and a Windows SDK with C++/WinRT, `IGraphicsCaptureSession5` and `fxc.exe` (26100 series locally). The script rebuilds both native components and fails if either is missing. Use `dotnet build` for managed projects, `native/build.cmd` for the shared preview library alone or `HeadlessSession/build.cmd` for the Full and audio native payload.
 
+Initialize the pinned `third_party/WinPcmFork` submodule before an offline build. Install CMake 3.21 or later with CTest. The Full build runs all three offline CTests in `HeadlessSession/out/WinPcmForkBuild` and links the Broker with `WinPcmFork.lib`. The ZIP ships `WinPcmFork.dll`, `WinPcmForkEffect.dll` and `WinPcmForkSetup.exe` alongside `AudioRelay.exe` and `AlongDeskTap.dll`. Import libraries, build trees and live verification tools stay in the checkout.
+
 The toolbar benchmark and `viewer.benchmark` use `Benchmark.cpp` and `FrameProbe.h` in the same native DLL. Include it for benchmarking even if testing the RDP-only viewer. The separate fixture executable is for development only.
 
 ```powershell
+git submodule update --init --recursive
 dotnet build .\AlongDesk.sln -c Release
 .\scripts\package.ps1 -OutputDirectory .\artifacts\run-a
 ```
@@ -37,7 +40,7 @@ dotnet build .\AlongDesk.sln -c Release
 
 ## CI and Live Child-Session Harnesses
 
-CI builds one Host, Worker and the native Full payload. Both routes share the root `runtime/`. `tests/Check-Package.ps1` verifies the retired viewer is absent and probes the Worker.
+CI checks out submodules recursively. `tests/Check-Package.ps1` checks the native exports, MIT notice, CLI protocols, MCP tool counts, read-only plugin status and the Worker support probe. These checks do not log in, install an effect or start audio recovery.
 
 Run `dotnet build AlongDesk.sln -c Release`, `dotnet run --project tests/Smoke -c Release` and `pwsh -File tests/Check-Diagnostics.ps1` from the repository root. `HeadlessSession\build.cmd` builds the native payload. `alongdesk-worker.exe --check-full-support` checks console eligibility and exports without starting a login. Live display, input, audio and sign-out require separate validation.
 

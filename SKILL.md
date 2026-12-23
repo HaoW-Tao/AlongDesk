@@ -169,6 +169,8 @@ For persistent low-latency scripts and C#/.NET integrations (each owning its own
 ## Local checks / 本机检查
 
 - Read `session.status.sessionRoute` before acting. Specify `route` only when requested. On Full, `transport:"rdp"` returns `effectiveTransport:"sendInput"` through Seat. Use capture pixels, excluding preview bars. Verify the batch receipt before retrying.
+- WinPcmFork handles Full relay. `audioPlugin.status` reports `legacyInstalled:true` and `ready:false` for either old plugin. The next routed login, reset or uninstall cleans it up. When `session.status.fullAudioRebindRequired` is true, the default output changed. Save work and sign out of Full before a new routed login. Disconnecting and reattaching keeps the old device. Never run standalone recovery during Full.
 - Use `diagnostic.check` or `audioPlugin.status` for a requested read-only check. Do not run repairs as preflight. Local changes require administrator privileges and explicit confirmation. Confirm sharing impact and any interruption to audio. Preserve existing sessions and close only the automation task unless sign-out was authorized.
 - 操作前读取 `session.status.sessionRoute`，按需指定 `route`。Full 下 `transport:"rdp"` 通过 Seat 返回 `effectiveTransport:"sendInput"`。坐标按截图像素计算，排除预览黑边。重试前核实批次回执。
+- Full 使用 WinPcmFork 路由。检测到任一旧插件时，`audioPlugin.status` 返回 `legacyInstalled:true` 和 `ready:false`，下次新建路由登录、重置或卸载时会清理旧版。`session.status.fullAudioRebindRequired` 为 true 时，默认播放设备已切换。请保存工作并注销 Full，再启用路由新建登录。仅断开后重新附着会沿用原设备。Full 存活时禁止执行独立恢复命令。
 - 按需用 `diagnostic.check` 或 `audioPlugin.status` 只读检查，避免在启动前执行修复。本机写操作需要管理员权限和明确确认，先核对共享影响和音频中断风险。保留已有会话，未经授权注销时只关闭自动化任务。

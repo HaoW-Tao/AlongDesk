@@ -175,16 +175,16 @@ static class Checks
     {
         Expect(LaunchOptions.Parse(["--connect","Auto","144"])!.CheckAudio,"audio check default");
         Expect(!LaunchOptions.Parse(["--connect","Auto","144","--skip-audio-check"])!.CheckAudio,"audio opt out");
-        var audio=AudioReport.Parse("""{"status":"silent","appPeak":0.00128,"outputPeak":0,"volume":0.39,"restarted":false,"error":"0x00000000","dependents":["LightingService"],"restoreFailed":[]}""");
+        var audio=AudioReport.Parse("""{"status":"silent","appPeak":0.00128,"outputPeak":0,"volume":0.39,"endpoint":"speaker","restarted":false,"approvalRequired":false,"dependents":["LightingService"]}""");
         Expect(audio.CanRepair && audio.Dependents.SequenceEqual(["LightingService"]),"show affected service");
-        var active=audio with {HeadlessSessionId=2};
-        Expect(active.Silent && !active.CanRepair,"defer during Full even after detaching");
-        Expect(!(audio with {RestoreFailed=["Example"]}).CanRepair,"no retry after a failed service restoration");
+        Expect(!(audio with {ApprovalRequired=true}).CanRepair,"dependent approval required");
+        Expect(!(audio with {Error="restore failed"}).CanRepair,"no retry after a failed service restoration");
+        Expect(!AudioReport.Parse("""{"status":"error","error":"unavailable"}""").CanRepair,"sparse setup error");
         foreach(string status in new[]{"muted","unknown","output","approvalRequired","error","deferred"}) {
             Expect(!(audio with {Status=status}).CanRepair,"never restart on "+status);
         }
         Expect(!(audio with {Restarted=true}).CanRepair,"no restart loop");
-        Expect((audio with {RestoreFailed=["Example"]}).Details.Contains("Example"),"report failed restoration");
+        Expect(!AudioReport.Parse("""{"status":"silent","endpoint":"speaker","dependents":[]}""").CanRepair,"incomplete measurement");
         OptionsAndInput();
         StartupCases();
         SpeakerChecks().GetAwaiter().GetResult();

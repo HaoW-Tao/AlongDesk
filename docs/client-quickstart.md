@@ -4,7 +4,7 @@
 
 `AlongDesk.Client` is a standalone .NET 10 Windows class library under the `AlongDesk` namespace. You can reference the source project or the packaged `sdk/AlongDesk.Client.dll` directly without copying Host, Worker, or named-pipe code. (Not published to NuGet.org.)
 
-In .NET use `await client.StartHostAsync(route: "full", connect: true, waitReady: true)` or `await client.ConnectAsync(route: "full")` on a running Host. Read `SessionStatus.SessionRoute` and `SessionGeneration`. The Python wrapper provides `start_host(route="full", connect=True, waitReady=True)`, `connect(route="full")` and `open_computer("job-1", route="full")`.
+In .NET use `await client.StartHostAsync(route: "full", connect: true, waitReady: true)` or `await client.ConnectAsync(route: "full")` on a running Host. Read `SessionStatus.SessionRoute` and `SessionGeneration`. On Full, `FullAudioRebindRequired` flags a changed default output and `FullAudioStatus` reports the last exit check. Both can be null. The Python wrapper provides `start_host(route="full", connect=True, waitReady=True)`, `connect(route="full")` and `open_computer("job-1", route="full")`.
 
 Omit `route` to keep the current selection. Use capture pixels for `left/right/middle/x1/x2` and horizontal scrolling. Viewer black bars are outside the image. For `transport:"rdp"` on Full, read `effectiveTransport:"sendInput"` and the Seat receipt. Manual `viewer.set` with `relativeMouse:true` matches Ctrl+Alt+M on a focused preview. Esc exits.
 

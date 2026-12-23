@@ -36,7 +36,7 @@ For a live Full change, use `display.set {"width":1920,"height":1080,"refreshHz"
 
 ## Audio and recovery
 
-The mixer entries are **AlongDesk · 主桌面** and **AlongDesk · Full**. Full starts muted and the speaker master is shared. Set `fullKeepAudio:true` to keep sound on. After an output change, the next routed login migrates the plugin and preserves third-party effects. Installation, migration and recovery can briefly interrupt playback and recording. With the default `fullRecoverAudioOnExit:true`, recovery requires confirmed sign-out and persistent console silence. See [audio routing](../HeadlessSession/docs/audio-relay.md).
+The mixer entries are **AlongDesk · 主桌面** and **AlongDesk · Full**. Full starts muted and the speaker master is shared. Set `fullKeepAudio:true` to keep sound on. The next routed login migrates WinPcmFork while preserving third-party effects. When `session.status.fullAudioRebindRequired` is true, the default output changed. Save work and sign out of Full before a new routed login. Disconnecting and reattaching keeps the old device. Installation, migration and recovery can briefly interrupt playback and recording. With the default `fullRecoverAudioOnExit:true`, recovery requires confirmed sign-out and persistent console silence. See [audio routing](../HeadlessSession/docs/audio-relay.md).
 
 ## Upgrading from 0.9.0
 

@@ -1,6 +1,5 @@
 using System.Security.Principal;
 using System.Text.Json;
-using static AlongDesk.AudioEndpointEffects;
 
 namespace AlongDesk;
 
@@ -20,7 +19,7 @@ internal static class DesktopAudioInstaller
 
     public static object Command(string method, JsonElement p)
     {
-        if (method == "audioPlugin.status") return Status(new WindowsAudioMachine(BuildDirectory, 1024, true));
+        if (method == "audioPlugin.status") return Status(new WindowsAudioMachine(BuildDirectory));
         if (!p.TryGetProperty("confirm", out var confirm) || confirm.ValueKind != JsonValueKind.True)
             throw new ApiException("confirmation_required", "Explicit confirmation required.");
         if (method is not ("audioPlugin.reset" or "audioPlugin.uninstall"))
@@ -28,119 +27,86 @@ internal static class DesktopAudioInstaller
         bool uninstall = method == "audioPlugin.uninstall";
         string source = p.TryGetProperty("buildDirectory", out var directory) ? Path.GetFullPath(directory.GetString()!) : BuildDirectory;
         int capacity = p.TryGetProperty("capacity", out var slots) ? slots.GetInt32() : 1024;
-        bool ensure = p.TryGetProperty("ifNeeded", out var needed) && needed.GetBoolean();
-        Run(source, capacity, uninstall, reset: !uninstall && !ensure);
+        if (p.TryGetProperty("ifNeeded", out var needed)) _ = needed.GetBoolean();
+        Run(source, capacity, uninstall);
         return new { installed = !uninstall };
     }
 
-    public static string? Run(string source, int capacity = 1024, bool uninstall = false, bool reset = false)
+    public static string? Run(string source, int capacity = 1024, bool uninstall = false)
     {
         using var user = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator))
             throw new ApiException("access_denied", "Administrator required.");
+        // Older clients pass capacity. WinPcmFork owns its fixed-size routing table.
+        if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));
+        WindowsAudioMachine.CheckPath(source);
+        foreach (var name in uninstall ? new[] { AudioSetup.FileName } : [AudioSetup.FileName, "WinPcmForkEffect.dll"])
+        {
+            var file = Path.Combine(source, name);
+            WindowsAudioMachine.CheckPath(file);
+            if (!File.Exists(file) || new FileInfo(file).Length == 0)
+                throw new ApiException("audio_unavailable", "Incomplete WinPcmFork setup payload.");
+        }
         using var gate = new Mutex(false, @"Global\WindowsSessionAudio.Installer", out bool created);
         if (!created) throw new ApiException("busy", "Audio installation in progress.");
-        var machine = new WindowsAudioMachine(source, capacity, uninstall);
-        Apply(machine, uninstall, reset);
-        return uninstall ? null : machine.Target!.Device;
+        return Apply(new WindowsAudioMachine(source), uninstall);
     }
 
     internal static AudioPluginStatus Status(IAudioMachine machine)
     {
-        var current = machine.Installed;
-        var target = machine.Target;
-        var effects = target == null ? null : machine.Read(target.Id);
-        bool? same = current == null || target == null ? null : current.Id == target.Id;
-        bool ready = same == true && effects is { Disabled: not 1 } && effects.Has(Effect) &&
-            machine.Legacy == null && machine.Matches(target!);
-        return new(current != null, ready, machine.Busy, same, effects == null ? null : effects.Disabled != 1,
-            current?.Version, machine.Legacy != null);
+        var current = machine.Setup("status");
+        bool legacy = machine.LegacyInstalled;
+        // The pinned upstream state.json schema is v1. Status can fail to resolve
+        // the default output, but legacy detection must still work in that case.
+        return new(current.Installed, current.Status == "ready" && current.Ready && !legacy,
+            current.Busy || machine.LegacyBusy, current.Installed ? current.SameEndpoint : null,
+            current.EnhancementsEnabled, current.Installed ? 1 : null, legacy);
     }
 
-    internal static void Apply(IAudioMachine machine, bool uninstall, bool reset)
+    internal static string? Apply(IAudioMachine machine, bool uninstall)
     {
-        if (machine.Busy) throw new ApiException("busy", "Close the Full audio router first.");
-        var current = machine.Installed;
-        var legacy = machine.Legacy;
-        if (uninstall && current == null && legacy == null) return;
-        AudioTarget? target = null;
-        if (!uninstall)
+        if (machine.LegacyBusy) throw new ApiException("busy", "Close the legacy audio router first.");
+        string[] pending = [];
+        if (machine.LegacyInstalled)
         {
-            target = machine.Target ?? throw new ApiException("audio_unavailable", "No default output.");
-            if (!reset && Status(machine).Ready) return;
+            // Uninstall works without a default device. Installation must have a
+            // usable target and complete payload before retiring the old plugin.
+            if (!uninstall)
+            {
+                var target = machine.Setup("status");
+                target.RequireSuccess();
+                if (string.IsNullOrWhiteSpace(target.Device))
+                    throw new ApiException("audio_unavailable", "No default output.");
+                if (target.EnhancementsEnabled == false)
+                    throw new ApiException("enhancements_disabled", "Enable audio enhancements on the default output.");
+            }
+            pending = machine.RemoveLegacy();
         }
 
-        using var reservation = machine.Reserve();
-        var original = new Dictionary<string, AudioEndpointEffects>();
-        var updated = new Dictionary<string, AudioEndpointEffects>();
-        foreach (var id in new[] { current?.Id, legacy?.Id, target?.Id }.OfType<string>().Distinct())
-        {
-            if (machine.Read(id) is not { } fx) continue; // Windows may have removed a disconnected endpoint.
-            original[id] = fx;
-            if (id == current?.Id) fx = fx.Detach(Effect, current.Single);
-            if (id == legacy?.Id) fx = fx.Detach(AudioEndpointEffects.Legacy, legacy.Single);
-            updated[id] = fx;
-        }
-        AudioInstallationState? record = null;
-        if (target != null)
-        {
-            if (!updated.TryGetValue(target.Id, out var fx)) throw new ApiException("audio_unavailable", "Missing endpoint effects.");
-            if (fx.Has(AudioEndpointEffects.Legacy) || fx.Has(Effect)) throw new ApiException("audio_conflict", "Unowned effect.");
-            updated[target.Id] = fx.Attach();
-            record = new(target.Id, fx.Single, true, 2, target.Device, target.EffectHash, target.SetupHash, target.ControlBytes);
-        }
-
-        var undo = new AudioUndo();
-        var services = machine.Services();
-        var stopped = new Stack<IAudioService>();
-        void Stop()
-        {
-            foreach (var service in services)
-            {
-                service.Stop();
-                stopped.Push(service);
-                service.AwaitStop();
-            }
-        }
-        void Restore()
-        {
-            List<Exception> failures = [];
-            while (stopped.TryPop(out var service))
-            {
-                try { service.Restore(); }
-                catch (Exception e) { failures.Add(e); }
-            }
-            if (failures.Count > 0) throw new AggregateException(failures);
-        }
-        bool changed = false;
+        // install also migrates endpoints and checks source hashes before choosing
+        // "unchanged". A ready status alone cannot detect a newer bundled build.
+        AudioSetupResult result;
         try
         {
-            Stop();
-            changed = true;
-            foreach (var (id, next) in updated)
-            {
-                if (ReferenceEquals(next, original[id])) continue;
-                undo.Add(() => machine.Write(id, original[id]));
-                machine.Write(id, next);
-            }
-            machine.Components(target, undo);
-            Restore();
-            if (target != null) machine.Verify(target);
-            machine.Commit(record, undo);
-            undo.Complete();
+            result = uninstall ? machine.Setup("uninstall") : machine.Setup("install", "--source", machine.Source);
+            result.RequireSuccess();
         }
-        catch (Exception error)
+        finally
         {
-            // A rejection detected only after Windows reloads the APO requires a second stop for rollback.
-            List<Exception> failures = [];
-            if (changed && stopped.Count == 0)
-                try { Stop(); } catch (Exception e) { failures.Add(e); }
-            try { undo.Rollback(); } catch (Exception e) { failures.Add(e); }
-            foreach (var service in services.Reverse())
-                try { service.Restore(); } catch (Exception e) { failures.Add(e); }
-            if (failures.Count != 0) throw new AggregateException([error, .. failures]);
-            throw;
+            foreach (string file in pending) machine.FinishRemoval(file);
         }
-        finally { foreach (var service in services) service.Dispose(); }
+        if (uninstall) return null;
+        return !string.IsNullOrWhiteSpace(result.Device) ? result.Device :
+            throw new ApiException("audio_unavailable", "Missing WinPcmFork device ID.");
     }
+}
+
+internal interface IAudioMachine
+{
+    string Source { get; }
+    bool LegacyInstalled { get; }
+    bool LegacyBusy { get; }
+    string[] RemoveLegacy();
+    void FinishRemoval(string path);
+    AudioSetupResult Setup(params string[] arguments);
 }

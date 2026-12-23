@@ -6,6 +6,8 @@
 
 用 `alongdeskctl.exe diagnostic.check` 查看 RDP 连接证据，用 `alongdeskctl.exe audioPlugin.status` 检查 Full 音频端点与路由状态。发行包根目录有 `AlongDesk-环境诊断与修复.cmd`。RDP 修复无法补齐缺失的 Full 系统导出。Full 请检查 `host.capabilities.fullSession`、当前路线和可信的[发行包结构](release.zh-CN.md)。请勿放宽 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>\` 的写权限。SYSTEM 和 Administrators 控制运行文件，用户可读取、执行并写入 `logs\`。保留的运行目录应当保密。
 
+若 `legacyInstalled:true`，则 `ready:false`，下次新建路由登录、重置或卸载时会清理旧插件。日志 `full.audio_rebind_required` 表示 WinPcmFork 检测到默认输出变化。`session.status.fullAudioRebindRequired` 为 true 时，默认播放设备已切换。请保存工作并注销 Full，再启用路由新建登录。仅断开后重新附着会沿用原设备。详见[插件状态与命令](interfaces.zh-CN.md)。
+
 Host 的 `--watch-policy` 进程看守待恢复的 LSA 变更。请勿为强制重试而编辑或删除恢复日志。见[安全边界](../SECURITY.zh-CN.md)。
 
 适用 AlongDesk 0.9.1（协议 `0.9`）。AlongDesk 在本地记录结构化元数据日志，并提供 `alongdeskctl diagnostic.export` 离线打包工具，无遥测采集或自动上传。

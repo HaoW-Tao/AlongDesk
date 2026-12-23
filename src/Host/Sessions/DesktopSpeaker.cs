@@ -5,23 +5,30 @@ namespace AlongDesk;
 
 sealed class DesktopSpeaker : IAsyncDisposable
 {
-    const string Dll = "SessionAudio.dll";
+    const string Dll = "WinPcmFork.dll";
     [DllImport(Dll, CharSet=CharSet.Unicode, ExactSpelling=true)]
-    static extern int SA_StartRouter(string device, out nint router);
-    [DllImport(Dll)] static extern void SA_StopRouter(nint router);
-    [DllImport(Dll)] static extern int SA_Attach(nint router, int session);
-    [DllImport(Dll)] static extern int SA_Detach(nint router, int session);
-    [DllImport(Dll)] static extern int SA_SetVolume(nint router, int session, float gain, int mute);
-    [DllImport(Dll)] static extern int SA_GetStatus(nint router, out Status value);
+    static extern int WPF_StartRouter(string device, out nint router);
+    [DllImport(Dll)] static extern void WPF_StopRouter(nint router);
+    [DllImport(Dll)] static extern int WPF_Attach(nint router, int session);
+    [DllImport(Dll)] static extern int WPF_Detach(nint router, int session);
+    [DllImport(Dll)] static extern int WPF_SetVolume(nint router, int session, float gain, int mute);
+    [DllImport(Dll)] static extern int WPF_GetStatus(nint router, out Status value);
     [StructLayout(LayoutKind.Sequential)]
-    struct Status { public uint Capacity, Primary, Secondary, Pending, Overflow, Lost, Ready; }
+    internal struct Status
+    {
+        public uint Capacity, ConsoleStreams, SecondaryStreams, PendingStreams, TappedStreams;
+        public uint Overflows, LostEvents, RelayOverruns, RelayUnderruns, RelayStaleDrops;
+        public int ReceiverReady, ApoConnected, RebindRequired;
+    }
 
     readonly object gate=new();
     readonly Action<string> log;
     readonly bool keep;
     readonly DesktopMixer primary;
     readonly CancellationTokenSource stop=new();
-    readonly Task early;
+    readonly Task monitor;
+    volatile int rebind = -1;
+    public bool? RebindRequired => rebind switch { -1 => null, 0 => false, _ => true };
     nint router;
     int full;
 
@@ -32,30 +39,40 @@ sealed class DesktopSpeaker : IAsyncDisposable
         string device=File.ReadAllText(Path.Combine(root,"desktop-audio"));
         using var self=Process.GetCurrentProcess();
         int console=self.SessionId;
-        Marshal.ThrowExceptionForHR(SA_StartRouter(device,out router));
+        Marshal.ThrowExceptionForHR(WPF_StartRouter(device,out router));
         try {
             primary=new(device,"AlongDesk · 主桌面",false,(gain,mute)=>Set(console,gain,mute),log);
-            early=WatchLogin(Path.Combine(root,"full.id"));
+            monitor=MonitorAsync(Path.Combine(root,"full.id"));
             log("desktopAudio=router-ready");
         }
-        catch { SA_StopRouter(router); throw; }
+        catch { WPF_StopRouter(router); throw; }
     }
 
     // The broker writes this protected ID before display setup. The validated seat
     // handshake also calls Attach, so a late or missing file never blocks login.
-    async Task WatchLogin(string file)
+    async Task MonitorAsync(string file)
     {
         try {
             while(Volatile.Read(ref full)==0) {
                 if(File.Exists(file)) {
                     try {
-                        if(int.TryParse(File.ReadAllText(file),out int id) && id>0) { Attach(id); return; }
+                        if(int.TryParse(File.ReadAllText(file),out int id) && id>0) { Attach(id); break; }
                     } catch(IOException) { }
                 }
                 await Task.Delay(20,stop.Token).ConfigureAwait(false);
             }
+            // Default-device changes need not cause a mixer level change.
+            while (!stop.IsCancellationRequested)
+            {
+                if (WPF_GetStatus(router, out var status) >= 0)
+                {
+                    if (status.RebindRequired != 0 && rebind != 1) log("full.audio_rebind_required");
+                    rebind = status.RebindRequired != 0 ? 1 : 0;
+                }
+                await Task.Delay(1000, stop.Token).ConfigureAwait(false);
+            }
         } catch(OperationCanceledException) { }
-        catch(Exception e) { log($"earlyAudio={e.Message}"); }
+        catch(Exception e) { log($"audioMonitor={e.Message}"); }
     }
 
     public void Attach(int session)
@@ -63,7 +80,7 @@ sealed class DesktopSpeaker : IAsyncDisposable
         lock(gate) {
             if(full==session)return;
             if(full!=0)throw new InvalidDataException("Full 音频会话与登录不符。");
-            Marshal.ThrowExceptionForHR(SA_Attach(router,session));
+            Marshal.ThrowExceptionForHR(WPF_Attach(router,session));
             full=session;
             if(keep)Set(full,1,0);
             log($"audioAttached={session} muted={!keep}");
@@ -72,9 +89,8 @@ sealed class DesktopSpeaker : IAsyncDisposable
 
     void Set(int session,float gain,int mute)
     {
-        Marshal.ThrowExceptionForHR(SA_SetVolume(router,session,gain,mute));
-        if(SA_GetStatus(router,out var s)>=0)
-            log($"audio={session} gain={gain} mute={mute} primary={s.Primary} full={s.Secondary} pending={s.Pending} overflow={s.Overflow} lost={s.Lost} ready={s.Ready}");
+        Marshal.ThrowExceptionForHR(WPF_SetVolume(router,session,gain,mute));
+        log($"audio={session} gain={gain} mute={mute}");
     }
 
     internal static bool ValidVolume(float gain,int mute) => gain is >=0 and <=1 && mute is 0 or 1;
@@ -89,7 +105,7 @@ sealed class DesktopSpeaker : IAsyncDisposable
     public static async Task<DesktopSpeaker?> StartAsync(string root, Action<string> log)
     {
         if(!File.Exists(Path.Combine(root,"desktop-audio")))return null;
-        if(!File.Exists(Path.Combine(root,"SessionSetup.exe")) || !File.Exists(Path.Combine(root,"SessionEffect.dll")))
+        if(!File.Exists(Path.Combine(root,AudioSetup.FileName)) || !File.Exists(Path.Combine(root,"WinPcmForkEffect.dll")))
             throw new InvalidOperationException("缺少主桌面音频安装组件。");
         return await Task.Run(() => {
             string device=DesktopAudioInstaller.Run(root)!;
@@ -102,12 +118,12 @@ sealed class DesktopSpeaker : IAsyncDisposable
     {
         if(router==0)return;
         stop.Cancel();
-        await early;
+        await monitor;
         await Task.Run(()=>{
             primary.Dispose();
             lock(gate) {
-                if(full!=0)SA_Detach(router,full);
-                SA_StopRouter(router);
+                if(full!=0)WPF_Detach(router,full);
+                WPF_StopRouter(router);
                 router=0;
             }
             stop.Dispose();

@@ -80,7 +80,7 @@ internal static class FullNative
         NativeLibrary.SetDllImportResolver(typeof(FullNative).Assembly, (name, _, _) => name switch
         {
             "FullHost.dll" => NativeLibrary.Load(Path.Combine(Source, name)),
-            "SessionAudio.dll" => NativeLibrary.Load(Path.Combine(Source, "Audio", name)),
+            "WinPcmFork.dll" => NativeLibrary.Load(Path.Combine(Source, "Audio", name)),
             _ => 0
         });
     }
@@ -90,7 +90,7 @@ internal static class FullNative
         if (!NativeLibrary.TryLoad(Path.Combine(Source, "FullHost.dll"), out var module)) return 70;
         try
         {
-            foreach (string name in new[] { "CheckFullSupport", "PrepareLogin", "DiscardLogin", "RunDesktopInDirectory",
+            foreach (string name in new[] { "CheckFullSupport", "CanRecoverConsoleAudio", "UnregisterLegacyAudio", "PrepareLogin", "DiscardLogin", "RunDesktopInDirectory",
                 "WaitForDisplayMode", "ApplyDisplayMode", "StartFullMute", "StopFullMute" })
                 if (!NativeLibrary.TryGetExport(module, name, out _)) return 71;
             return CheckFullSupport();
@@ -98,6 +98,7 @@ internal static class FullNative
         finally { NativeLibrary.Free(module); }
     }
     [DllImport("FullHost.dll")] private static extern int CheckFullSupport();
+    [DllImport("FullHost.dll")] internal static extern bool CanRecoverConsoleAudio(uint previous);
     [DllImport("FullHost.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     internal static extern int PrepareLogin(string password, out nint pending);
     [DllImport("FullHost.dll")] internal static extern int DiscardLogin(nint pending);

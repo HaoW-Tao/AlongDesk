@@ -80,6 +80,10 @@ To request a higher refresh rate, choose an **RDP connection frame interval**. I
 
 ## 3. Changing Audio Playback
 
+**Full** starts muted in the [WinPcmFork mixer](../HeadlessSession/docs/audio-relay.md). Unmute **AlongDesk · Full** on the second desktop to hear its applications. When `session.status.fullAudioRebindRequired` is true, the default output changed. Save work and sign out of Full before a new routed login. Disconnecting and reattaching keeps the old device.
+
+**RDP** uses the redirection settings below.
+
 Audio plays through the main desktop's default output device without enabling microphone input or altering system volume. When `enableAudioTap` is off, changing audio playback while connected displays **Reconnect to apply audio**:
 
 1. Pause active automation and save work in child apps.

@@ -5,6 +5,8 @@ public sealed record SessionStatus(string InstanceId, uint HostSessionId, uint? 
 {
     public string SessionRoute { get; init; } = "rdp";
     public Guid? SessionGeneration { get; init; }
+    public string? FullAudioStatus { get; init; }
+    public bool? FullAudioRebindRequired { get; init; }
 }
 public sealed record WorkerBinding(string DesktopId, uint SessionId, string InstanceId, int WorkerProcessId,
     string? DirectPipe = null);

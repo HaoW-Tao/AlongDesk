@@ -1,9 +1,0 @@
-Windows cross-session audio routing
-Derived from AlongDesk, HeadlessSession/Audio and the associated APO test code.
-Copyright (C) 2026 HaoW-Tao and AlongDesk contributors
-
-Source code, scripts, examples and documentation are distributed under the
-GNU General Public License, version 3 only (SPDX: GPL-3.0-only).
-See LICENSE. This program comes WITHOUT ANY WARRANTY.
-
-Windows, the Windows SDK and the toolchain are not distributed here.

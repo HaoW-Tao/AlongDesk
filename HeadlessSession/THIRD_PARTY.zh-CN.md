@@ -6,4 +6,6 @@
 
 使用 Windows 系统接口、C++/WinRT、静态链接的 MSVC 运行库和 .NET 10 Windows Forms。发行包与 Host 共用上级目录的 `runtime`。[Windows SDK 条款](licenses/Windows-SDK-terms.txt) · [完整说明](../THIRD_PARTY.zh-CN.md)
 
-自动路由集成了源于 AlongDesk 的 Windows 跨会话音频路由源码（`Audio/SessionAudio`），版权归 HaoW-Tao 和 AlongDesk 贡献者所有，使用 GPL-3.0-only 许可证。仅可选的单文件播放入口需要另行安装 [FFplay](https://ffmpeg.org/)。
+[WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) 提供 Full 音频路由、混音、接收端、系统音效和安装工具。版权所有 © 2026 HaoW-Tao 及 WinPcmFork 贡献者。`third_party/WinPcmFork` 子模块采用 [MIT License](https://github.com/HaoW-Tao/WinPcmFork/blob/912eb0b/LICENSE)。发行包在 `HeadlessSession/licenses/WinPcmFork-MIT.txt` 保留完整声明。
+
+仅可选的单文件播放入口需要另行安装 [FFplay](https://ffmpeg.org/)。

@@ -14,15 +14,15 @@ Full requires a Windows password (`full_password_required` for blank accounts). 
 
 Full [relays compatible shared playback](docs/audio-relay.md) from existing and new console apps. In the Windows volume mixer on each desktop, use **AlongDesk · 主桌面** or **AlongDesk · Full** for that desktop and the usual app entries for individual levels. Full starts muted as a group. The speaker master is shared. Setup and updates briefly restart Windows Audio. Use `Open.ps1 -KeepFullAudio` to start Full unmuted or `-NativeMainAudio` to skip routing.
 
-On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin.
+`audioPlugin.status` reports `legacyInstalled:true` until the old effect is removed. The next routed login or approved reset cleans up the old plugin and installs WinPcmFork on the default output. An approved uninstall cleans up both generations. A matching setup skips the service restart. If `session.status.fullAudioRebindRequired` becomes true, sign out when safe. A new routed login follows the changed output. Reattaching keeps the current route.
 
 After confirmed sign-out only, persistent silence can trigger recovery of Windows Audio and active dependents. Unconfirmed sign-out, disabling recovery or passing `-SkipAudioCheck` allows measurement only.
 
-The standalone helper below emits one JSON line. `check` works without elevation. `repair` requires elevation and explicit restart approval. It checks the signal again and needs a separate authorization for each running dependent service. Use the second command only if `dependents` includes `LightingService` and its restart was approved. Omit `--allow-dependent` when there are no running dependents.
+For a manual test, use `probe` from the console. It plays a quiet tone and returns one JSON line. **Only use `recover` after verifying that all Full sessions have signed out.** The standalone WinPcmFork tool cannot check Full sessions. Recovery requires elevation and permission to restart audio. Repeat `--allow-dependent` for each approved name from `dependents`. The example assumes `LightingService` is the sole active dependent and approved. When there are none, omit the option.
 
 ```powershell
-.\out\ConsoleAudio.exe check
-.\out\ConsoleAudio.exe repair --allow-dependent LightingService
+.\out\Audio\WinPcmForkSetup.exe probe --json
+.\out\Audio\WinPcmForkSetup.exe recover --allow-dependent LightingService --json
 ```
 
 | Exit | `status` | Meaning |
@@ -31,15 +31,14 @@ The standalone helper below emits one JSON line. `check` works without elevation
 | 1 | `silent` | Two measurements with a probe signal and output rounding to zero at eight decimal places |
 | 2 / 3 | `muted` / `unknown` | Muted, volume zero or inconclusive. Restart skipped |
 | 4 | `approvalRequired` | Running dependents lack approval. No service stopped |
-| 6 | `deferred` | `repair` detected silence with Full present. No service stopped. Recheck after sign-out |
-| 5 / 64 | `error` / no output | Operation failed or arguments invalid |
+| 5 | `error` | Check `error` for the failed operation or service |
 
-`headlessSessionId` gives the detected headless session ID or 0 if none was detected. The CLI does not schedule background retries.
+The Host checks the Broker result and enumerates Windows stations immediately before recovery. If the old login remains, another headless station is present or enumeration fails, the Host reports `fullAudioStatus:"deferred"`. It never schedules a retry.
 
-Restarting Windows Audio briefly interrupts system playback and recording. Some apps may need reopening and ASUS lights may come back on. The helper stops only approved running dependents and attempts to restore them in reverse order. Verify `status`, `appPeak`, `outputPeak`, `restarted` and `restoreFailed`. Check any unresolved services in Windows Services. Recovery after sign-out cannot prevent recurrence at the next login.
+A restart interrupts playback and recording. Some apps may need reopening. WinPcmFork attempts to restore approved services in reverse order. Review `status`, `appPeak`, `outputPeak`, `endpoint`, `restarted` and `approvalRequired`. Check any failures in Windows Services.
 
 ## Launchers and build
 
 `Open Desktop.cmd` selects Full, `Connect Directly.cmd` requests login and `View Only Test.cmd` selects view-only with startup suppression. `Open.ps1 -Capture WGC -Hz 120 -ViewOnly` overrides preferences. `Play Audio.cmd` remains independent.
 
-Run `dotnet build AlongDesk.sln -c Release`, `dotnet run --project tests/Smoke -c Release` and `pwsh -File tests/Check-Diagnostics.ps1` from the repository root. `HeadlessSession\build.cmd` builds the native payload. `alongdesk-worker.exe --check-full-support` checks console eligibility and exports without starting a login. Live display, input, audio and sign-out require separate validation.
+Initialize `third_party/WinPcmFork` with `git submodule update --init --recursive`. Run `HeadlessSession\build.cmd --native-only` from the repository root with CMake 3.21+ and Visual Studio x64 tools. See [offline checks](docs/testing.md#offline-checks) and the [release guide](../docs/release.md).

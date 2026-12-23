@@ -6,6 +6,8 @@
 
 Run `alongdeskctl.exe diagnostic.check` for RDP connection evidence or `alongdeskctl.exe audioPlugin.status` for Full endpoint and routing state. The release contains `AlongDesk-环境诊断与修复.cmd` at its root. Its RDP repairs cannot supply missing Full exports. For Full, check `host.capabilities.fullSession`, the selected route and the trusted [release layout](release.md). Do not grant broad write access to `%ProgramData%\AlongDesk\FullRuns\Full-<guid>\`. SYSTEM and Administrators control the run files. The user can read and execute them and write to `logs\`. Treat any retained run directory as private.
 
+For WinPcmFork, `legacyInstalled:true` explains `ready:false` until the next routed login, reset or uninstall. A `full.audio_rebind_required` log entry marks a changed default output. When `session.status.fullAudioRebindRequired` is true, the default output changed. Save work and sign out of Full before a new routed login. Disconnecting and reattaching keeps the old device. See [plugin status and commands](interfaces.md#local-diagnostics-and-audio-plugin).
+
 The Host's `--watch-policy` process guards pending LSA changes. Do not edit or delete the recovery journal to force a retry. [Security boundaries](../SECURITY.md)
 
 Applies to AlongDesk 0.9.1 (protocol `0.9`). AlongDesk writes structured local metadata logs and provides `alongdeskctl diagnostic.export` with no telemetry or automatic upload.

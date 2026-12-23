@@ -7,6 +7,7 @@
 - `host.start`, `session.connect` and `computer.open` accept `route` (`rdp` or `full`). `sessionRoute` is the preference in settings and the effective route in status. `host.capabilities.sessionRoutes` lists choices. `fullSession` reports `installed`, `supported` and `automation`. A live Full login blocks `host.quit` with `full_session_active`.
 - `fullRefreshHz`, `fullCaptureMode`, `fullAudioMode`, `fullKeepAudio` and `fullRecoverAudioOnExit` belong to `settings.set`. `display.set.refreshHz` is a runtime request. `viewer.benchmark.fps` sets a test source up to 333 FPS. Full omits RDP and eco. `viewer.get` and `viewer.set` expose `relativeMouse`.
 - `transport` selects how to deliver input. On Full, `transport:"rdp"` returns `effectiveTransport:"sendInput"`. A login keeps its `sessionGeneration` across changes to `previewGeneration`. [Parameters and defaults](interfaces.md)
+- `session.status.fullAudioRebindRequired` describes the live WinPcmFork binding. `fullAudioStatus` reports the last exit check. `audioPlugin.status.legacyInstalled` retains the `legacy` alias.
 - Local probes are `diagnostic.check` and `audioPlugin.status`. `diagnostic.repair`, `diagnostic.restore`, `audioPlugin.reset` and `audioPlugin.uninstall` require an elevated local CLI and `confirm:true`.
 
 Applies to AlongDesk 0.9.1 (protocol `0.9`). Method and field names are designed so callers can tell which object an operation targets without redundant aliases.

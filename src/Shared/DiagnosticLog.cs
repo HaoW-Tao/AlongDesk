@@ -16,7 +16,7 @@ internal sealed class DiagnosticLog(string component, string? directory = null, 
     public static readonly DiagnosticLog Host = new("host"), Worker = new("worker"), Cli = new("cli");
     internal static readonly string[] Components = ["host", "worker", "cli"];
     private static readonly string[] Stages = ["accept", "read", "validate", "dispatch", "reply", "execute",
-        "startup", "shutdown", "event", "export", "input-method-helper", "input-method-maintenance", "full.cleanup", "full.handshake"];
+        "startup", "shutdown", "event", "export", "input-method-helper", "input-method-maintenance", "full.cleanup", "full.handshake", "full.audio_rebind_required"];
     private static readonly HashSet<string> Events = new(StringComparer.Ordinal)
     {
         "session.full_exit", "auth.save_failed", "auth.import_failed", "preview.dxgiFailed",

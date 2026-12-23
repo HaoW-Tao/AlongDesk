@@ -6,6 +6,8 @@
 
 Host 通过 `FullHost.dll` 的 `RunDesktopInDirectory` 启动临时 Broker。受保护的 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` 保存固定原生组件、Worker 路径和 `broker.json`。Broker 在新登录的默认桌面启动 `alongdesk-worker.exe --full-seat`。双方核对管道进程、会话编号和登录时间，Seat 负责显示握手、混音、人工输入与 Worker 批次回执，两类输入分别跟踪按下状态。预览由独立 Worker 通道承载。
 
+Host 和 Worker 从 `HeadlessSession/out/Audio` 加载 `WinPcmFork.dll`。AlongDesk 还会把此 DLL、`WinPcmForkSetup.exe`、`WinPcmForkEffect.dll` 放到受保护运行目录中的 Broker 旁。Broker 管理会话 0 接收端。附着后，即便音量不变，Host 也每秒查询一次 `WPF_GetStatus`，通过 `session.status.fullAudioRebindRequired` 反映当前绑定状态。恢复前，Host 核对注销结果并枚举 WTS 会话，再将获准的依赖服务交给 WinPcmFork。
+
 `--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
 
 通过 `settings.set` 保存 `sessionRoute`（`rdp` 或 `full`）、`fullRefreshHz`（60、120、144、240、333，默认 144）、`fullCaptureMode`（`auto`、`dxgi`、`dxgiSync`、`wgc`）、`fullAudioMode`（`relay` 或 `native`）、`fullKeepAudio`（默认 false）和 `fullRecoverAudioOnExit`（默认 true）。自动模式先尝试 DXGI，失败后使用 WGC。Full 在就绪时保存设置会立即应用 `desktopWidth`、`desktopHeight` 和 `fullRefreshHz`，未连接时用于下次登录。临时调整用 `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true}`，省略 `live` 则等下次连接。Windows 可能保留其他显示模式。`session.status.fullDisplay` 返回实际的 `width`、`height`、`refreshHz`、`originX`、`originY` 和 `orientation`。`fullAudioStatus` 返回上次退出时的测量状态。

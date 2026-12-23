@@ -7,6 +7,7 @@
 - `host.start`、`session.connect` 和 `computer.open` 接受 `route`（`rdp` 或 `full`）。`sessionRoute` 在设置中是首选路线，在状态中是实际路线。`host.capabilities.sessionRoutes` 列出选项。`fullSession` 返回 `installed`、`supported`、`automation`。Full 登录存活时 `host.quit` 返回 `full_session_active`。
 - `fullRefreshHz`、`fullCaptureMode`、`fullAudioMode`、`fullKeepAudio`、`fullRecoverAudioOnExit` 属于 `settings.set`。`display.set.refreshHz` 请求运行期刷新率。`viewer.benchmark.fps` 设置最高 333 FPS 的测试源，Full 排除 RDP 和省电档。`viewer.get` 与 `viewer.set` 提供 `relativeMouse`。
 - `transport` 选择输入传输方式。Full 下请求 `transport:"rdp"` 会返回 `effectiveTransport:"sendInput"`。`previewGeneration` 变化时，登录实例的 `sessionGeneration` 保持不变。见[参数与默认值](interfaces.zh-CN.md)。
+- `session.status.fullAudioRebindRequired` 反映当前 WinPcmFork 绑定，`fullAudioStatus` 表示上次退出检查结果。`audioPlugin.status.legacyInstalled` 保留别名 `legacy`。
 - 本机探针为 `diagnostic.check` 和 `audioPlugin.status`。`diagnostic.repair`、`diagnostic.restore`、`audioPlugin.reset` 和 `audioPlugin.uninstall` 需要本机管理员 CLI 和 `confirm:true`。
 
 适用 AlongDesk 0.9.1（协议 `0.9`）。命名的目标是让调用方仅凭名称即可判断操作对象与作用范围，避免同义别名。

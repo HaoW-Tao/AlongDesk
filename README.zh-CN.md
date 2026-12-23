@@ -13,7 +13,7 @@ AlongDesk 是运行在同一台 Windows 电脑上的伴随桌面，也是通用�
 | `rdp`（默认） | 兼容性最广，建议先试。本地空密码账户可直连。可用原生 RDP 画面或启用 GPU 共享纹理。 | `WTSEnableChildSessions` 与 RDP ActiveX 控件 |
 | `full`（可选） | 在支持的系统上使用高刷低延迟预览。需要 Windows 密码。可在线调整分辨率并请求 60、120、144、240 或 333 Hz，以 Windows 回读的实际模式为准。 | 实验接口 `EXPERIMENTAL_WTSCreateHeadlessSession` 创建独立无头交互会话，GPU 预览显示画面 |
 
-Full 在核显与独显之间自动协商适配器。默认的[跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md)为两个桌面分别提供混音器条目，Full 初始静音。确认注销后，Host 复查主桌面播放状态，持续静音时可自动恢复。切换耳机或音箱后，插件在下次启用路由连接时自动迁移并保留第三方音效。安装、迁移和恢复可能短暂中断播放与录音。选择 `fullAudioMode:"native"` 可跳过路由。
+Full 在核显与独显之间自动协商适配器。默认的 WinPcmFork [跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md)为两个桌面分别提供混音器条目，Full 初始静音。确认注销后，Host 复查主桌面播放状态，持续静音时可自动恢复。切换耳机或音箱后，插件在下次启用路由连接时自动迁移并保留第三方音效。安装、迁移和恢复可能短暂中断播放与录音。选择 `fullAudioMode:"native"` 可跳过路由。`session.status.fullAudioRebindRequired` 为 true 时，默认播放设备已切换。请保存工作并注销 Full，再启用路由新建登录。仅断开后重新附着会沿用原设备。
 
 ## 相比前代版本（v0.9.0）的演进
 
@@ -22,7 +22,7 @@ Full 在核显与独显之间自动协商适配器。默认的[跨会话音频�
 | 领域 | 0.9.1 的变化 |
 | --- | --- |
 | 预览 | `AlongDesk.Preview.dll` 提供 WGC、DXGI 和 DXGI 同步显示。子端上报显示器的 `AdapterLUID`，两端协商共同可用的显卡，共享失败时逐级回退。用 `viewer.benchmark` 实测帧率与延迟。RDP 新增省电模式和 FBR 控制，Full 可在线请求分辨率和 60～333 Hz 刷新率。部分驱动每次登录只提供一种模式，切换后请核对 `display.modeMatched` 和实际读数。 |
-| 音频 | Full 提供独立混音器条目，初始静音，确认注销后复查并按需恢复主桌面声音。切换默认设备后，下次启用路由时自动迁移插件，音频服务只需重启一次。用 `audioPlugin.*` 检查、重置或卸载。 |
+| 音频 | Full 提供独立混音器条目，初始静音，确认注销后复查并按需恢复主桌面声音。切换默认设备后，下次启用路由时自动迁移插件，音频服务只需重启一次。`audioPlugin.status` 用 `legacyInstalled:true` 标记旧插件，新建路由登录、重置或卸载时会清理旧版。 |
 | 输入 | `ViewportTransform` 将点击位置对齐等比居中画面或裁切区域。两条路线均支持五键（`left/right/middle/x1/x2`）和横向滚轮，覆盖宿主转发。按 Ctrl+Alt+M 切换 3D 视角相对鼠标，Esc 释放。 |
 | 连接恢复 | Host 按需创建 ActiveX，隔离运行期异常，冷启动遇到 516 时自动重试一次。看守进程保护临时 LSA 策略变更。可用双语非模态诊断面板、`diagnostic.check`、`diagnostic.repair`、`diagnostic.restore` 或随包的 `AlongDesk-环境诊断与修复.cmd` 排障。 |
 
@@ -95,9 +95,10 @@ Windows 电脑 · 同一用户账户 · 共用文件、用户配置与已安装�
 
 ## 从源码构建
 
-使用 Windows x64、PowerShell 7、稳定版 .NET SDK 10.0.x、Visual Studio C++ x64 工具和 Windows SDK 10.0.26100.0。在仓库根目录执行以下[构建与发布](docs/release.zh-CN.md)命令。
+使用 Windows x64、PowerShell 7、稳定版 .NET SDK 10.0.x、Visual Studio C++ x64 工具、Windows SDK 10.0.26100.0 和带 CTest 的 CMake 3.21 或更高版本。离线构建前先初始化固定版本的 `third_party/WinPcmFork` 子模块。在仓库根目录执行以下[构建与发布](docs/release.zh-CN.md)命令。
 
 ```powershell
+git submodule update --init --recursive
 .\native\build.cmd
 .\HeadlessSession\build.cmd --native-only
 dotnet build .\AlongDesk.sln -c Release

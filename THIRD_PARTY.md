@@ -12,6 +12,7 @@ The shared preview library and [Full module](HeadlessSession/THIRD_PARTY.md) use
 
 | Component | Source and usage | Terms / notices |
 | --- | --- | --- |
+| [WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) | Full audio relay, effect and setup | MIT License. See the [Full notices](HeadlessSession/THIRD_PARTY.md). |
 | `MSTSCLib.dll`, `AxMSTSCLib.dll` | RDP COM/ActiveX interop assemblies for the Windows RDP ActiveX control (`mstscax.dll`) | Generated COM/ActiveX interop wrappers; `mstscax.dll` itself is supplied by Windows. |
 | `AlongDesk.UIAutomation.Interop.dll` | Generated from the Windows `UIAutomationCore` type library (`EmbedInteropTypes`) | COM declarations only; `UIAutomationCore.dll` is supplied by Windows. |
 | `Microsoft.Windows.SDK.NET.dll` | `Microsoft.Windows.SDK.NET.Ref` **10.0.19041.57** (`net10.0-windows10.0.19041.0`) for Windows Graphics Capture | Covered by [Microsoft Windows SDK terms](https://aka.ms/WinSDKLicenseURL) and [licenses/Windows-SDK-terms.txt](licenses/Windows-SDK-terms.txt). |

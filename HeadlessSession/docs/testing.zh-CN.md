@@ -6,9 +6,11 @@
 
 ## 主桌面声音
 
-`build.cmd` 还会执行 `tests\AudioPolicy.cpp`，用模拟数据测试峰值判定、设备切换、依赖变化和服务停止失败。托管测试覆盖 `-SkipAudioCheck`、JSON 解析和禁止重复重启。这些用例不播放声音，不操作服务。
+`HeadlessSession\build.cmd --native-only` 执行转播队列测试及 `out\WinPcmForkBuild` 下的三项 CTest。`WinPcmForkTests`、`WinPcmForkRouterTests` 和 `WinPcmForkSetupTests` 离线验证引擎、路由、安装和主桌面恢复。Smoke 用模拟数据核对原生状态布局、两种旧 CLSID、第三方音效顺序、JSON 响应及恢复条件。这些测试不播放声音，也不操作服务。
 
-[真实输出检查](../README.zh-CN.md#主桌面声音)可在登录前、会话运行中、结束后分别执行 `out\ConsoleAudio.exe check`，核对默认设备、静音、音量、测试音和输出峰值。自动恢复后，还应核对每个受影响服务的运行状态并重新检测。实际外放和灯效需单独确认，不能只看退出码。
+[真实输出检查](../README.zh-CN.md#主桌面声音)可在主桌面执行 `out\Audio\WinPcmForkSetup.exe probe --json`，核对端点、音量和峰值。切换设备后检查 `session.status.fullAudioRebindRequired`，再新建登录验证迁移。恢复服务前须确认注销，之后核对受影响的服务和实际播放。
+
+以下测量早于 WinPcmFork 迁移。当前构建需单独进行实机验证。
 
 ## 实机音频记录
 
@@ -37,7 +39,7 @@
 
 主桌面的普通共享流和 RAW 共享流持续产生 510 Hz 与 870 Hz 标记。从切换后 650 毫秒到请求结束前 200 毫秒，主桌面设备回环的 259 组稳定样本均未检出这两个标记。参考幅度为 0.00075，检出阈值为 0.0001。第二、三轮中，独立的[会话 0 设备回环](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)也失去了这两个标记，同时能检出自身的 1730 Hz 对照音，以及 Full 播放时的 1290 Hz 标记。没有保存录音。
 
-第二轮在微软 USB Audio、Realtek 和 NVIDIA 三类驱动的四个输出上复现。第三轮中，[AudioStateMonitor](https://learn.microsoft.com/en-us/uwp/api/windows.media.audio.audiostatemonitor.soundlevel) 在主桌面报告 `Muted`，新开的媒体流也一样，第二桌面则报告 `Full`。恢复实验流音量、解除静音、退出通信衰减都没能改变为零的[系统策略增益](https://learn.microsoft.com/en-us/windows/win32/coreaudio/session-volume-controls)。设备峰值可能来自其他会话，不能单凭 `ConsoleAudio.exe check` 证明主桌面声音连续。
+第二轮在微软 USB Audio、Realtek 和 NVIDIA 三类驱动的四个输出上复现。第三轮中，[AudioStateMonitor](https://learn.microsoft.com/en-us/uwp/api/windows.media.audio.audiostatemonitor.soundlevel) 在主桌面报告 `Muted`，新开的媒体流也一样，第二桌面则报告 `Full`。恢复实验流音量、解除静音、退出通信衰减都没能改变为零的[系统策略增益](https://learn.microsoft.com/en-us/windows/win32/coreaudio/session-volume-controls)。设备峰值可能来自其他会话，不能单凭 `WinPcmForkSetup.exe probe --json` 证明主桌面声音连续。
 
 在此版本上，[Full 创建参数](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/ns-wtsapi32-experimental_headless_session_params)没有保留物理控制台本地音频归属的选项。预览端在创建返回后介入，已错过保持连续播放的时机。三轮都需要在**注销后**恢复 Windows Audio。验证隔离修复时，要让原有流贯穿登录、同时播放和退出，全程不重启服务。上述实验仅覆盖共享播放。
 

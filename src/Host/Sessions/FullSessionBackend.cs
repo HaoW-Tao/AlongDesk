@@ -39,6 +39,8 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
     public bool Active => Completion is { IsCompleted: false } || Current != null;
     public Task<BrokerResult>? Completion { get; private set; }
     public string? AudioStatus { get; private set; }
+    private volatile DesktopSpeaker? activeSpeaker;
+    public bool? AudioRebindRequired => activeSpeaker?.RebindRequired;
     private Channel<byte[]>? commands;
     private bool holding;
     internal event Action? ManualFailed;
@@ -117,7 +119,10 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         try
         {
             token.ThrowIfCancellationRequested();
-            speaker = DesktopSpeaker.StartAsync(root, _ => { }).GetAwaiter().GetResult();
+            activeSpeaker = speaker = DesktopSpeaker.StartAsync(root, stage =>
+            {
+                if (stage == "full.audio_rebind_required") DiagnosticLog.Host.Write(stage);
+            }).GetAwaiter().GetResult();
             FullLogin login;
             using (var defaults = new DisplayDefaults(settings))
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -161,7 +166,11 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
                     if (result.ExitCode != exit) result = result with { SignedOut = false, ExitCode = exit };
                 }
             }
-            finally { if (speaker != null) speaker.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            finally
+            {
+                activeSpeaker = null;
+                if (speaker != null) speaker.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
             if (result.Created || result.ExitCode is >= 33 and <= 36)
                 AudioStatus = ConsoleAudio.AfterExit(root, result, settings.FullRecoverAudioOnExit).GetAwaiter().GetResult();
         }

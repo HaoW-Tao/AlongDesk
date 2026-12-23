@@ -4,7 +4,7 @@
 
 `AlongDesk.Client` 是可直接引用的 .NET 10 Windows 类库（命名空间 `AlongDesk`），无需复制 Host、Worker 或命名管道代码。仓库提供源码，发行包 `sdk/` 目录包含编译好的 `AlongDesk.Client.dll`（未发布至 NuGet.org）。
 
-在 .NET 中调用 `await client.StartHostAsync(route: "full", connect: true, waitReady: true)`，已有 Host 时可用 `await client.ConnectAsync(route: "full")`。读取 `SessionStatus.SessionRoute` 和 `SessionGeneration`。Python 封装提供 `start_host(route="full", connect=True, waitReady=True)`、`connect(route="full")` 和 `open_computer("job-1", route="full")`。
+在 .NET 中调用 `await client.StartHostAsync(route: "full", connect: true, waitReady: true)`，已有 Host 时可用 `await client.ConnectAsync(route: "full")`。读取 `SessionStatus.SessionRoute` 和 `SessionGeneration`。Full 下，`FullAudioRebindRequired` 提示默认播放设备变化，`FullAudioStatus` 返回上次退出检查结果。两者均可为 null。Python 封装提供 `start_host(route="full", connect=True, waitReady=True)`、`connect(route="full")` 和 `open_computer("job-1", route="full")`。
 
 省略 `route` 沿用当前选择。`left/right/middle/x1/x2` 和横滚均使用截图像素，查看器等比黑边在图像外。Full 上请求 `transport:"rdp"` 时检查 `effectiveTransport:"sendInput"` 和 Seat 回执。人工使用 `viewer.set` 的 `relativeMouse:true` 相当于在聚焦预览上按 Ctrl+Alt+M，Esc 退出。
 

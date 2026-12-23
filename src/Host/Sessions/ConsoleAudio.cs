@@ -1,37 +1,37 @@
-using System.Diagnostics;
-
 namespace AlongDesk;
 
-static class ConsoleAudio
+internal static class ConsoleAudio
 {
-    internal static async Task<AudioReport?> Measure(string root,string[]? approved=null)
+    private static async Task<AudioReport> Measure(string root, string[]? approved)
+    {
+        string directory = File.Exists(Path.Combine(root, AudioSetup.FileName)) ? root : Path.Combine(root, "Audio");
+        List<string> arguments = [approved == null ? "probe" : "recover"];
+        foreach (string name in approved ?? [])
+        {
+            arguments.Add("--allow-dependent");
+            arguments.Add(name);
+        }
+        var (code, json) = await AudioSetup.RunAsync(directory, arguments.ToArray());
+        var report = AudioReport.Parse(json);
+        if (code != 1 && report.Status == "silent") throw new InvalidDataException("Inconsistent probe result.");
+        return report;
+    }
+
+    internal static Task<string> AfterExit(string root, BrokerResult result, bool recover) =>
+        AfterExit(result, recover, approved => Measure(root, approved), FullNative.CanRecoverConsoleAudio);
+
+    internal static async Task<string> AfterExit(BrokerResult result, bool recover,
+        Func<string[]?, Task<AudioReport>> measure, Func<uint, bool> canRecover)
     {
         try
         {
-            var start=new ProcessStartInfo(Path.Combine(root,"ConsoleAudio.exe")) {
-                UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, WorkingDirectory=root
-            };
-            start.ArgumentList.Add(approved==null?"check":"repair");
-            foreach(var name in approved??[]) {
-                start.ArgumentList.Add("--allow-dependent");
-                start.ArgumentList.Add(name);
-            }
-            using var process=Process.Start(start)!;
-            string json=(await process.StandardOutput.ReadToEndAsync()).Trim();
-            await process.WaitForExitAsync();
-            return AudioReport.Parse(json);
+            var report = await measure(null);
+            if (!result.AllowRecovery(recover) || !report.CanRepair) return report.Status;
+            // A disconnected Full station can still own console audio. Check WTS
+            // immediately before authorizing the host-agnostic recovery command.
+            if (!canRecover(result.SessionId)) return "deferred";
+            return (await measure(report.Dependents)).Status;
         }
-        catch(Exception) {
-            return null;
-        }
-    }
-
-
-    internal static async Task<string> AfterExit(string root, BrokerResult result, bool recover)
-    {
-        var report = await Measure(root);
-        if (result.AllowRecovery(recover) && report?.CanRepair == true)
-            report = await Measure(root, report.Dependents);
-        return report?.Status ?? "unknown";
+        catch (Exception) { return "unknown"; }
     }
 }

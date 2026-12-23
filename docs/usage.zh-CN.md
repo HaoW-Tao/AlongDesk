@@ -77,6 +77,10 @@ RDP 路线日常先选 WGC。希望降低提交延迟可试「DXGI · 低延迟�
 
 ## 3. 声音开关与重新连接
 
+**Full** 的 [WinPcmFork 混音器](../HeadlessSession/docs/audio-relay.zh-CN.md)默认静音。在第二桌面解除 **AlongDesk · Full** 的静音即可听到其中应用的声音。`session.status.fullAudioRebindRequired` 为 true 时，默认播放设备已切换。请保存工作并注销 Full，再启用路由新建登录。仅断开后重新附着会沿用原设备。
+
+**RDP** 使用下方的声音重定向设置。
+
 子桌面音频通过主桌面默认播放设备输出，不启用麦克风，也不改动系统主音量。未开启 `enableAudioTap` 时，连接状态下修改声音设置会提示「声音设置待重连」：
 
 1. 暂停正在执行的自动化，保存应用内的工作。

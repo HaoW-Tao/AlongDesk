@@ -26,7 +26,7 @@ Use `settings.set` to save `sessionRoute` (`rdp` or `full`), `fullRefreshHz` (60
 
 Full requires a Windows password (`full_password_required` for blank accounts). Both routes use `%LOCALAPPDATA%\AlongDesk\session-credential.dat`. If absent, Host imports a usable `HeadlessSession\Private\<SID>.dat` with current-user DPAPI and removes the migrated copy. New Full passwords are saved after the authenticated Seat handshake when requested.
 
-The standalone [console audio check](../HeadlessSession/README.md#main-desktop-audio) measures the main desktop. `headlessSessionId` identifies a detected headless station. `repair` returning `deferred` (exit 6) means to wait for actual sign-out before checking again. Worker `audio.status` and `audio.sample` use the default playback endpoint in the Worker's own session on either route. Check `available` before sampling.
+The [console audio check](../HeadlessSession/README.md#main-desktop-audio) uses WinPcmFork `probe --json`. Host recovery requires a confirmed sign-out and a fresh check for remaining Full stations. `fullAudioStatus:"deferred"` means that check did not clear recovery. The standalone helper has no session guard. Worker `audio.status` and `audio.sample` still use the default playback endpoint in the Worker's session on either route. Check `available` before sampling.
 
 ## Invocation and Pipe Transport
 
@@ -74,7 +74,9 @@ Local CLI commands include `diagnostic.check`, `diagnostic.repair` (`action`, `c
 
 On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin.
 
-`audioPlugin.status` returns `installed`, `ready`, `busy`, `defaultMatches`, `enhancementsEnabled`, `version` and `legacy` without making changes. `audioPlugin.reset` reinstalls on the default output. `audioPlugin.uninstall` removes the plugin. Both require `{"confirm":true}` and return `busy` while routing. The script can specify a trusted `buildDirectory`, a `capacity` (default 1024) and `ifNeeded:true` to skip matching installations. These local commands reject `--host-session`.
+`audioPlugin.status` returns `installed`, `ready`, `busy`, `defaultMatches`, `enhancementsEnabled`, `version`, `legacy` and `legacyInstalled`. `installed` describes WinPcmFork. Its installation record uses version 1. Without a current installation, `version` and `defaultMatches` are null. Either WindowsSessionAudio or AlongDeskAudio sets both legacy flags to true and forces `ready:false`.
+
+`audioPlugin.reset` installs or migrates WinPcmFork to the default output. `audioPlugin.uninstall` removes it. Both clean up legacy installations first, require an elevated local CLI with `{"confirm":true}`, return `busy` while routing and report `installed` on success. An optional `buildDirectory` selects a trusted audio payload. The installer compares source hashes and skips unchanged setups, including requests with `ifNeeded:true`. A positive `capacity` remains accepted for older callers. WinPcmFork fixes the table at 1,024 entries. These local commands reject `--host-session`.
 
 `alongdeskctl diagnostic.export --params '{"outputPath":"C:\\Temp\\AlongDesk.diagnostic.zip"}'` writes a redacted offline diagnostic bundle without requiring a running Host (parent directory must exist, existing files are never overwritten, `--host-session` is not accepted). See [Diagnostics and Redaction](diagnostics.md).
 
@@ -131,6 +133,7 @@ Key `session.status` fields:
 | `startupPolicy` / `appliedStartupPolicy` | Configured policy (`normal` / `suppress`) for future new sessions vs. policy applied to this session (`null` when reconnecting) |
 | `viewOnly` | Whether manual keyboard/mouse forwarding in the viewer window is blocked (does not block Workers) |
 | `redirectAudio` / `enableAudioTap` | Speaker playback toggle and silent loopback tap toggle (once `enableAudioTap` is active after reconnect, toggling `redirectAudio` mutes/unmutes `AlongDesk.exe` live) |
+| `fullAudioRebindRequired` | `true` when WinPcmFork needs a new routed login to follow the default output, `false` while bound to the default, `null` when unavailable |
 | `appliedRedirectAudio` / `audioReconnectRequired` | Active connection audio state and whether reconnect is needed |
 | `enableFrameBufferRedirection` / `frameBufferRedirection` | Saved preference and [FBR status for this connection](#rdp-frame-buffer-redirection) |
 | `enableFrameStream` / `inputMethodPolicy` | Whether WGC shared-memory streaming is allowed and default IME policy for new child sessions (default `"preserve"`) |

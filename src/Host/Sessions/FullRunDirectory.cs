@@ -7,8 +7,8 @@ namespace AlongDesk;
 
 internal sealed class FullRunDirectory : IDisposable
 {
-    internal static readonly string[] Files = ["FullBroker.exe", "FullHost.dll", "ConsoleAudio.exe",
-        @"Audio\SessionAudio.dll", @"Audio\SessionSetup.exe", @"Audio\SessionEffect.dll"];
+    internal static readonly string[] Files = ["FullBroker.exe", "FullHost.dll",
+        @"Audio\WinPcmFork.dll", @"Audio\WinPcmForkSetup.exe", @"Audio\WinPcmForkEffect.dll"];
     internal static readonly string Source = FullNative.Source;
     public static bool Installed => Files.All(f => File.Exists(Path.Combine(Source, f)));
     public string Root { get; }
