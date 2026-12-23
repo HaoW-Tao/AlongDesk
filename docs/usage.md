@@ -2,6 +2,8 @@
 
 **English** · [简体中文](usage.zh-CN.md) · [README](../README.md) · [Host & CLI Reference](interfaces.md) · [Input & IME](input.md) · [Agent Runbook](../SKILL.md)
 
+For an explicit login use `session.connect` with `{"route":"rdp"}` or `{"route":"full"}`. On Full, `transport:"rdp"` returns a Seat receipt with `effectiveTransport:"sendInput"`. Buttons are `left/right/middle/x1/x2` and horizontal scrolling uses `horizontal:true`. The manual toggle is also available through `viewer.set {"relativeMouse":true}`.
+
 ### Manual mouse control
 
 On a focused GPU preview, use **Relative mouse** or **Ctrl+Alt+M** after the first frame. Enable GPU preview on RDP first. The Host hides and confines the local pointer and sends unscaled relative mouse motion to the child. Press **Esc** or repeat the shortcut to restore the cursor. Losing focus, hiding, locking, changing to ghost or view-only, resuming automation, and losing the preview or input connection also release capture. Capture defaults to off. Games that reject synthetic input may ignore it.
@@ -10,7 +12,7 @@ Smart sizing fits the whole desktop or crop without stretching. Bars ignore new 
 
 Applies to AlongDesk 0.9.1.
 
-`AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
+`AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full uses the shared DPAPI credential, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
 
 ## 1. Extract and Launch
 
@@ -19,7 +21,7 @@ Extract `AlongDesk-0.9.1-win-x64.zip` into its own folder on Windows 10 or Windo
 Right-click `AlongDesk.exe` on your main desktop and choose **Run as administrator** (or run `alongdeskctl.exe host.start` when invoking from a restricted terminal so the Host starts on `WinSta0\Default`). Opening the Host displays the management window without connecting automatically.
 
 When clicking **Connect desktop**:
-- **Passwordless local accounts** connect directly (temporarily permitting local blank-password sign-in during session creation and restoring the policy right after).
+- **Passwordless local accounts** connect directly on RDP only (temporarily permitting local blank-password sign-in during session creation and restoring the policy right after).
 - **Password-protected local accounts or Microsoft Account + Windows Hello PIN** enable password sign-in compatibility on first connection (without affecting daily PIN sign-in) and prompt once for your account password. By default, the password is encrypted locally via Windows DPAPI so subsequent UI or CLI/MCP connections sign in without prompting; you can clear the saved credential anytime at the bottom of **Settings**.
 
 Settings, temporary captures, isolated app profiles, and logs live under `%LOCALAPPDATA%\AlongDesk`. If an instance is already running, restore it from the system tray rather than launching a second copy.
@@ -62,9 +64,9 @@ For manual control, activate the viewer and click inside the desktop with **View
 
 Connect and choose **Compare previews** on the normal viewer toolbar. Select a scrolling source at 60, 120, 144, 240 or 333 FPS and click **Run comparison**. Use an idle child desktop without automation, manual takeover or focus-sensitive work. The test temporarily enables view-only and draws a pattern for about 20 seconds. Keep the viewer still, unobstructed, uncropped and smart-sized. Click **Stop test** or hide the viewer to cancel.
 
-↑ marks the highest visible FPS and ↓ the lowest P95 latency. Both comparisons include every valid mode, including eco, and mark all ties. No mode is preselected. Hover over a result for source, RDP graphics input and server skip rates. CPU and GPU include other workloads. The viewer requests that the display stay awake during the test. If the main desktop stops updating or sampling is obstructed or interrupted, retry with the screen on. The original mode returns after testing. Select a valid row and click **Apply selected mode** to save it. Eco also enables view-only and can affect foreground focus. Repeat at your usual viewer size.
+↑ marks the highest visible FPS and ↓ the lowest P95 latency. Both comparisons mark ties across all valid rows. RDP includes native and eco modes. Full compares WGC, DXGI and synchronized DXGI. No mode is preselected. Hover over a result for the source rate. RDP can also report graphics input and server skip rates. CPU and GPU include other workloads. The viewer requests that the display stay awake during the test. If the main desktop stops updating or sampling is obstructed or interrupted, retry with the screen on. The original mode returns after testing. Select a valid row and click **Apply selected mode** to save it. Eco also enables view-only and can affect foreground focus. Repeat at your usual viewer size.
 
-The test uses this connection without changing its frame interval or FBR. If everything is near 30 FPS, check the child display Hz in the results. To compare a different interval or FBR setting, save it, disconnect and reconnect to the same desktop before rerunning. See [measurements and limits](rdp-child-session.md).
+On RDP, the test leaves the connection frame interval and FBR unchanged. If everything is near 30 FPS, check the child display Hz in the results. To compare a different interval or FBR setting, save it, disconnect and reconnect to the same desktop before rerunning. See [measurements and limits](rdp-child-session.md).
 
 ### GPU shared texture preview
 
@@ -107,11 +109,11 @@ Because both sessions share the same Windows user account and filesystem, applic
 
 | Action | Behavior |
 | --- | --- |
-| **Hide window** / `×` / Minimize | Hides the viewer to the system tray while keeping the session connected and apps/automation running |
+| **Hide window** / Minimize | Hides the viewer to the system tray while keeping the session connected and apps/automation running |
 | **Disconnect (keep apps)** | Closes the display connection and stops the AlongDesk Worker; open child-session apps keep running |
 | **End child desktop** | Signs out the child session and closes all child apps (save work first) |
-| **Exit AlongDesk…** | Prompts whether to end the child desktop and exit, or keep child apps and close only the Host |
-| CLI `host.quit` | Disconnects and exits the Host without signing out the child session (call `session.logoff` before `host.quit` for full teardown) |
+| **Exit AlongDesk…** | RDP can keep apps running after Host exit. Closing the window on Full offers hide and keep the desktop, or sign out and exit. |
+| CLI `host.quit` | RDP disconnects and exits. A live Full login returns `full_session_active`. Use `session.logoff` only when ready to close every companion app. |
 
 Double-click the tray icon or choose **Show window** to bring the viewer back. Keep the session connected (hidden or in `pip`/`ghost` mode) rather than disconnected while GUI automation is running.
 
@@ -149,7 +151,7 @@ Read `childSessionId` dynamically from `session.status` rather than hard-coding 
 
 ## 7. Startup Suppression and Troubleshooting
 
-Enabling **Skip login startup apps when creating a new child desktop** temporarily disables enabled `Run` and Startup folder items before creating a fresh child session, then restores them in the background 90 seconds after ready (or call `startup.restore` to restore immediately). Reconnecting to an existing child session skips this step.
+Enabling **Skip login startup apps when creating a new child desktop** temporarily disables enabled `Run` and Startup folder items before creating a fresh child session, then restores them in the background after readiness (90 seconds on RDP, 45 on Full) (or call `startup.restore` to restore immediately). Reconnecting to an existing child session skips this step.
 
 - **Already running prompt**: restore the existing Host from the system tray.
 - **Clicks do not enter the child desktop**: pause any active Worker and uncheck **View only**.

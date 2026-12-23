@@ -2,9 +2,13 @@
 
 **English** · [简体中文](THIRD_PARTY.zh-CN.md) · [README](README.md)
 
+## Component layout
+
+The stable .NET SDK 10.0.x build places a single desktop runtime in `runtime/`. Host and Worker load the same `AlongDesk.Preview.dll`. Full native programs and audio components ship under `HeadlessSession/out/`. The root `AlongDesk-环境诊断与修复.cmd` contains the project's diagnostic script and uses local PowerShell. Preserve the notices in both `licenses/` directories. The [release guide](docs/release.md) lists files. [Security](SECURITY.md) describes the Full run directory DACL and LSA policy watcher.
+
 Project-authored source code, scripts, and documentation are licensed under **GPL-3.0-only**, copyright 2026 HaoW-Tao and AlongDesk contributors. See [LICENSE](LICENSE) and [COPYRIGHT](COPYRIGHT). The project license does not relicense Microsoft components.
 
-The RDP preview library and [Full module](HeadlessSession/THIRD_PARTY.md) use C++/WinRT and statically linked MSVC runtime code.
+The shared preview library and [Full module](HeadlessSession/THIRD_PARTY.md) use C++/WinRT and statically linked MSVC runtime code.
 
 | Component | Source and usage | Terms / notices |
 | --- | --- | --- |

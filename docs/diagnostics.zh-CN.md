@@ -2,6 +2,12 @@
 
 [English](diagnostics.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Host 与命令行接口](interfaces.zh-CN.md)
 
+## 按路线选择检查
+
+用 `alongdeskctl.exe diagnostic.check` 查看 RDP 连接证据，用 `alongdeskctl.exe audioPlugin.status` 检查 Full 音频端点与路由状态。发行包根目录有 `AlongDesk-环境诊断与修复.cmd`。RDP 修复无法补齐缺失的 Full 系统导出。Full 请检查 `host.capabilities.fullSession`、当前路线和可信的[发行包结构](release.zh-CN.md)。请勿放宽 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>\` 的写权限。SYSTEM 和 Administrators 控制运行文件，用户可读取、执行并写入 `logs\`。保留的运行目录应当保密。
+
+Host 的 `--watch-policy` 进程看守待恢复的 LSA 变更。请勿为强制重试而编辑或删除恢复日志。见[安全边界](../SECURITY.zh-CN.md)。
+
 适用 AlongDesk 0.9.1（协议 `0.9`）。AlongDesk 在本地记录结构化元数据日志，并提供 `alongdeskctl diagnostic.export` 离线打包工具，无遥测采集或自动上传。
 
 ## 本地日志结构
@@ -35,7 +41,7 @@
 
 - 可恢复禁用的远程桌面及辅助服务为手动启动，启动停止的 TermService，启用子会话，恢复系统服务 DLL 路径，重新注册 mstscax.dll，移除 hosts 中错误的 localhost 映射。启动服务可能恢复已允许的普通远程桌面监听。服务路径和 hosts 修改前分别保存本机备份，请勿分享。
 - 系统文件缺失或复测仍失败时可选用 SFC 检查四个相关文件，服务缺失时可选择完整系统文件扫描。SFC 修复无法由脚本撤销。
-- [PowerShell 源码](../scripts/AlongDesk-Diagnostics.ps1) 在 64 位 Windows PowerShell 5.1 或 PowerShell 7 下默认只读。管理员模式使用 -Repair 进入修复，加 -WhatIf 预演。-Minutes 设置回查范围（1 至 240，默认 30）。-OutputDirectory 默认脚本目录，写入失败依次尝试桌面及 TEMP。-RestoreChildDisabled 用于退出子会话后撤销此前的启用操作。源码目录 CMD 需要同目录 PS1。
+- 仓库脚本 `scripts/AlongDesk-Diagnostics.ps1` 在 64 位 Windows PowerShell 5.1 或 PowerShell 7 下默认只读。管理员模式使用 -Repair 进入修复，加 -WhatIf 预演。-Minutes 设置回查范围（1 至 240，默认 30）。-OutputDirectory 默认脚本目录，写入失败依次尝试桌面及 TEMP。-RestoreChildDisabled 用于退出子会话后撤销此前的启用操作。源码目录 CMD 需要同目录 PS1。
 
 ## 连接诊断
 

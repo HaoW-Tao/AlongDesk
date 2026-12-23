@@ -22,7 +22,7 @@ Use `settings.set` to save `sessionRoute` (`rdp` or `full`), `fullRefreshHz` (60
 
 Full requires a Windows password (`full_password_required` for blank accounts). Both routes use `%LOCALAPPDATA%\AlongDesk\session-credential.dat`. If absent, Host imports a usable `HeadlessSession\Private\<SID>.dat` with current-user DPAPI and removes the migrated copy. New Full passwords are saved after the authenticated Seat handshake when requested.
 
-The standalone [console audio check](../HeadlessSession/README.md#main-desktop-audio) measures the main desktop. `headlessSessionId` identifies a detected headless station. `repair` returning `deferred` (exit 6) means to wait for actual sign-out before checking again. Worker `audio.status` and `audio.sample` refer to the RDP child.
+The standalone [console audio check](../HeadlessSession/README.md#main-desktop-audio) measures the main desktop. `headlessSessionId` identifies a detected headless station. `repair` returning `deferred` (exit 6) means to wait for actual sign-out before checking again. Worker `audio.status` and `audio.sample` use the default playback endpoint in the Worker's own session on either route. Check `available` before sampling.
 
 ## Invocation and Pipe Transport
 
@@ -64,7 +64,7 @@ Error response:
 
 Do not open a managed task against a child session already driven by `AlongDeskClient`, `worker.bridge`, or classic MCP toolsets.
 
-### Local Diagnostic Bundle
+### Local diagnostics and audio plugin
 
 Local CLI commands include `diagnostic.check`, `diagnostic.repair` (`action`, `confirm:true`, plus `mode` for Classic) and `diagnostic.restore` (`confirm:true`). Repairs and restoration require elevation. See [Connection diagnosis](diagnostics.md). During shutdown queued requests may return `host_stopping`. A closed pipe returns `host_not_running`. Verify any pending launch before retrying.
 
@@ -83,18 +83,18 @@ On the next routed Full connection, AlongDesk moves its effect to the current de
 | Method | Parameters | Behavior |
 | --- | --- | --- |
 | `session.status` | `{}` | Host instance, main/child session IDs, connection & ready state, viewer state, display size, and startup restoration status |
-| `host.start` | `{"connect":false,"hidden":true,"waitReady":false}` | CLI-local command: checks or launches `AlongDesk.exe` onto `WinSta0\Default` via an interactive scheduled task (escaping isolated desktops and Job Objects) |
+| `host.start` | `{"route":"full","connect":false,"hidden":true,"waitReady":false}` | CLI-local command: checks or launches `AlongDesk.exe` onto `WinSta0\Default` via an interactive scheduled task (escaping isolated desktops and Job Objects) |
 | `worker.bridge` | `--allow-any-exe` / `--default-transport` / `--input-method` | CLI persistent stdio JSON-RPC bridge connecting Python/non-.NET callers to the Worker direct pipe |
 | `inputMethod.list` | `{"sessionId":42}` | Lists keyboard layouts, TSF text services, and the active profile in the child session |
 | `inputMethod.set` | `sessionId,id[,locked:true,scope:"session"\|"worker",clear:false]` | Activates or locks an input method (`"plainLayout"` loads US English on demand; `"none"` or `clear: true` unlocks) without pausing the Worker (requires no held inputs) |
 | `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, relativeMouse, summonToCurrentDesktop` | Queries or switches viewer mode, transparent click-through HUD, region cropping, and human takeover |
 | `viewer.benchmark` | `fps?, modes?` | [Compare previews](#viewer-benchmark) on a visible, idle session. Allow 75 seconds for the CLI call. |
 | `profile.list` / `profile.delete` | `{"name":"..."}` | Lists or deletes isolated per-app profile directories created via `profileName` |
-| `session.connect` | `[route, password, remember:true, prompt:true, clearSavedPassword:false]` | Creates or reconnects the child session (supports blank-password accounts, DPAPI-saved credentials, and Microsoft accounts) |
+| `session.connect` | `[route, password, remember:true, prompt:true, clearSavedPassword:false]` | Creates or reconnects the child session (blank local passwords on RDP only, DPAPI-saved credentials, and Microsoft accounts) |
 | `settings.get` | `{}` | Current settings, config path, load errors, and applied startup policy |
 | `settings.set` | See below | Persists settings (`startupPolicy` applies to subsequent newly created child sessions) |
 | `session.disconnect` | `{"sessionId":42}` | Disconnects the viewer transport while leaving child-session programs running. Pass `{}` to cancel an attempt before a child ID is available. |
-| `session.logoff` | `{"sessionId":42}` | Logs off the child session and closes all programs inside it |
+| `session.logoff` | `{"sessionId":42}` | Closes all programs in the session. Include `sessionGeneration` from `session.status` to reject a reused session ID |
 | `process.launch` | See below (optional `captureOutput:true`, `waitSeconds:1..45` to capture decoded `stdout`/`stderr`, `outputTruncated`, and `streamsComplete`) | Launches an executable in the child session and returns initial process identity, status, and optional output |
 | `process.get` / `process.wait` | `processToken`; `wait` accepts `timeoutSeconds:1..90` | Queries or waits on a Host-tracked process without killing it on timeout |
 | `worker.status` | `{}` | Active registered Worker, owning client, pause state, and `ownerAlive` |
@@ -102,7 +102,7 @@ On the next routed Full connection, AlongDesk moves its effect to the current de
 | `application.list` | `{"sessionId":42}` | Snapshot of current-user child-session applications grouped by executable path (works while disconnected) |
 | `application.terminate` | `{"sessionId":42,"application":<groupFromList>}` | Verifies process identity and terminates the selected child-session app group without touching main-desktop processes |
 | `startup.restore` | `{}` | Restores suppressed login startup entries early or retries pending recovery (`busy` during initialization) |
-| `host.quit` | `{}` | Disconnects RDP and exits. Refused while Full is active |
+| `host.quit` | `{}` | Disconnects RDP and exits. Returns `full_session_active` while Full is active |
 
 Note: `42` is an example ID; disconnect, logoff, launch, and IME calls must pass the current `childSessionId` (`session_changed` on mismatch).
 
@@ -132,7 +132,7 @@ Key `session.status` fields:
 | `enableFrameStream` / `inputMethodPolicy` | Whether WGC shared-memory streaming is allowed and default IME policy for new child sessions (default `"preserve"`) |
 | `language` | Host UI language (`zh-CN` or `en`) |
 | `connectTimeoutSeconds` / `connectionStartedAt` / `connectionTimedOut` | Connection reminder threshold (`5..300` s, default `60`) and current timer state |
-| `startupRestoreDue` / `startupSettling` | Scheduled UTC restoration time (90 s after `ready`) and whether suppressed startup entries are pending restoration |
+| `startupRestoreDue` / `startupSettling` | Scheduled UTC restoration time (90 s after `ready` on RDP, 45 s on Full) and whether suppressed startup entries are pending restoration |
 | `settingsError` / `lastError` / `recoveryError` | Settings load error, latest runtime error, and startup restoration error |
 | `latestEvent` | Latest state event sequence number |
 
@@ -170,6 +170,12 @@ Pass any subset of fields to `settings.set` (omitted fields keep their current v
 
 ```json
 {
+  "sessionRoute": "rdp",
+  "fullRefreshHz": 144,
+  "fullCaptureMode": "auto",
+  "fullAudioMode": "relay",
+  "fullKeepAudio": false,
+  "fullRecoverAudioOnExit": true,
   "startupPolicy": "normal",
   "viewOnly": false,
   "connectTimeoutSeconds": 60,
@@ -228,7 +234,7 @@ The report includes the target rate, child Hz, connection preferences and both s
 
 Switch live with `settings.set {"gpuPreview":true,"gpuPreviewMode":"eco","viewOnly":true}`. Select `wgc` (default), `dxgi` (immediate), `dxgiSync` (synchronized) or `eco` (view-only WGC power saving). Only `eco` requests a native graphics pause, with view-only enabled, no Worker, no takeover and all input released. The child can lose focus and preview can slow down. Leaving this state requests a resume.
 
-`settings.get`, `settings.set` and `session.status` return `result.preview`. Inspect `gpuRequested`, `gpuPreviewMode`, `path` (`rdp`, `gpu` or `none`), `activeMode` (null before the first frame and on RDP), `starting`, `fallback` and `inputReleased`. The `rdpPauseRequested` field records the request only. Measure RDP output to confirm suppression. On RDP, DXGI errors trigger a WGC attempt. Hiding stops capture. GPU preview supports ghost, crop and 1:1 sizing. Events include `preview.started`, `preview.dxgiFailed` and `preview.fallback`.
+`settings.get`, `settings.set` and `session.status` return `result.preview`. Inspect `gpuRequested`, `gpuPreviewMode`, `path` (`rdp`, `gpu` or `none`), `activeMode` (null before the first frame and on native RDP), `starting`, `fallback` and `inputReleased`. The `rdpPauseRequested` field records the request only. Measure RDP output to confirm suppression. On RDP, DXGI errors trigger a WGC attempt. Hiding stops capture. GPU preview supports ghost, crop and 1:1 sizing. Events include `preview.started`, `preview.dxgiFailed` and `preview.fallback`.
 
 `presentedFrames` counts submissions for this GPU viewer. `refreshHz` reports the child display frequency. Measure distinct visible frames separately. `rdpFrameIntervalMs` is the preference. `interval` includes `state` (idle/default/requested/fallback), `requested`, `held` for pending restoration and `error`. See [measurements](rdp-child-session.md).
 
@@ -242,7 +248,7 @@ On this build, check for `result.frameBufferRedirection` in `session.status` bef
 | `{"enableFrameBufferRedirection":true}` | Ask the RDP control to enable redirection. |
 | `{"enableFrameBufferRedirection":false}` | Explicitly request that the control disable it. |
 
-`settings.get` and `settings.set` return the preference under `result.settings.enableFrameBufferRedirection`. In `session.status` it appears directly under `result`. All three return a `result.frameBufferRedirection` object. The Host also includes it in `host.capabilities` under `session` and in the `transport.connected` event data. Check again at `ready` for the final readback.
+`settings.get` and `settings.set` return the preference under `result.settings.enableFrameBufferRedirection`. In `session.status` it appears as `result.enableFrameBufferRedirection`. All three return a `result.frameBufferRedirection` object. The Host also includes it in `host.capabilities` under `session` and in the `transport.connected` event data. Check again at `ready` for the final readback.
 
 ```json
 {"state":"verified","requested":true,"applied":true,"reconnectRequired":true}

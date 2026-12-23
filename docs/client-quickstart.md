@@ -2,11 +2,13 @@
 
 **English** · [简体中文](client-quickstart.zh-CN.md) · [README](../README.md) · [Worker Interface](executor-interface.md) · [Input & IME](input.md) · [Agent Runbook](../SKILL.md)
 
-The .NET pointer helpers accept `button: "x1"` or `"x2"`. `ScrollAsync` takes `horizontal: true`. `MoveRelativeAsync` accepts an explicit transport. Python bridge helpers `click` and `scroll` accept the same button names and axis. Invoke `SetRelativeMouseAsync` or Python `set_relative_mouse` only for requested human control.
-
 `AlongDesk.Client` is a standalone .NET 10 Windows class library under the `AlongDesk` namespace. You can reference the source project or the packaged `sdk/AlongDesk.Client.dll` directly without copying Host, Worker, or named-pipe code. (Not published to NuGet.org.)
 
 In .NET use `await client.StartHostAsync(route: "full", connect: true, waitReady: true)` or `await client.ConnectAsync(route: "full")` on a running Host. Read `SessionStatus.SessionRoute` and `SessionGeneration`. The Python wrapper provides `start_host(route="full", connect=True, waitReady=True)`, `connect(route="full")` and `open_computer("job-1", route="full")`.
+
+Omit `route` to keep the current selection. Use capture pixels for `left/right/middle/x1/x2` and horizontal scrolling. Viewer black bars are outside the image. For `transport:"rdp"` on Full, read `effectiveTransport:"sendInput"` and the Seat receipt. Manual `viewer.set` with `relativeMouse:true` matches Ctrl+Alt+M on a focused preview. Esc exits.
+
+The .NET pointer helpers accept `button: "x1"` or `"x2"`. `ScrollAsync` takes `horizontal: true`. `MoveRelativeAsync` accepts an explicit transport. Python bridge helpers `click` and `scroll` accept the same button names and axis. Invoke `SetRelativeMouseAsync` or Python `set_relative_mouse` only for requested human control.
 
 `session.status.sessionRoute` reports the selected `rdp` (default) or `full` route. `host.start`, `session.connect` and `computer.open` accept an optional `route`. Omit it to keep the current route. `host.capabilities.fullSession` reports `installed`, `supported` (console and Windows exports) and `automation:true`. Check the route before launching automation. [Session routes](session-routes.md)
 
@@ -114,4 +116,4 @@ await client.InvokeElementAsync(button.ElementId);
 - `FindElementAsync` throws `element_not_found` on zero matches, `ambiguous_element` on multiple matches without `Index`, and `element_search_incomplete` if scan limits are hit.
 - `WaitForElementAsync` retries `element_not_found` for `1..90` seconds (default `15`) while failing fast on ambiguity.
 - Supported pattern actions cover `Invoke`, `Value` (`SetValue`, including option matching on `ComboBox`), `Toggle`, `SelectionItem` (`Select`), and `ExpandCollapse` (`element.expand` / `element.collapse` via `CallWorkerAsync`), without silent coordinate fallbacks.
-- Password controls mask `Name` and `Value` and reject pattern mutations (`password_element`). Element and capture handles reset after UIA mutations, window switches, or pause/resume—re-query before the next step.
+- Password controls mask `Name` and `Value` and reject pattern mutations (`password_element`). The `elementId` and capture handles reset after UIA mutations, window switches, or pause/resume—re-query before the next step.

@@ -1,83 +1,70 @@
 # AlongDesk
 
-**English** · [简体中文](README.zh-CN.md) · [Usage guide](docs/usage.md) · [Session routes and upgrades](docs/session-routes.md)
+**English** · [简体中文](README.zh-CN.md) · [Usage guide](docs/usage.md) · [Session routes](docs/session-routes.md)
 
-Both routes share GPU preview with aspect fitting, cropping and five-button input. Full can change resolution and refresh rate while connected. See [viewer controls](docs/usage.md) for horizontal scrolling and optional Ctrl+Alt+M mouse capture.
+AlongDesk gives you a companion desktop on the same Windows PC and a general-purpose **background Computer Use** runtime. Windows session isolation gives background apps their own cursor, keyboard state and foreground window. An agent can work through the CLI, Skill, MCP or SDK while you keep typing on the main desktop. The two sessions use the same installed software and files, so there is no VM image to maintain or second installation to manage. Watch in a window, picture-in-picture or a translucent click-through overlay, then pause and take over with a hotkey.
 
-AlongDesk 0.9.1 offers two ways to open a second desktop. **Connect desktop** uses the RDP child session by default, retaining 0.9.0 preferences, credentials and automation. Existing integrations can keep using `alongdeskctl.exe`, the SDK or MCP.
+## One Host, two session routes
 
-`AlongDesk.exe --full` selects [Full](HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
+`AlongDesk.exe` manages one companion login at a time. Both routes share settings, a per-user DPAPI credential store, the GPU preview engine, Worker, CLI, SDK, MCP tools and Computer Use protocol.
 
-Full [relays compatible shared playback](HeadlessSession/docs/audio-relay.md) from existing and new console apps. In the Windows volume mixer on each desktop, use **AlongDesk · 主桌面** or **AlongDesk · Full** for that desktop and the usual app entries for individual levels. Full starts muted as a group. The speaker master is shared. Setup and updates briefly restart Windows Audio. Use `Open.ps1 -KeepFullAudio` to start Full unmuted or `-NativeMainAudio` to skip routing.
+| Route | When to choose it | Windows mechanism |
+| --- | --- | --- |
+| `rdp` (default) | Start here for broad compatibility. Local accounts with a blank password can connect directly. Use the native RDP picture or enable GPU shared textures. | `WTSEnableChildSessions` and the RDP ActiveX control |
+| `full` (optional) | For high refresh and low latency on supported systems. Requires a Windows password. Request 60, 120, 144, 240 or 333 Hz and resize while connected. Check the actual mode Windows accepts. | Experimental `EXPERIMENTAL_WTSCreateHeadlessSession` and a GPU viewer |
 
-On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin.
+Full negotiates the display adapter across integrated and discrete GPUs. Its default [audio relay](HeadlessSession/docs/audio-relay.md) gives each desktop a mixer entry. Full starts muted. After confirmed sign-out, the Host checks console playback and can recover persistent silence. Switching headphones or speakers triggers automatic plugin migration on the next routed connection, preserving third-party effects. Installation, migration and recovery can briefly interrupt playback and recording. Choose `fullAudioMode:"native"` to skip the relay.
 
-## RDP preview options
-
-**Settings → RDP frame buffer redirection (FBR)** offers **System default**, **On** and **Off**. The default leaves the optional property untouched. Changes apply on the next connection. The status bar and [Host API](docs/interfaces.md) report control readback and fallback.
-
-**Toolbar → [Compare previews](docs/usage.md#compare-previews)** compares WGC and both DXGI modes on Full. On RDP it also tests the native viewer and view-only eco. In about 20 seconds it marks the highest visible FPS and lowest P95 latency. Choose any valid result to apply.
-
-**RDP GPU shared texture preview** defaults off. Full uses GPU preview automatically. Choose WGC, low-latency DXGI, synchronized DXGI or view-only WGC power saving. Power saving requests a pause in native graphics during unattended viewing without a Worker. On RDP a child helper handles side buttons, horizontal scrolling and relative motion on demand. A custom connection interval temporarily affects concurrent remote logins on the machine. See [measurements and limits](docs/rdp-child-session.md).
-
-Run `AlongDesk.exe --portable` to keep preferences separate and skip installation and on-demand task registration. `--preview-test` uses temporary test preferences. Builds share the single-instance lock and pipe. Check the active Host before switching builds.
-
-## RDP child sessions
-
-AlongDesk builds on Windows Child Sessions to create a second interactive desktop on the same PC and present it inside an ordinary window.
-
-Where it branches in the Windows architecture:
+## Where Windows isolates input
 
 ```text
-Hardware & Windows Kernel
-└── Same Windows User Account (shared filesystem, installed apps, user profile)
-    │
-    ├── Main Session (Session 1) ── bound to physical display, keyboard, and mouse
-    │   └── Default Desktop (WinSta0\Default)
-    │       └── Main desktop processes & windows (daily work; Win+Tab virtual desktops live here too)
-    │
-    └── Child Session ── AlongDesk branches here and renders inside a window on the main desktop
-        └── Independent Default Desktop (WinSta0\Default) ── own foreground focus, cursor, and keyboard layout
-            └── Child desktop processes & windows (background apps, scripts, and Computer Use automation)
+Windows PC · one user account · shared files, profile and installed apps
+├─ Main session · WinSta0\Default
+│  ├─ Your foreground apps and physical input
+│  └─ AlongDesk.exe · preview, settings and manual takeover
+└─ Companion session · rdp OR full · its own WinSta0\Default
+   ├─ Independent foreground window, cursor and keyboard layout
+   └─ Apps and alongdesk-worker.exe · observation and actions
 ```
 
-- **Compared with VMs or Windows Sandbox**: branching occurs below the OS and account layer—no system image to maintain, no reinstalling applications, and direct access to local files.
-- **Compared with `Win + Tab` virtual desktops or hidden desktops in the same session**: branching occurs at the Session layer, with its own session ID and input queue, so background clicks and keystrokes never steal your physical cursor or active window.
+This isolates interaction. The account still has access to its files and network. Use `profileName` or an isolated browser data directory for single-instance apps. See [security boundaries](SECURITY.md).
 
-Open the window at any time to view or take over manually, switch it to picture-in-picture or a click-through translucent overlay, or hide it to the system tray while background tasks continue running.
+## Background Computer Use
 
-## Universal Background Computer Use
+- **Observe** a selected window through UI Automation, or request a screenshot of a window or the whole companion desktop for custom canvases and games.
+- **Act** with control patterns, Unicode text, shortcuts, clicks and drags. Batch steps with waits and receiver checks, then inspect the receipt and observe again.
+- **Take over** with the toolbar or an optional global shortcut (default binding `Ctrl+Shift+Space`). The viewer blocks accidental input during automation. A task can temporarily lock a plain US keyboard layout.
 
-AlongDesk includes a complete Windows desktop perception and execution layer, enabling AI agents to operate arbitrary Windows software inside an isolated background desktop without external Computer Use plugins:
+## Preview and manual control
 
-- **Dual semantic and visual observation**: reads pruned UI Automation (UIA) control trees, focus state, and document text first (covering standard desktop apps as well as WebView2 / XAML interfaces) to avoid unnecessary screenshot overhead; provides per-window (WGC) and full child-desktop captures with multi-space coordinate mapping for custom canvases, games, the taskbar, and system tray.
-- **Cross-modal compound execution**: batches control actions, bulk Unicode typing, shortcuts, and coordinate clicks/drags into a single `steps` request, with in-batch waiting and automatic focus handoff for modal prompts and native Windows File Open/Save dialogs.
-- **Background isolation and instant takeover**: blocks accidental clicks in the viewer window and locks a plain US keyboard layout as needed during automation so IME popups do not intercept shortcuts, restoring original settings on completion; pause and take over manually at any time via the toolbar or hotkey.
+Smart sizing centers the desktop or crop without stretching. Switch between WGC, DXGI and synchronized DXGI. RDP also offers a native picture, view-only eco mode and an optional frame buffer redirection (FBR) setting for the next connection. [Compare previews](docs/usage.md#compare-previews) tests three Full modes or five RDP modes with an idle desktop and a visible viewer. Source rates up to 333 FPS are test requests, not measured throughput.
 
-## Getting Started
+Use five mouse buttons and both wheel axes. For 3D camera control, focus an interactive GPU preview after its first frame and press **Ctrl+Alt+M**. **Esc** releases the local cursor. Losing focus or resuming automation also exits capture. Games can reject synthetic input.
 
-1. Requirements: **Windows 10 or Windows 11 (x64)**. The release archive bundles the .NET 10 desktop runtime—extract `AlongDesk-0.9.1-win-x64.zip` completely and keep the `runtime` folder alongside the executables.
-2. Right-click `AlongDesk.exe` and select **Run as administrator** (or run `alongdeskctl.exe host.start` when launching from a restricted terminal or isolated desktop environment).
-3. Click **Connect desktop**. Passwordless local accounts connect immediately; accounts using a password or Windows Hello PIN prompt once for the Windows password on first connection (encrypted locally via Windows DPAPI by default for subsequent connections, and clearable anytime in Settings). The desktop is ready once the status reads **Ready**.
-4. Launch applications from the child desktop Start menu or **Launch app…** on the toolbar. To prevent login startup programs from launching again inside the child desktop, enable **Settings → Skip login startup apps when creating a new child desktop** before connecting.
+## Getting started
 
-## Session Controls
+1. On Windows 10 or 11 x64, extract `AlongDesk-0.9.1-win-x64.zip` completely. Keep the bundled .NET 10 `runtime/` beside the executables.
+2. Run `AlongDesk.exe` as administrator. Choose **Connect desktop** for the default route. `AlongDesk.exe --full` selects Full for this launch. Add `--connect` for automatic login.
+3. If prompted, enter your Windows password, distinct from your Hello PIN. Saving it is optional. At **Ready**, use **Launch app…** or the companion Start menu. [Usage and preferences](docs/usage.md)
 
-- **Hide window**: minimize to the system tray while keeping the display connected and applications/automation running; double-click the tray icon to reopen.
-- **Disconnect and keep apps**: close the display connection and stop the automation Worker while leaving open programs running in the child session.
-- **End the child desktop**: sign out of the child session and close all programs inside it (save your work first).
+## Session controls
 
-See the [Usage Guide](docs/usage.md) for resolution presets, PiP/ghost overlay modes, audio redirection, clipboard sharing, and input-method options.
+| Action | What remains running |
+| --- | --- |
+| Hide to tray | Apps and automation continue. Double-click the tray icon to return. |
+| Disconnect | Apps stay signed in. The automation Worker stops. Reconnect to resume viewing. |
+| End desktop | Signs out and closes all companion apps. Save work first. |
+| Exit Host | RDP can leave apps running. A live Full desktop offers hide or sign out and exit. `host.quit` returns `full_session_active` until Full ends. |
 
-If a connection fails, open [Diagnose and repair](docs/diagnostics.md) on the toolbar or tray. Run `alongdeskctl diagnostic.check` for a read-only check with the Host closed. Review sharing impact before any repair.
+## Diagnostics and repair
+
+After a failed connection open [Diagnose and repair](docs/diagnostics.md) from the toolbar or tray. With the Host closed, run `alongdeskctl.exe diagnostic.check` or `audioPlugin.status` for read-only results. Review sharing and audio impact before approving a repair. The archive includes `AlongDesk-环境诊断与修复.cmd` for standalone troubleshooting.
 
 ## Integration
 
-- **CLI & Agent Skill (`alongdeskctl.exe`)**: provide [SKILL.md](SKILL.md) (or `skills/alongdesk/`) from the package to any agent capable of running local commands (such as Claude Code, Codex, or Antigravity) to observe, act, and recover state across processes with zero extra setup. See [Managed Agent Protocol](docs/computer-agent.md).
-- **MCP Server (`alongdesk-mcp.exe`)**: connect over standard stdio to MCP-capable hosts. `--toolset agent` is recommended (6 managed tools returning inline screenshots alongside action receipts), while the full 27-tool mode remains supported. See [MCP & Computer Use Guide](docs/mcp-computer-use.md).
-- **C# & Python APIs**: use `sdk/AlongDesk.Client.dll`, the persistent direct-pipe bridge `alongdeskctl worker.bridge`, and `examples/alongdesk_client.py`. High-frequency vision and debugging workflows can optionally enable shared-memory WGC video streams, flight recording, and silent child-session audio sampling. See [C# Quick Start](docs/client-quickstart.md) and [Worker Interface Reference](docs/executor-interface.md).
-
-For routine web tasks, prefer browser tools in the main session. When running a browser inside the child desktop (for example, unattended interaction with native Windows file dialogs), pass an isolated `--user-data-dir` or `profileName` because both sessions share the user profile directory and single-instance browsers would otherwise merge into the main desktop.
+- **CLI and Skill** — Start with `alongdeskctl.exe computer.describe` and the [agent runbook](SKILL.md), also packaged under `skills/alongdesk/`.
+- **MCP over stdio** — `alongdesk-mcp.exe --toolset agent` exposes six managed tools. `--toolset all` exposes 27 tools. Both routes use the same names.
+- **C# and Python** — Use `sdk/AlongDesk.Client.dll` or `examples/alongdesk_client.py` with `worker.bridge`. Worker features include a shared-memory frame stream, flight recorder and audio sampling.
 
 ## Documentation
 
@@ -93,16 +80,16 @@ For routine web tasks, prefer browser tools in the main session. When running a 
 | [Logs & Diagnostics](docs/diagnostics.md) | Local logs, sanitized bundles, standalone diagnostics and guided repair |
 | [Scenarios & Dual-Desktop Pipelines](docs/scenarios.md) | Collaboration patterns and architectural boundaries |
 
-## Build from Source
+## Build from source
 
-On Windows x64 with PowerShell 7 **.NET SDK 10.0.x**, Visual Studio C++ x64 tools and the Windows SDK, run from the repository root:
+Use Windows x64, PowerShell 7, stable .NET SDK 10.0.x, Visual Studio C++ x64 tools and Windows SDK 10.0.26100.0. In the repository root run the following [build and release](docs/release.md) commands.
 
 ```powershell
+.\native\build.cmd
+.\HeadlessSession\build.cmd --native-only
 dotnet build .\AlongDesk.sln -c Release
-.\scripts\package.ps1
+.\scripts\package.ps1 -OutputDirectory .\artifacts\release
 ```
-
-Build archives are written to `artifacts/`. See [Build & Release](docs/release.md).
 
 ## License
 

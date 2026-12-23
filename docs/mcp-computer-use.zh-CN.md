@@ -2,6 +2,8 @@
 
 [English](mcp-computer-use.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [通用 Agent 接入](computer-agent.zh-CN.md) · [Agent 技能说明](../SKILL.md)
 
+使用观察图像中的坐标，排除等比黑边和窗口偏移。`route:"full"` 下旧请求 `transport:"rdp"` 经 Seat 执行（`effectiveTransport:"sendInput"`）。重试前检查回执。`desktop_viewer` 通过 `viewer.set` 开启人工捕获，相当于在聚焦的 GPU 预览按 Ctrl+Alt+M。Esc 退出。
+
 `desktop_click`、`desktop_drag` 和托管鼠标动作支持 `button` 值 `left/right/middle/x1/x2`。横滚用 `horizontal:true`。`computer` 工具支持 `x1_click`、`x2_click`、`mouse_down`、`mouse_up`、`drag`，后三者可指定 `button`。仅应用户明确要求用 `desktop_viewer` 的 `action:"set"` 和 `relativeMouse:true` 打开人工捕获，按 Esc 释放。
 
 `alongdesk-mcp.exe` 使用标准 MCP stdio（JSON-RPC 2.0）通信，与主程序共用发行包内的 `runtime/`。服务同时兼容 `2025-11-25` 初始化握手协议与 `2026-07-28` 无状态逐请求协议。
@@ -136,7 +138,7 @@ Host 运行时可调用 `computer_status` 并传 `{"probe": "host_image"}`（离
 | :--- | :--- | :--- |
 | `desktop_host_start` | `host.start` | 从隔离桌面或无宿主环境拉起交互桌面 Host（`connect`、`hidden`、`viewOnly`、`waitReady`） |
 | `desktop_status` | `session.status` | 查询宿主、子会话、查看窗、音频采样与 Worker 状态 |
-| `desktop_viewer` | `viewer.get/set/show/hide` | 控制 `normal / pip / ghost` 模式、`opacity`、`clickThrough`、`crop`、`summonToCurrentDesktop`、`takeover` |
+| `desktop_viewer` | `viewer.get/set/show/hide` | 控制 `normal / pip / ghost` 模式、`opacity`、`clickThrough`、`crop`、`summonToCurrentDesktop`、`takeover`、`relativeMouse` |
 | `desktop_input_method` | `inputMethod.list/set` | 查询或锁定子桌面键盘布局/输入法（`plainLayout`、`none`、`locked`、`scope`、`clear`） |
 | `desktop_start` / `desktop_stop` | `worker.start/stop` | 启动或停止直连管道 Worker |
 | `desktop_pause` / `desktop_resume` | `worker.pause/resume` | 暂停自动化供人工接管或显式恢复 |

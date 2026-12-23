@@ -42,7 +42,7 @@ Within a single child session, multiple GUI tasks still share that child session
 ## Example Pipeline Flow
 
 1. The main-session coordinator prepares input files and assigns a `jobId` and output path.
-2. Once the child desktop is `ready`, it launches or selects the target application via `computer.act` (or `AlongDeskWorkerBridge` / `AlongDeskClient`).
+2. Once the companion desktop is `ready`, it launches or selects the target application via `computer.act` (or `AlongDeskWorkerBridge` / `AlongDeskClient`).
 3. The child-session Worker drives the UI, exports the output file to disk, and returns completion status (or exchanges custom messages via `message.send` / `message.receive` / `message.ack`).
 4. While the child session starts the next batch, the main session processes the exported file on the shared filesystem.
 5. If an unexpected dialog requires human judgment, automation pauses so the user can inspect and intervene in the viewer window before resuming.

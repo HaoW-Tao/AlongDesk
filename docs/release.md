@@ -2,9 +2,22 @@
 
 **English** · [简体中文](release.zh-CN.md) · [README](../README.md) · [Third-Party Components](../THIRD_PARTY.md)
 
+## Release layout and offline checks
+
+| Location | Contents |
+| --- | --- |
+| Root | Host, CLI, Worker, MCP, `AlongDesk.Preview.dll` for both routes, `AlongDesk-环境诊断与修复.cmd` and notices |
+| `runtime/` and `sdk/` | Shared .NET 10 desktop runtime and public .NET client, respectively |
+| `HeadlessSession/` | Compatibility launchers, `out/FullBroker.exe`, `out/FullHost.dll`, `out/ConsoleAudio.exe` and `out/Audio/` |
+| `docs/`, `skills/alongdesk/` and `examples/` | Bilingual references, mirrored Skill and sample clients |
+
+From a source checkout run `python tests/Check-Docs.py`. After packaging, repeat it with the staging path and the extracted ZIP path. Run `pwsh -File tests/Check-Package.ps1 -Package <directory>` on each. The export probe does not log in. Verify `computer.describe`, `system.inspect`, `diagnostic.check`, `audioPlugin.status` and MCP `tools/list` (agent 6, all 27).
+
+The protected `%ProgramData%\AlongDesk\FullRuns\Full-<guid>\` directory and the `ConnectionRecovery` policy journal are machine state. Exclude both from distribution. See [access rules and policy watcher](../SECURITY.md).
+
 Use Windows x64, PowerShell 7 and stable .NET SDK 10.0.x. `global.json` selects the latest available feature band from 10.0.100. Packaging checks Windows SDK 10.0.26100.0 and includes `AlongDesk-环境诊断与修复.cmd` at the root. Run `scripts/package-diagnostics.ps1 -OutputDirectory <folder>` to build just the CMD and ZIP.
 
-Packaging requires Visual Studio C++ x64 tools and a Windows SDK with C++/WinRT, `IGraphicsCaptureSession5` and `fxc.exe` (26100 series locally). The script rebuilds both native components and fails if either is missing. Use `dotnet build` for managed projects, `native/build.cmd` for the RDP preview library alone or `HeadlessSession/build.cmd` for a separate Full build.
+Packaging requires Visual Studio C++ x64 tools and a Windows SDK with C++/WinRT, `IGraphicsCaptureSession5` and `fxc.exe` (26100 series locally). The script rebuilds both native components and fails if either is missing. Use `dotnet build` for managed projects, `native/build.cmd` for the shared preview library alone or `HeadlessSession/build.cmd` for the Full and audio native payload.
 
 The toolbar benchmark and `viewer.benchmark` use `Benchmark.cpp` and `FrameProbe.h` in the same native DLL. Include it for benchmarking even if testing the RDP-only viewer. The separate fixture executable is for development only.
 

@@ -2,11 +2,13 @@
 
 [English](client-quickstart.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md) · [键鼠与输入法](input.zh-CN.md) · [通用 Agent 接入](computer-agent.zh-CN.md)
 
-.NET 鼠标接口支持 `button: "x1"` 或 `"x2"`。`ScrollAsync` 支持 `horizontal: true`。`MoveRelativeAsync` 可指定传输通道。Python 桥接的 `click` 和 `scroll` 使用相同按钮名和滚轮方向。仅应人工操作请求调用 `SetRelativeMouseAsync` 或 Python `set_relative_mouse`。
-
 `AlongDesk.Client` 是可直接引用的 .NET 10 Windows 类库（命名空间 `AlongDesk`），无需复制 Host、Worker 或命名管道代码。仓库提供源码，发行包 `sdk/` 目录包含编译好的 `AlongDesk.Client.dll`（未发布至 NuGet.org）。
 
 在 .NET 中调用 `await client.StartHostAsync(route: "full", connect: true, waitReady: true)`，已有 Host 时可用 `await client.ConnectAsync(route: "full")`。读取 `SessionStatus.SessionRoute` 和 `SessionGeneration`。Python 封装提供 `start_host(route="full", connect=True, waitReady=True)`、`connect(route="full")` 和 `open_computer("job-1", route="full")`。
+
+省略 `route` 沿用当前选择。`left/right/middle/x1/x2` 和横滚均使用截图像素，查看器等比黑边在图像外。Full 上请求 `transport:"rdp"` 时检查 `effectiveTransport:"sendInput"` 和 Seat 回执。人工使用 `viewer.set` 的 `relativeMouse:true` 相当于在聚焦预览上按 Ctrl+Alt+M，Esc 退出。
+
+.NET 鼠标接口支持 `button: "x1"` 或 `"x2"`。`ScrollAsync` 支持 `horizontal: true`。`MoveRelativeAsync` 可指定传输通道。Python 桥接的 `click` 和 `scroll` 使用相同按钮名和滚轮方向。仅应人工操作请求调用 `SetRelativeMouseAsync` 或 Python `set_relative_mouse`。
 
 `session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`host.start`、`session.connect` 和 `computer.open` 均可传 `route`，省略时沿用当前路线。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:true`。开始自动化前请核对路线。[两种会话](session-routes.zh-CN.md)
 
@@ -76,7 +78,7 @@ var input = await client.WaitForElementAsync(new() { AutomationId = "InputText" 
 await client.SetElementValueAsync(input.ElementId, "Hello", cancellationToken);
 ```
 
-通过 `WorkerStartOptions` 一次配置免白名单、默认 `rdp` 扫描码传输、Worker 作用域英文键盘锁定、动作回放记录与 60 FPS 共享内存视频流：
+通过 `WorkerStartOptions` 一次配置免白名单、默认 `rdp` 扫描码传输、Worker 作用域的 `plainLayout` 英文键盘锁定、动作回放记录与 60 FPS 共享内存视频流：
 
 ```csharp
 var startOptions = new WorkerStartOptions

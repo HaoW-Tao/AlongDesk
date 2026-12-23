@@ -2,15 +2,22 @@
 
 [English](interface-naming.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Host 与命令行接口](interfaces.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md)
 
+## 路线和传输命名
+
+- `host.start`、`session.connect` 和 `computer.open` 接受 `route`（`rdp` 或 `full`）。`sessionRoute` 在设置中是首选路线，在状态中是实际路线。`host.capabilities.sessionRoutes` 列出选项。`fullSession` 返回 `installed`、`supported`、`automation`。Full 登录存活时 `host.quit` 返回 `full_session_active`。
+- `fullRefreshHz`、`fullCaptureMode`、`fullAudioMode`、`fullKeepAudio`、`fullRecoverAudioOnExit` 属于 `settings.set`。`display.set.refreshHz` 请求运行期刷新率。`viewer.benchmark.fps` 设置最高 333 FPS 的测试源，Full 排除 RDP 和省电档。`viewer.get` 与 `viewer.set` 提供 `relativeMouse`。
+- `transport` 选择输入传输方式。Full 下请求 `transport:"rdp"` 会返回 `effectiveTransport:"sendInput"`。`previewGeneration` 变化时，登录实例的 `sessionGeneration` 保持不变。见[参数与默认值](interfaces.zh-CN.md)。
+- 本机探针为 `diagnostic.check` 和 `audioPlugin.status`。`diagnostic.repair`、`diagnostic.restore`、`audioPlugin.reset` 和 `audioPlugin.uninstall` 需要本机管理员 CLI 和 `confirm:true`。
+
 适用 AlongDesk 0.9.1（协议 `0.9`）。命名的目标是让调用方仅凭名称即可判断操作对象与作用范围，避免同义别名。
 
 ## 命名规则
 
-1. 方法统一采用 `单数对象.动作`，如 `window.list`、`input.type`。对象按被操作的实体命名，不绑定特定大模型或下游业务名。
+1. 方法统一采用 `单数对象.动作`（`singularObject.action`），如 `window.list`、`input.type`。对象按被操作的实体命名，不绑定特定大模型或下游业务名。
 2. `viewer` 固定指主桌面中的宿主查看窗口；`window` 固定指子桌面内的目标应用窗口，二者不混用。
 3. 枚举集合用 `list`，读取属性用 `get`，修改属性用 `set`，生命周期快照用 `status`，有界轮询等待用 `wait`。
 4. 输入动作用 `click`、`hover`、`type`、`press`、`scroll`、`drag`、`move`、`keyDown`、`keyUp`、`mouseDown`、`mouseUp`。`type` 输入确定文本，`press` 发送物理按键或组合键；输入通道通过 `transport`（`"sendInput"` 或 `"rdp"`）选择，不另设 `rdp.*` 或 `hid.*` 方法别名。
-5. 请求参数统一放在 `params` 对象内，字段使用 `lowerCamelCase`，错误码使用 `snake_case`，响应信封统一为 `id`、`ok`、`result`、`error`。
+5. 请求用 `method` 指定方法，参数统一放在 `params` 对象内，字段使用 `lowerCamelCase`，错误码使用 `snake_case`，响应信封统一为 `id`、`ok`、`result`、`error`。
 6. 新增能力优先通过既有方法的明确参数扩展，仅在操作对象或生命周期不同时新增方法。
 
 ## 命名空间与接收端
@@ -20,7 +27,7 @@
 | `computer` | `describe` | CLI 本地离线能力发现与合成读图探针 |
 | `computer` | `open / status / observe / act / control / close` | 主会话 CLI 或 MCP `computer_*` → Host 托管层（见[通用 Agent 接入](computer-agent.zh-CN.md)） |
 | `session` | `status / connect / disconnect / logoff` | Host |
-| `session` | `wait` | `alongdeskctl` 客户端轮询辅助方法 |
+| `session` | `wait` | `alongdeskctl` 通过 `session.status` 轮询的辅助方法 |
 | `inputMethod` | `list / set` | Host（在当前子桌面内查询或锁定输入法/键盘布局，不改动主桌面默认设置） |
 | `viewer` | `show / hide / get / set / benchmark` | Host 查看窗口（`normal / pip / ghost` 模式、裁切、跨虚拟桌面召唤与接管） |
 | `display` | `set` | Host（调整子会话分辨率或查看缩放） |
@@ -45,7 +52,7 @@
 | `element` | `list / get / find / check / wait` | Worker UIA 控件查询 |
 | `element` | `invoke / setValue / toggle / select / expand / collapse` | Worker UIA 控件操作 |
 | `clipboard` | `get / set` | Worker 子会话文本剪贴板 |
-| `input` | `click / hover / type / press / scroll / drag / move / keyDown / keyUp / mouseDown / mouseUp` | Worker（`input.forward` 为 Worker → Host 内部 RDP 转发接口） |
+| `input` | `click / hover / type / press / scroll / drag / move / keyDown / keyUp / mouseDown / mouseUp` | Worker（`input.forward` 为 Worker → Host 内部转发接口，目标为 RDP 或 Full Seat） |
 
 ## 产品与运行标识
 
@@ -67,7 +74,7 @@
 - `instanceId`：单次 Host 进程运行实例标识。
 - `hostSessionId` / `childSessionId` / `sessionId`：Windows 数字会话 ID，须当次动态读取。
 - `windowId`：由 `HWND:PID:进程启动Ticks` 组成的复合窗口身份。
-- `processToken`：统一启动流程返回的进程跟踪令牌（`processStartedAt` 为 UTC ticks；`capturedAt`、`deadline`、`releaseAt`、`expiresAt` 为 ISO-8601 UTC 时间戳，租约到期判断采用单调时钟）。
+- `processToken`：`process.launch` 返回的进程跟踪令牌（`processStartedAt` 为 UTC ticks；`capturedAt`、`deadline`、`releaseAt`、`expiresAt` 为 ISO-8601 UTC 时间戳，租约到期判断采用单调时钟）。
 - `elementId`：单轮 UIA 观察生成的控件引用，在写操作、换窗或暂停恢复后自动失效。
 
 时长参数均显式注明单位后缀（如 `timeoutSeconds`、`durationMs`）。类型化 SDK 映射详见 [C# 客户端与示例](client-quickstart.zh-CN.md)。

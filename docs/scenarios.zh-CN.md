@@ -42,7 +42,7 @@ flowchart LR
 ## 流水线示例
 
 1. 主会话准备输入文件，为每项任务分配 `jobId` 与输出路径。
-2. 子桌面就绪后，通过 `computer.act`（或 `AlongDeskWorkerBridge` / `AlongDeskClient`）在子会话启动或选中目标软件。
+2. 子桌面就绪（`ready`）后，通过 `computer.act`（或 `AlongDeskWorkerBridge` / `AlongDeskClient`）在子会话启动或选中目标软件。
 3. 子会话驱动界面完成处理并写出结果文件（也可配合 `message.send` / `message.receive` / `message.ack` 传递进度消息）。
 4. 子会话继续执行下一批界面操作的同时，主会话直接读取共享磁盘上的上一批输出文件进行后续计算。
 5. 遇到需要人工判断的异常状态时暂停执行器，由用户在查看窗口处理后恢复运行。

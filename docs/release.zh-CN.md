@@ -2,9 +2,22 @@
 
 [English](release.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [第三方组件说明](../THIRD_PARTY.zh-CN.md)
 
+## 发行包结构与离线检查
+
+| 位置 | 内容 |
+| --- | --- |
+| 根目录 | Host、CLI、Worker、MCP、两条路线共用的 `AlongDesk.Preview.dll`、`AlongDesk-环境诊断与修复.cmd` 及声明 |
+| `runtime/` 和 `sdk/` | 分别存放共享 .NET 10 桌面运行时和公共 .NET 客户端 |
+| `HeadlessSession/` | 兼容启动器、`out/FullBroker.exe`、`out/FullHost.dll`、`out/ConsoleAudio.exe` 和 `out/Audio/` |
+| `docs/`、`skills/alongdesk/` 和 `examples/` | 双语参考文档、Skill 镜像与客户端示例 |
+
+从源码仓库运行 `python tests/Check-Docs.py`。打包后分别追加舞台目录和 ZIP 解压目录作为参数复查。在两处分别运行 `pwsh -File tests/Check-Package.ps1 -Package <目录>`。导出探针不会登录。核对 `computer.describe`、`system.inspect`、`diagnostic.check`、`audioPlugin.status` 和 MCP `tools/list`（agent 6 个，all 27 个）。
+
+受保护的 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>\` 目录和 `ConnectionRecovery` 策略日志属于本机状态，均不得随包分发。见[访问规则与策略看守](../SECURITY.zh-CN.md)。
+
 使用 Windows x64、PowerShell 7 和稳定版 .NET SDK 10.0.x。`global.json` 从 10.0.100 起允许同一主次版本的最新功能带。打包会检查 Windows SDK 10.0.26100.0，并在根目录加入 `AlongDesk-环境诊断与修复.cmd`。使用 `scripts/package-diagnostics.ps1 -OutputDirectory <目录>` 可单独生成 CMD 和 ZIP。
 
-发行包需要 Visual Studio C++ x64 工具和含 C++/WinRT、`IGraphicsCaptureSession5`、`fxc.exe` 的 Windows SDK（本机 26100 系列）。打包脚本重新编译两条路线的原生组件，缺少组件时报错。开发时仅运行 `dotnet build` 可编译托管项目。单独构建预览库用 `native/build.cmd`，单独构建 Full 用 `HeadlessSession/build.cmd`。
+发行包需要 Visual Studio C++ x64 工具和含 C++/WinRT、`IGraphicsCaptureSession5`、`fxc.exe` 的 Windows SDK（本机 26100 系列）。打包脚本重新编译两条路线的原生组件，缺少组件时报错。开发时仅运行 `dotnet build` 可编译托管项目。单独构建预览库用 `native/build.cmd`，构建 Full 和音频原生组件用 `HeadlessSession/build.cmd`。
 
 工具栏画面对比及 `viewer.benchmark` 使用同一个本地 DLL 中的 `Benchmark.cpp` 和 `FrameProbe.h`。即使只测纯 RDP，也需要随包附带 DLL。单独编译的测试程序仅供开发使用。
 

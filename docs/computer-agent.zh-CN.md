@@ -2,6 +2,10 @@
 
 [English](computer-agent.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [MCP 接入指南](mcp-computer-use.zh-CN.md) · [Agent 技能说明](../SKILL.md)
 
+### 选择路线与指针操作
+
+在 Full 新建任务可向 `computer.open` 传 `{"openRequestId":"edit-01","route":"full"}`。省略 `route` 沿用 Host 选择。核对 `computer.status.sessionRoute`。坐标使用观察图像，排除查看窗等比黑边。取得新观察后，`input.press` 发送按键，`input.click` 的 `button` 可选 `left/right/middle/x1/x2`，`input.scroll` 支持 `horizontal:true` 和带符号的 `delta`。Full 通过 Seat 执行 `transport:"rdp"`（`effectiveTransport:"sendInput"`）。重试前检查执行和释放证据。人工接管前先暂停，只有人工操作才需要 `viewer.set` 的 `relativeMouse:true` 或 Ctrl+Alt+M，Esc 释放。
+
 本文适用 `computerProtocol: 1`。Agent 在 Windows 主会话运行随包的 `alongdeskctl.exe`（单条命令执行一步，由 Host 跨调用保留任务 Worker、已选窗口与最近观察），或通过支持本机 stdio MCP 的宿主启动 `alongdesk-mcp.exe --toolset agent`（参数与回执结构一致）。
 
 `host.start`、`session.connect` 和 `computer.open` 可传 `"route":"rdp"` 或 `"route":"full"`。省略时沿用 Host 当前路线，初始默认为 `rdp`。通过 `session.status` 或 `computer.status` 的 `sessionRoute` 核对。遇到 `session_route_busy` 时保留已有登录，注销前先征得所有者同意。 用同一个 `openRequestId` 重试时保持 `route` 参数一致。
@@ -259,7 +263,7 @@ CLI 默认将观察图片写入 `%LOCALAPPDATA%\AlongDesk\computer\<computerId>\
 - **人工接管**：调用 `pause` 释放输入并等待用户操作；人工接管期间不要强行 `resume`，待用户完成后再恢复、重新列窗与观察。
 - **关闭任务与按基线完整回收**：完成工作后先调用 `computer.close`，确认 `state: "closed"`、`stopped: true`、`inputReleased: true`、`applicationsPreserved: true`（关闭自动化不会注销子会话或杀死业务程序）。Host 内存保留最近 16 条已完成动作回执。
   - 若任务开始前用户已打开子桌面（或需要保留子桌面程序供用户继续查看），执行完 `computer.close` 即可结束，不要注销用户会话。
-  - 若本次任务为临时测试、自检或由 Agent 自行冷启动的新建子会话（开始前 `childSessionId` 为 `null` 或宿主原本未运行），请按严格顺序完成彻底清理：先在 Host 仍在运行时调用 `session.logoff`（传入当前 `childSessionId`）注销子会话，再调用 `host.quit` 退出 `AlongDesk.exe`，最后用 `system.inspect` 确认 `checks.childSessionId.value` 为 `null`（单独执行 `host.quit` 不会注销子会话）。
+  - 仅在任务获准清理临时桌面时，用 `session.status` 核对 `sessionRoute`、`childSessionId` 和 `sessionGeneration`。先 `session.logoff`，确认登录结束后再退出由本任务启动的 Host。Full 存活时 `host.quit` 返回 `full_session_active`。`system.inspect` 的 RDP 子会话字段不能证明 Full 已注销。
 
 ## 6. MCP 托管入口（`--toolset agent`）
 

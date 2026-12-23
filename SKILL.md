@@ -146,18 +146,8 @@ Note: A GUI launcher exiting with code `0` does not guarantee its main window is
 - **Step 1 — Always close the managed task first**: run `& $ctl computer.close --json '{"computerId":"<cid>"}'` (or MCP `computer_close`) and verify `stopped: true` and `inputReleased: true`. This releases inputs and restores original child IME / viewer settings while leaving child apps open.
 - **Step 2 — Decide whether to keep or tear down the child session & Host based on the pre-task baseline**:
   - **Pre-existing user session** (before your task, `childSessionId` was already non-null, or the user explicitly asked to leave child apps open for them): **stop after `computer.close`**—do NOT log off their child session or quit their Host.
-  - **Temporary / self-contained task, smoke test, or cold-started session** (before your task, `state` was `"host_not_running"` or `childSessionId` was `null`, and the user did not ask to keep the child desktop open): **do NOT stop at `computer.close`**. Tear down in this exact order so no orphan child Windows session (~50 OS processes) or `AlongDesk.exe` window remains:
-    ```powershell
-    $st = (& $ctl session.status | ConvertFrom-Json).result
-    if ($null -ne $st.childSessionId) {
-        & $ctl session.logoff --json ("{`"sessionId`":$($st.childSessionId)}")
-    }
-    & $ctl host.quit
-    & $ctl system.inspect
-    ```
-    - **Critical ordering**: call `session.logoff` **before** `host.quit`. `host.quit` alone only disconnects and exits `AlongDesk.exe`—it does **not** log off the child session.
-    - Verify `checks.childSessionId.value` is `null` in `system.inspect` and no `AlongDesk*` processes remain.
-    - If using MCP `--toolset agent`, `computer_close` intentionally preserves child sessions; run the `alongdeskctl.exe` `session.logoff` + `host.quit` cleanup via shell after temporary cold-started tests (or use `desktop_end_session` in `--toolset all`).
+  - **Temporary login**. Only sign out if you have permission to end a login created for this task. A missing Host does not prove the desktop was unused. Compare `session.status` with the task's recorded `sessionRoute`, `childSessionId` and `sessionGeneration`. If they match, pass the recorded ID as `sessionId` and include `sessionGeneration` in `session.logoff`. This closes all applications.
+  - Confirm sign-out before `host.quit` and only quit a Host you started. A live Full session returns `full_session_active`. The RDP child ID in `system.inspect` cannot establish Full sign-out.
 
 ## 7. Existing SDK, Bridge & Classic MCP Entrypoints
 
@@ -172,6 +162,13 @@ For persistent low-latency scripts and C#/.NET integrations (each owning its own
 ## Display and pointer control / 显示与鼠标控制
 
 - Full supports `display.set` with `live:true` and `refreshHz` (60/120/144/240/333). Check `session.status.fullDisplay`, then observe again. Preview rebuilds preserve the login. Check `preview.cpuFallback` for limited-rate WGC transfer. `viewer.benchmark` compares three Full modes or five RDP modes. Keep automation idle during comparison.
-- Use `button:"x1"` or `"x2"` and `horizontal:true` for extended mouse input. Keep the transport consistent through a hold. Only enable `viewer.set {"relativeMouse":true}` for requested human control of a focused, interactive GPU preview. Esc or Ctrl+Alt+M releases the cursor.
+- Use `button` (`left/right/middle/x1/x2`) and `horizontal:true` for extended mouse input. Keep the transport consistent through a hold. Only enable `viewer.set {"relativeMouse":true}` for requested human control of a focused, interactive GPU preview. Esc or Ctrl+Alt+M releases the cursor.
 - Full 支持 `display.set` 在线传 `live:true` 和 `refreshHz`（60/120/144/240/333）。核对 `session.status.fullDisplay` 后重新观察。重建预览保留登录。`preview.cpuFallback` 表示限帧的 WGC 内存传输。`viewer.benchmark` 在 Full 测三档，在 RDP 测五档，测试期间停止自动化。
-- 侧键用 `button:"x1"` 或 `"x2"`，横滚用 `horizontal:true`。按住期间保持通道一致。仅应用户明确的人工操作要求，在可交互且聚焦的 GPU 预览上用 `viewer.set {"relativeMouse":true}` 打开相对鼠标。按 Esc 或 Ctrl+Alt+M 释放光标。
+- 鼠标键用 `button`（`left/right/middle/x1/x2`），横滚用 `horizontal:true`。按住期间保持通道一致。仅应用户明确的人工操作要求，在可交互且聚焦的 GPU 预览上用 `viewer.set {"relativeMouse":true}` 打开相对鼠标。按 Esc 或 Ctrl+Alt+M 释放光标。
+
+## Local checks / 本机检查
+
+- Read `session.status.sessionRoute` before acting. Specify `route` only when requested. On Full, `transport:"rdp"` returns `effectiveTransport:"sendInput"` through Seat. Use capture pixels, excluding preview bars. Verify the batch receipt before retrying.
+- Use `diagnostic.check` or `audioPlugin.status` for a requested read-only check. Do not run repairs as preflight. Local changes require administrator privileges and explicit confirmation. Confirm sharing impact and any interruption to audio. Preserve existing sessions and close only the automation task unless sign-out was authorized.
+- 操作前读取 `session.status.sessionRoute`，按需指定 `route`。Full 下 `transport:"rdp"` 通过 Seat 返回 `effectiveTransport:"sendInput"`。坐标按截图像素计算，排除预览黑边。重试前核实批次回执。
+- 按需用 `diagnostic.check` 或 `audioPlugin.status` 只读检查，避免在启动前执行修复。本机写操作需要管理员权限和明确确认，先核对共享影响和音频中断风险。保留已有会话，未经授权注销时只关闭自动化任务。

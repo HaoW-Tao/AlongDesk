@@ -22,7 +22,7 @@ GPU 预览将桌面或裁切区域等比居中并留黑边，`smartSizing:false`
 
 Full 需要 Windows 密码，空密码账户会收到 `full_password_required`，可切回 RDP。两条路线共用 `%LOCALAPPDATA%\AlongDesk\session-credential.dat`。主凭据缺失时，Host 用当前用户 DPAPI 导入可用的 `HeadlessSession\Private\<SID>.dat`，成功后删除旧副本。新输入的 Full 密码仅在可信 Seat 握手后按选择保存。
 
-[主桌面声音检查](../HeadlessSession/README.zh-CN.md#主桌面声音)使用独立命令。`headlessSessionId` 标识检测到的无头会话。`repair` 返回 `deferred`（退出码 6）时，应等该会话真正注销后再复查。Worker 的 `audio.status` 和 `audio.sample` 仍面向 RDP 子会话。
+[主桌面声音检查](../HeadlessSession/README.zh-CN.md#主桌面声音)使用独立命令。`headlessSessionId` 标识检测到的无头会话。`repair` 返回 `deferred`（退出码 6）时，应等该会话真正注销后再复查。两条路线下，Worker 的 `audio.status` 和 `audio.sample` 都使用 Worker 所在会话的默认播放端点，采样前请核对 `available`。
 
 ## 调用方式
 
@@ -83,18 +83,18 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | method | params | 返回语义 |
 | --- | --- | --- |
 | `session.status` | `{}` | 宿主实例、主/子会话、连接与就绪状态、查看窗、分辨率与启动项恢复状态 |
-| `host.start` | `{"connect":false,"hidden":true,"waitReady":false}` | CLI 本机命令：检测或通过交互式计划任务将 `AlongDesk.exe` 拉起至 `WinSta0\Default`（逃逸隔离桌面与 Job Object） |
+| `host.start` | `{"route":"full","connect":false,"hidden":true,"waitReady":false}` | CLI 本机命令：检测或通过交互式计划任务将 `AlongDesk.exe` 拉起至 `WinSta0\Default`（逃逸隔离桌面与 Job Object） |
 | `worker.bridge` | `--allow-any-exe` / `--default-transport` / `--input-method` | CLI 常驻 stdio JSON-RPC 桥，供 Python 或非 .NET 进程经 Worker 直连管道低延迟调用 |
 | `inputMethod.list` | `{"sessionId":42}` | 列出子桌面键盘布局、TSF 文字服务及当前活动项 |
 | `inputMethod.set` | `sessionId,id[,locked:true,scope:"session"\|"worker",clear:false]` | 激活或锁定指定输入法（支持 `"plainLayout"` 按需加载美式英文布局，或 `"none"`/`clear:true` 解除）；无需暂停 Worker，仅要求当前无未释放输入 |
 | `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, relativeMouse, summonToCurrentDesktop` | 查询或切换查看窗模式、透明鼠标穿透悬浮窗、局部裁切与暂停接管 |
 | `viewer.benchmark` | `fps?, modes?` | 在可见且空闲的子桌面上[对比画面](#查看窗画面对比)，命令行超时建议设为 75 秒。 |
 | `profile.list` / `profile.delete` | `{"name":"..."}` | 列出或删除按 `profileName` 隔离的应用配置目录 |
-| `session.connect` | `[route, password, remember:true, prompt:true, clearSavedPassword:false]` | 创建或重连子会话（自动适配空密码、DPAPI 已存凭据及 Microsoft 账户凭据） |
+| `session.connect` | `[route, password, remember:true, prompt:true, clearSavedPassword:false]` | 创建或重连子会话（两条路线共用 DPAPI 凭据，支持 Microsoft 账户。仅 RDP 可使用本地空密码） |
 | `settings.get` | `{}` | 当前运行设置、配置文件路径、读取错误及当次应用的启动策略 |
 | `settings.set` | 见下文 | 保存设置（启动策略仅影响之后新建的子会话） |
 | `session.disconnect` | `{"sessionId":42}` | 断开当前子会话连接，子桌面内程序继续在后台运行。尚未分配子会话编号的连接尝试可传 `{}` 取消。 |
-| `session.logoff` | `{"sessionId":42}` | 注销当前子会话并关闭其中所有程序 |
+| `session.logoff` | `{"sessionId":42}` | 注销当前子会话并关闭其中所有程序。建议同时传入 `session.status` 返回的 `sessionGeneration`，防止误操作复用同一编号的新会话 |
 | `process.launch` | 见下文（可选 `captureOutput:true`、`waitSeconds:1..45` 捕获自动解码的 `stdout`/`stderr`、`outputTruncated` 与 `streamsComplete`） | 在子会话启动程序并返回初始进程身份、状态及可选输出 |
 | `process.get` / `process.wait` | `processToken`；`wait` 可传 `timeoutSeconds:1..90` | 查询或等待本 Host 跟踪的进程（超时不终止应用） |
 | `worker.status` | `{}` | 当前已登记执行器、所属客户端、暂停状态与 `ownerAlive` |
@@ -102,7 +102,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `application.list` | `{"sessionId":42}` | 当前账户子桌面应用快照（按 EXE 路径分组，断开连接时仍可调用） |
 | `application.terminate` | `{"sessionId":42,"application":<list返回的一组>}` | 核对进程身份后结束所选子桌面应用组，不影响主桌面进程 |
 | `startup.restore` | `{}` | 提前恢复当次抑制的常规启动项或重试遗留恢复（初始化期间返回 `busy`） |
-| `host.quit` | `{}` | RDP 断开并退出，Full 存活时拒绝退出 |
+| `host.quit` | `{}` | RDP 断开并退出，Full 存活时返回 `full_session_active` |
 
 注：`42` 仅为示例编号；断开、注销、启动和输入法接口均需传入最新读取的 `childSessionId`，不匹配时返回 `session_changed`。
 
@@ -132,7 +132,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `enableFrameStream` / `inputMethodPolicy` | 是否允许 WGC 共享内存流，以及新子会话默认输入法策略（默认 `"preserve"`） |
 | `language` | 宿主界面语言（`zh-CN` 或 `en`） |
 | `connectTimeoutSeconds` / `connectionStartedAt` / `connectionTimedOut` | 连接等待提醒阈值（`5..300` 秒，默认 `60`）及当次计时状态 |
-| `startupRestoreDue` / `startupSettling` | 常规启动项自动恢复时间（就绪后 90 秒）及是否存在待恢复记录 |
+| `startupRestoreDue` / `startupSettling` | 常规启动项自动恢复时间（RDP 就绪后 90 秒，Full 就绪后 45 秒）及是否存在待恢复记录 |
 | `settingsError` / `lastError` / `recoveryError` | 配置读取错误、最近运行错误与启动项恢复错误 |
 | `latestEvent` | 最新状态事件序号 |
 
@@ -170,6 +170,12 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 
 ```json
 {
+  "sessionRoute": "rdp",
+  "fullRefreshHz": 144,
+  "fullCaptureMode": "auto",
+  "fullAudioMode": "relay",
+  "fullKeepAudio": false,
+  "fullRecoverAudioOnExit": true,
   "startupPolicy": "normal",
   "viewOnly": false,
   "connectTimeoutSeconds": 60,

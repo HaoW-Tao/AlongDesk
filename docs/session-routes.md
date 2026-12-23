@@ -4,27 +4,44 @@
 
 ## Choosing a desktop
 
-`host.start`, `session.connect` and `computer.open` accept `"route":"rdp"` or `"route":"full"`. Omit it to keep the effective Host route (factory default `rdp`). Check `sessionRoute` in `session.status` or `computer.status`. If you get `session_route_busy`, leave the existing login intact. Ask the owner before signing out. With startup suppression enabled, Host restores unchanged startup approvals 90 seconds after RDP becomes ready or 45 seconds after Full becomes ready. Failure and sign-out trigger early recovery. The shared journal also reads legacy Full records.
+`AlongDesk.exe` manages one companion login at a time. Both routes share preferences, credentials, GPU preview, Worker and automation APIs. Your choice determines how Windows creates and presents the desktop.
 
-`AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
+| Feature | `rdp` (default) | `full` (optional) |
+| --- | --- | --- |
+| Creation | `WTSEnableChildSessions` and RDP ActiveX | `EXPERIMENTAL_WTSCreateHeadlessSession`, temporary Broker and in-session Seat |
+| Sign-in | Blank local passwords supported through a temporary policy lease that restores the original value | Windows password required. A blank password returns `full_password_required` |
+| Display | Native RDP or GPU preview with `gpuPreview:true` | GPU by default. `fullCaptureMode:"auto"` prefers same-adapter DXGI, then WGC and, if needed, limited-rate memory transfer |
+| Audio | Optional RDP redirection and silent sampling | `fullAudioMode:"relay"` provides separate mixer controls by default. `native` skips the plugin |
+| Startup suppression | Optional, restored about 90 seconds after ready | Optional, restored about 45 seconds after ready |
 
-`--route full` and `--full` select Full without saving the route. `--route rdp` selects RDP. An existing Host shows its window. Sign out the current desktop before switching (`session_route_busy`). `session.disconnect` keeps Full signed in. A subsequent `session.connect` reattaches. `viewer.hide`, `viewer.show`, PiP, ghost and crop only change the viewer. `session.logoff` closes all applications. During Full operation `host.quit` returns `full_session_active`. If sign-out cannot be verified, check Windows sessions before retrying (`full_logoff_unconfirmed`).
+## Selection, connection and reattachment
 
-Use `settings.set` to save `sessionRoute` (`rdp` or `full`), `fullRefreshHz` (60, 120, 144, 240 or 333, default 144), `fullCaptureMode` (`auto`, `dxgi`, `dxgiSync`, `wgc`), `fullAudioMode` (`relay` or `native`), `fullKeepAudio` (false) and `fullRecoverAudioOnExit` (true). Auto tries DXGI then WGC. Full applies `desktopWidth`, `desktopHeight` and `fullRefreshHz` when saved on a ready desktop or on the next login. For a runtime change use `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true}`. Omit `live` to defer it until the next connection. Windows can retain a different mode. `session.status.fullDisplay` reports actual `width`, `height`, `refreshHz`, `originX`, `originY` and `orientation`. The last exit measurement is in `fullAudioStatus`.
+`AlongDesk.exe --route rdp` and `AlongDesk.exe --route full` select a route for this launch. `--full` is shorthand for `--route full`. Add `--connect` for automatic login. A second launch wakes the existing Host. Use `settings.set` with `sessionRoute` to persist a preference.
 
-Full requires a Windows password (`full_password_required` for blank accounts). Both routes use `%LOCALAPPDATA%\AlongDesk\session-credential.dat`. If absent, Host imports a usable `HeadlessSession\Private\<SID>.dat` with current-user DPAPI and removes the migrated copy. New Full passwords are saved after the authenticated Seat handshake when requested.
+- `host.start`, `session.connect` and `computer.open` take an optional `route`. Omit it to retain the current route. Inspect `host.capabilities.sessionRoutes`, `fullSession.installed` and `fullSession.supported`. Static checks cannot guarantee login success.
+- Verify `sessionRoute`, `childSessionId` and `sessionGeneration` in `session.status`. Hiding keeps automation alive. Disconnect stops the Worker and preserves apps and Full Seat. Reconnect to the login and restart automation. Live display changes rebuild only the preview.
+- A conflicting route returns `session_route_busy`. Save work and obtain permission before using `session.logoff` to end the other desktop. While Full is active, `host.quit` returns `full_session_active`. Check Windows sessions after `full_logoff_unconfirmed`.
 
-**Full login can interrupt main desktop audio even after sign-out.** It uses experimental Windows exports, elevation, a temporary service and temporary display settings. Avoid overlapping logins while either route suppresses shared startup items. Both desktops share the user profile. Save work before ending a session. See the [Full guide](../HeadlessSession/README.md) for controls and recovery.
+## Credentials and automation
 
-Run `HeadlessSession\out\ConsoleAudio.exe check` to measure output without signing in. After confirmed Full sign-out the viewer stops the relay and [checks and restores playback](../HeadlessSession/README.md#main-desktop-audio) automatically. Persistent silence triggers a Windows Audio restart and restoration of active dependents, briefly interrupting playback and recording. Use `-SkipAudioCheck` to opt out. Hiding and detaching keep Full alive. RDP audio is unchanged.
+Both routes use `%LOCALAPPDATA%\AlongDesk\session-credential.dat`. If missing, the Host decrypts a usable legacy `HeadlessSession\Private\<SID>.dat` with current-user DPAPI, saves it in the shared format and deletes the old file after success. A new Full password is saved only when requested and after creation and the trusted Seat handshake. A Windows Hello PIN cannot substitute for the password.
 
-Full [relays compatible shared playback](../HeadlessSession/docs/audio-relay.md) from existing and new console apps. In the Windows volume mixer on each desktop, use **AlongDesk · 主桌面** or **AlongDesk · Full** for that desktop and the usual app entries for individual levels. Full starts muted as a group. The speaker master is shared. Setup and updates briefly restart Windows Audio. Use `Open.ps1 -KeepFullAudio` to start Full unmuted or `-NativeMainAudio` to skip routing.
+`alongdesk-worker.exe`, CLI, .NET and Python SDKs and the six managed or 27 full MCP tools use the same operations. On Full, Seat executes legacy `transport:"rdp"` requests and returns `effectiveTransport:"sendInput"` with a batch receipt. See [input](input.md) and [managed automation](computer-agent.md).
 
+## Compatibility launchers and display settings
+
+`HeadlessSession\Open.ps1` forwards options to the Host. `Open Desktop.cmd` selects Full, `Connect Directly.cmd` requests login and `View Only Test.cmd` sets view-only and suppresses startup items. `Play Audio.cmd` is a single-file playback utility. See the [Full guide](../HeadlessSession/README.md).
+
+For a live Full change, use `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true}`. Width ranges from 640 to 8192 and height from 480 to 8192. Choose 60, 120, 144, 240 or 333 Hz. Omit `live` to defer until the next connection. Read the actual size, rate, origin and orientation in `session.status.fullDisplay`.
+
+## Audio and recovery
+
+The mixer entries are **AlongDesk · 主桌面** and **AlongDesk · Full**. Full starts muted and the speaker master is shared. Set `fullKeepAudio:true` to keep sound on. After an output change, the next routed login migrates the plugin and preserves third-party effects. Installation, migration and recovery can briefly interrupt playback and recording. With the default `fullRecoverAudioOnExit:true`, recovery requires confirmed sign-out and persistent console silence. See [audio routing](../HeadlessSession/docs/audio-relay.md).
 
 ## Upgrading from 0.9.0
 
 1. Finish automation, close the previous Host and replace the complete extracted directory. Keep the same location for existing paths. A running Host can still own the shared pipe. Verify `host.capabilities.hostVersion` and `session.status.sessionRoute` before starting work.
 2. Keep the CLI, Host, Worker and MCP from the same release. The wire protocol stays `0.9`, the computer protocol stays `1` and the frame header stays `ADFRM001` version 1. Existing .NET 10 and Python clients use the same public calls. Readers with strict schemas should allow the added status fields. Clients that pin a build number must accept 0.9.1. Refresh vendored copies separately.
-3. `host.capabilities.fullSession.installed` checks the native payload and Worker. It cannot predict Windows login support. `automation` is true. For RDP the new fields and `viewer.benchmark` are documented in [Host interfaces](interfaces.md). GPU preview affects the viewer only. The Worker frame stream retains its separate 120 FPS ceiling. A comparison temporarily covers the child desktop and requires idle automation.
+3. `host.capabilities.fullSession.installed` checks the native payload and Worker. It cannot predict Windows login support. `automation` is true. For both routes the new fields and `viewer.benchmark` are documented in [Host interfaces](interfaces.md). GPU preview affects the viewer only. The Worker frame stream retains its separate 120 FPS ceiling. A comparison temporarily covers the child desktop and requires idle automation.
 
 4. Keep custom Workers paired with their matching builds. Port any private operations to the consuming application before switching. A .NET 8 project can call the CLI bridge, or retarget to .NET 10 to use the SDK. See [Client examples](client-quickstart.md).

@@ -2,6 +2,10 @@
 
 **English** · [简体中文](computer-agent.zh-CN.md) · [README](../README.md) · [MCP Guide](mcp-computer-use.md) · [Agent Runbook](../SKILL.md)
 
+### Choosing a route and sending pointer actions
+
+For a new task on Full, send `{"openRequestId":"edit-01","route":"full"}` to `computer.open`. Omit `route` to use the active Host selection. Check `computer.status.sessionRoute`. Use the observed image for coordinates, excluding viewer letterboxing. With a fresh observation, `input.press` sends a key, `input.click` accepts `button` values `left/right/middle/x1/x2`, and `input.scroll` accepts `horizontal:true` with a signed `delta`. Full delivers `transport:"rdp"` through Seat (`effectiveTransport:"sendInput"`). Check dispatch and release evidence before retrying. For human control, pause first. Only the human needs `viewer.set` with `relativeMouse:true` or Ctrl+Alt+M. Esc releases capture.
+
 Applies to `computerProtocol: 1`. Run the bundled `alongdeskctl.exe` from the main Windows session (one command per step while the Host retains the task Worker, selected window, and latest observation across CLI invocations), or run `alongdesk-mcp.exe --toolset agent` over stdio MCP with identical JSON parameters and receipts.
 
 `host.start`, `session.connect` and `computer.open` accept `"route":"rdp"` or `"route":"full"`. Omit it to keep the effective Host route (factory default `rdp`). Check `sessionRoute` in `session.status` or `computer.status`. If you get `session_route_busy`, leave the existing login intact. Ask the owner before signing out. Include `route` consistently when retrying the same `openRequestId`.
@@ -259,7 +263,7 @@ Always inspect the receipt fields even when the CLI envelope reports `ok: true` 
 - **Human takeover**: `pause` releases held inputs for manual intervention; wait until the user finishes before calling `resume`, re-listing windows, and re-observing.
 - **Closing the task and baseline-aware teardown**: Always call `computer.close` when done and verify `state: "closed"`, `stopped: true`, `inputReleased: true`, and `applicationsPreserved: true` (closing automation preserves child-session apps). The Host caches the 16 most recent completed receipts in memory.
   - If a user child session already existed before your task (or the user wants child apps left open), stop after `computer.close`.
-  - If your task cold-started Host or created a temporary child session (e.g., smoke tests or self-contained one-off automation where pre-task `childSessionId` was `null`), complete full teardown in strict order: run `session.logoff` with the current `childSessionId` **while Host is still running**, then call `host.quit` to exit `AlongDesk.exe`, and confirm `checks.childSessionId.value == null` via `system.inspect` (`host.quit` alone does not sign out the child session).
+  - For an authorized temporary desktop cleanup, verify `sessionRoute`, `childSessionId` and `sessionGeneration` in `session.status`. Run `session.logoff`, confirm that login ended, then quit a Host started by this task. A live Full login returns `full_session_active` on `host.quit`. The RDP child field in `system.inspect` cannot confirm Full sign-out.
 
 ## 6. MCP Managed Entrypoint (`--toolset agent`)
 

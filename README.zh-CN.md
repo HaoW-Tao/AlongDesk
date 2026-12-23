@@ -1,83 +1,70 @@
-# 伴随桌面
+# 伴随桌面 AlongDesk
 
-[English](README.md) · **简体中文** · [使用指南](docs/usage.zh-CN.md) · [两种会话与旧项目升级](docs/session-routes.zh-CN.md)
+[English](README.md) · **简体中文** · [使用指南](docs/usage.zh-CN.md) · [会话路线](docs/session-routes.zh-CN.md)
 
-两条路线共用支持等比缩放、裁切和五键鼠标的 GPU 预览。Full 可在线更改分辨率和刷新率。横向滚轮与可选的 Ctrl+Alt+M 相对鼠标操作见[使用指南](docs/usage.zh-CN.md)。
+AlongDesk 是运行在同一台 Windows 电脑上的伴随桌面，也是通用的**后台 Computer Use 底座**。Windows 原生会话隔离让后台应用拥有自己的光标、键盘状态和前台窗口。AI Agent 通过 CLI、Skill、MCP 或 SDK 操作桌面软件时，你可以继续在主桌面使用物理键鼠，保留当前窗口焦点。两边共用已安装的软件和文件，无需维护虚拟机镜像或重装应用。你可以随时打开窗口、画中画或半透明穿透悬浮窗查看进度，再用热键暂停并接管。
 
-AlongDesk 0.9.1 提供两种第二桌面。**「连接桌面」默认使用 RDP 子会话**，沿用 0.9.0 的设置、凭据和自动化接口。旧项目可继续通过 `alongdeskctl.exe`、SDK 或 MCP 操作这条路线。
+## 一个 Host，两条会话路线
 
-`AlongDesk.exe --full` 在同一个双语 Host 中选择 [Full](HeadlessSession/README.zh-CN.md)，加 `--connect` 才登录。默认仍为 `rdp`。两条路线共用登录凭据。Full 支持 GPU 预览和人工接管。两条路线均支持 Worker 自动化、MCP 和 Computer Use。Full 登录可能中断主桌面声音。
+每个 `AlongDesk.exe` 宿主一次管理一个伴随桌面。两条路线共享设置、当前用户的 DPAPI 凭据库、GPU 预览引擎、Worker 执行器、CLI、SDK、MCP 工具和 Computer Use 协议。
 
-连接 Full 时，[跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md) 自动接入主桌面已有和新开的兼容共享播放流。Full 默认整体静音。两边分别在 Windows 音量合成器中调节 **AlongDesk · 主桌面** 和 **AlongDesk · Full**，各应用音量照常调节，音箱总音量共享。首次安装和更新会短暂重启 Windows Audio。`Open.ps1 -KeepFullAudio` 让 Full 启动时出声，`-NativeMainAudio` 跳过转播。
+| 路线 | 适用场景 | Windows 机制 |
+| --- | --- | --- |
+| `rdp`（默认） | 兼容性最广，建议先试。本地空密码账户可直连。可用原生 RDP 画面或启用 GPU 共享纹理。 | `WTSEnableChildSessions` 与 RDP ActiveX 控件 |
+| `full`（可选） | 在支持的系统上使用高刷低延迟预览。需要 Windows 密码。可在线调整分辨率并请求 60、120、144、240 或 333 Hz，以 Windows 回读的实际模式为准。 | 实验接口 `EXPERIMENTAL_WTSCreateHeadlessSession` 创建独立无头交互会话，GPU 预览显示画面 |
 
-下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。
+Full 在核显与独显之间自动协商适配器。默认的[跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md)为两个桌面分别提供混音器条目，Full 初始静音。确认注销后，Host 复查主桌面播放状态，持续静音时可自动恢复。切换耳机或音箱后，插件在下次启用路由连接时自动迁移并保留第三方音效。安装、迁移和恢复可能短暂中断播放与录音。选择 `fullAudioMode:"native"` 可跳过路由。
 
-## RDP 画面选项
-
-在「设置 → RDP 帧缓冲区重定向」中可选「系统默认」「开启」「关闭」。系统默认不读写该可选属性。改动在下次连接时应用，状态栏和 [Host 接口](docs/interfaces.zh-CN.md)会显示控件读回值或回退情况。
-
-**工具栏 → [画面对比](docs/usage.zh-CN.md#画面对比)** 在 Full 轮测 WGC 和两种 DXGI，在 RDP 还测试原生 RDP 和省电模式。约 20 秒后分别标出最高可见帧率和最低 P95 延迟。可选择任一有效结果应用。
-
-Full 自动使用 GPU 预览。**RDP GPU 共享纹理预览**默认关闭。勾选后可在 WGC、DXGI 低延迟、DXGI 同步显示和 WGC 仅查看省电之间切换。省电模式在无人接管且没有 Worker 时请求暂停原生画面。RDP 在人工使用侧键、横滚轮或相对移动时按需启动子桌面输入助手。可另选连接帧间隔，非默认值短暂影响机器上同时连接的远程会话。详见[实测和限制](docs/rdp-child-session.zh-CN.md)。
-
-并排保留原版时用 `AlongDesk.exe --portable` 启动，单独保存偏好并跳过安装登记及按需任务同步。`--preview-test` 使用临时测试配置。各版本共用单实例和管道，切换前核对当前 Host。
-
-## RDP 子会话原理
-
-AlongDesk 基于 Windows 原生子会话（Child Sessions）机制，在同一台电脑上建立独立的第二交互桌面，并将其呈现在一个普通窗口中。
-
-它在 Windows 系统层级中的分叉位置如下：
+## Windows 会话在哪里分叉
 
 ```text
-物理机与 Windows 内核
-└── 同一 Windows 用户账户（共享文件系统、已安装程序、用户目录）
-    │
-    ├── 主会话 (Session 1) ── 绑定物理显示器与物理键鼠
-    │   └── 默认桌面 (WinSta0\Default)
-    │       └── 主桌面进程与窗口（日常使用；Win+Tab 虚拟桌面也同在这一层，共用焦点与光标）
-    │
-    └── 子会话 (Child Session) ── AlongDesk 从这一层分叉，画面呈现在主桌面的窗口内
-        └── 独立默认桌面 (WinSta0\Default) ── 独立的前台焦点、光标位置与键盘布局
-            └── 子桌面进程与窗口（后台软件、自动化脚本与 Computer Use 操作）
+Windows 电脑 · 同一用户账户 · 共用文件、用户配置与已安装软件
+├─ 主会话 · WinSta0\Default
+│  ├─ 你的前台应用与物理键鼠
+│  └─ AlongDesk.exe · 预览、设置和人工接管
+└─ 伴随会话 · rdp 或 full · 自己的 WinSta0\Default
+   ├─ 独立的前台窗口、光标与键盘布局
+   └─ 应用与 alongdesk-worker.exe · 观察和执行
 ```
 
-- **相比虚拟机 / Windows Sandbox**：分叉点在操作系统与账户层之下，无需维护系统镜像、不重装软件，本地文件直接互通；
-- **相比 `Win + Tab` 虚拟桌面或同会话隐藏桌面**：分叉点在会话（Session）层，拥有独立的会话 ID 与输入队列，后台点击、打字不会抢占物理光标与活动窗口。
-
-子桌面窗口可随时打开查看或人工接管，也可切换为画中画、半透明穿透悬浮窗，或收起至系统托盘在后台持续运行。
+会话隔离的是交互环境。应用仍有当前账户的文件和网络访问权限。单实例应用可通过 `profileName` 或独立浏览器数据目录避免串到主桌面。详见[安全边界](SECURITY.zh-CN.md)。
 
 ## 后台通用 Computer Use
 
-AlongDesk 内置完整的 Windows 桌面感知与执行层，使各类 AI Agent 无需额外的 Computer Use 插件，即可在后台独立桌面中操作任意 Windows 软件：
+- **观察**。通过 UI Automation 读取选中窗口的控件，也可截取窗口或整个伴随桌面，识别自绘画布、游戏等界面。
+- **执行**。可调用控件、输入 Unicode 文本、发送快捷键、点击与拖拽。批量步骤支持等待与接收窗口校验，执行后可读取回执并重新观察。
+- **接管**。使用工具栏或可选的全局快捷键（默认组合 `Ctrl+Shift+Space`）。自动化期间查看窗会防止误触，任务可临时锁定美式键盘布局。
 
-- **语义与视觉双模观察**：优先读取经过剪枝的 UI Automation（UIA）控件树、焦点状态与文档正文（支持常规桌面应用及 WebView2 / XAML 界面），降低纯视觉截图开销；对自绘画布、游戏或任务栏/托盘等场景，提供单窗口（WGC）与全子桌面截图及多坐标系映射。
-- **跨模态连续执行**：支持在单次请求中编排控件操作、文本批量输入、快捷键与坐标点击/拖拽的复合序列（`steps`），可在批内等待新弹出的模态框或系统原生「打开 / 另存为」文件对话框并平滑交接焦点。
-- **后台隔离与随时接管**：任务执行期间自动隔离查看窗误触并按需锁定纯英文键盘布局，避免输入法候选框干扰快捷键，结束后自动恢复原状；用户可随时通过界面或热键暂停自动化并人工接管桌面。
+## 画面预览与人工操作
+
+智能缩放将桌面或裁切区域等比居中。预览可选 WGC、DXGI 和 DXGI 同步显示。RDP 还提供原生画面、仅查看省电模式以及下次连接生效的帧缓冲区重定向（FBR）设置。桌面空闲、窗口可见时可运行[画面对比](docs/usage.zh-CN.md#画面对比)，Full 测三档，RDP 测五档。测试源最高可请求 333 FPS，实际可见帧率以测量为准。
+
+支持五键鼠标和纵横滚轮。操作 3D 视角时，等到可交互 GPU 预览出现首帧，聚焦后按 **Ctrl+Alt+M** 开启相对鼠标。按 **Esc** 释放本地光标。失焦或恢复自动化也会退出捕获。部分游戏可能拒绝合成输入。
 
 ## 开始使用
 
-1. 环境要求：**Windows 10 或 Windows 11（x64）**。发行包内置 .NET 10 桌面运行时，将 `AlongDesk-0.9.1-win-x64.zip` 完整解压并保留同目录的 `runtime` 文件夹即可。
-2. 右键 `AlongDesk.exe`，选择「以管理员身份运行」（从受限终端或隔离桌面环境启动时，可执行 `alongdeskctl.exe host.start`）。
-3. 点击「连接桌面」。本地无密码账户将直接建立连接；使用密码或 Windows Hello PIN 的账户首次连接时需输入一次系统密码（默认通过 Windows DPAPI 在本机加密保存，后续可直接连接，也可随时在设置中清除）。状态显示「已就绪」后即可使用。
-4. 通过子桌面开始菜单或工具栏「启动程序…」运行所需应用。若不希望系统开机自启程序在子桌面中重复运行，可在连接前开启「设置 → 新建子桌面时跳过登录自启动」。
+1. 在 Windows 10 或 11 x64 上完整解压 `AlongDesk-0.9.1-win-x64.zip`，保留可执行文件旁的 .NET 10 `runtime/`。
+2. 以管理员身份运行 `AlongDesk.exe`，点「连接桌面」使用默认路线。`AlongDesk.exe --full` 本次选择 Full，加 `--connect` 自动登录。
+3. 如有提示，请输入 Windows 账户密码。Hello PIN 不能代替密码，可自行选择是否保存。状态显示「已就绪」后，通过「启动程序…」或伴随桌面开始菜单打开应用。详见[使用与设置](docs/usage.zh-CN.md)。
 
 ## 会话控制
 
-- **隐藏窗口**：收起至系统托盘并保持显示连接，子桌面应用与自动化继续运行；双击托盘图标可重新打开。
-- **断开（保留应用）**：关闭显示连接并停止自动化执行器，已打开的程序继续在子会话后台运行。
-- **结束子桌面**：注销子会话并关闭其中所有程序（执行前请先保存工作）。
+| 操作 | 运行状态 |
+| --- | --- |
+| 隐藏到托盘 | 应用与自动化继续运行，双击托盘图标返回。 |
+| 断开 | 保留登录和应用，停止自动化 Worker。重新连接即可继续查看。 |
+| 结束桌面 | 注销并关闭伴随桌面所有应用，请先保存工作。 |
+| 退出 Host | RDP 可以保留应用。Full 存活时可选隐藏保留或注销并退出，此时 `host.quit` 返回 `full_session_active`。 |
 
-分辨率、画中画/穿透模式、音频重定向、剪贴板共享与输入法设置详见[使用指南](docs/usage.zh-CN.md)。
+## 诊断与修复
 
-连接失败时，从工具栏或托盘打开[诊断与修复](docs/diagnostics.zh-CN.md)。也可用 `alongdeskctl diagnostic.check` 在 Host 未运行时只读检查。修复前请确认共享影响。
+连接失败后，从工具栏或托盘打开[诊断与修复](docs/diagnostics.zh-CN.md)。关闭 Host 后也可运行 `alongdeskctl.exe diagnostic.check` 或 `audioPlugin.status` 只读检查。确认共享和音频影响后再批准修复。发行包根目录附有独立排障工具 `AlongDesk-环境诊断与修复.cmd`。
 
 ## 接入方式
 
-- **命令行与 Agent Skill（`alongdeskctl.exe`）**：将包内的 [SKILL.md](SKILL.md)（或 `skills/alongdesk/`）提供给支持本地命令调用的 Agent（如 Claude Code、Codex、Antigravity 等），即可跨进程驱动子桌面完成观察、执行与状态恢复，零额外配置。详见[通用 Agent 接入](docs/computer-agent.zh-CN.md)。
-- **MCP Server（`alongdesk-mcp.exe`）**：通过标准 stdio 接入支持 MCP 的客户端。推荐使用 `--toolset agent`（6 个托管工具，单次调用即可执行动作并附带截图返回），同时兼容包含 27 个细分工具的完整模式。详见 [MCP 与 Computer Use](docs/mcp-computer-use.zh-CN.md)。
-- **C# 与 Python 开发接口**：包内提供 `sdk/AlongDesk.Client.dll`、直连管道桥 `alongdeskctl worker.bridge` 及 Python 客户端 `examples/alongdesk_client.py`。针对高频视觉与排障场景，支持按需开启 WGC 共享内存视频流、动作回放记录与子会话静音音频采样。详见 [C# 客户端与示例](docs/client-quickstart.zh-CN.md) 及 [Worker 接口说明](docs/executor-interface.zh-CN.md)。
-
-常规网页任务建议优先使用主会话的浏览器工具；确需在子桌面启动浏览器（例如无值守操作 Windows 原生文件对话框）时，由于主子会话共用用户目录，请指定独立的 `--user-data-dir` 或通过 `profileName` 隔离配置目录，避免浏览器单实例机制将窗口合并回主桌面。
+- **CLI 与 Skill** — 从 `alongdeskctl.exe computer.describe` 和 [Agent 操作指南](SKILL.md) 开始，发行包内也提供 `skills/alongdesk/`。
+- **MCP 标准输入输出** — `alongdesk-mcp.exe --toolset agent` 提供 6 个托管工具，`--toolset all` 提供 27 个工具。两条路线共用工具名。
+- **C# 与 Python** — 使用 `sdk/AlongDesk.Client.dll` 或 `examples/alongdesk_client.py` 和 `worker.bridge`。Worker 还支持共享内存帧流、动作记录与音频采样。
 
 ## 文档导航
 
@@ -95,14 +82,14 @@ AlongDesk 内置完整的 Windows 桌面感知与执行层，使各类 AI Agent 
 
 ## 从源码构建
 
-在 Windows x64 环境下使用 PowerShell 7 与 **.NET SDK 10.0.x**、Visual Studio C++ x64 工具与 Windows SDK，于仓库根目录执行：
+使用 Windows x64、PowerShell 7、稳定版 .NET SDK 10.0.x、Visual Studio C++ x64 工具和 Windows SDK 10.0.26100.0。在仓库根目录执行以下[构建与发布](docs/release.zh-CN.md)命令。
 
 ```powershell
+.\native\build.cmd
+.\HeadlessSession\build.cmd --native-only
 dotnet build .\AlongDesk.sln -c Release
-.\scripts\package.ps1
+.\scripts\package.ps1 -OutputDirectory .\artifacts\release
 ```
-
-构建产物输出至 `artifacts/` 目录，详见[构建与发布说明](docs/release.zh-CN.md)。
 
 ## 许可证
 

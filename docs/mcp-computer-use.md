@@ -2,6 +2,8 @@
 
 **English** · [简体中文](mcp-computer-use.zh-CN.md) · [README](../README.md) · [Managed Agent Protocol](computer-agent.md) · [Agent Runbook](../SKILL.md)
 
+Use coordinates from the observation image, excluding viewer bars and window offsets. With `route:"full"`, legacy `transport:"rdp"` runs through Seat (`effectiveTransport:"sendInput"`). Check the receipt before retrying. `desktop_viewer` calls `viewer.set` for manual capture, equivalent to Ctrl+Alt+M on a focused GPU preview. Esc exits.
+
 `desktop_click`, `desktop_drag` and managed pointer actions accept `button` values `left/right/middle/x1/x2`. Use `horizontal:true` for horizontal scrolling. The `computer` tool supports `x1_click`, `x2_click`, `mouse_down`, `mouse_up` and `drag` with the latter three taking `button`. Use `desktop_viewer` with `action:"set"` and `relativeMouse:true` only for an explicit human request. Esc releases capture.
 
 `alongdesk-mcp.exe` speaks standard MCP over stdio (JSON-RPC 2.0) and shares the bundled `runtime/` folder with the Host. It supports both legacy `2025-11-25` initialization handshakes and stateless `2026-07-28` per-request metadata negotiation.
@@ -118,7 +120,7 @@ Full action schemas, `expect.focused` / `expect.receiver` guards, `diffFrom` / `
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
 ```
 
-Tool responses return a JSON text block first, followed by standard `image/png` content blocks whenever screenshots are produced. `notifications/cancelled` cancels an in-flight `computer_act` using its task and operation ID. Closing stdin automatically cleans up tasks owned by that MCP connection.
+The first `content` block in each tool response contains JSON text, followed by standard `image/png` content blocks whenever screenshots are produced. `notifications/cancelled` cancels an in-flight `computer_act` using its task and operation ID. Closing stdin automatically cleans up tasks owned by that MCP connection.
 
 ## 5. Classic Toolsets (`all`, `semantic`, `computer`)
 

@@ -2,6 +2,12 @@
 
 **English** · [简体中文](diagnostics.zh-CN.md) · [README](../README.md) · [Host & CLI Reference](interfaces.md)
 
+## Choose the check by route
+
+Run `alongdeskctl.exe diagnostic.check` for RDP connection evidence or `alongdeskctl.exe audioPlugin.status` for Full endpoint and routing state. The release contains `AlongDesk-环境诊断与修复.cmd` at its root. Its RDP repairs cannot supply missing Full exports. For Full, check `host.capabilities.fullSession`, the selected route and the trusted [release layout](release.md). Do not grant broad write access to `%ProgramData%\AlongDesk\FullRuns\Full-<guid>\`. SYSTEM and Administrators control the run files. The user can read and execute them and write to `logs\`. Treat any retained run directory as private.
+
+The Host's `--watch-policy` process guards pending LSA changes. Do not edit or delete the recovery journal to force a retry. [Security boundaries](../SECURITY.md)
+
 Applies to AlongDesk 0.9.1 (protocol `0.9`). AlongDesk writes structured local metadata logs and provides `alongdeskctl diagnostic.export` with no telemetry or automatic upload.
 
 ## Local Logs
@@ -35,7 +41,7 @@ Run scripts/package-diagnostics.ps1 to build dist/AlongDesk-环境诊断与修�
 
 - Repairs can set disabled RDP services to manual, start TermService, enable child sessions, restore the service DLL path, register mstscax.dll and remove incorrect localhost aliases from hosts. Starting TermService may restore previously allowed RDP listening. Keep service path and hosts backups private.
 - Missing files or a failed retest offer targeted SFC checks on four files. Missing services offer a full SFC scan. The script cannot undo SFC repairs.
-- The [PowerShell source](../scripts/AlongDesk-Diagnostics.ps1) defaults to read-only in 64-bit Windows PowerShell 5.1 or PowerShell 7. Run elevated with -Repair for guided repair or add -WhatIf for preview. -Minutes accepts 1–240 (default 30). -OutputDirectory defaults to the script directory with Desktop and TEMP fallbacks. -RestoreChildDisabled reverses a prior enable after closing child sessions. The source CMD requires its sibling PS1.
+- The source script `scripts/AlongDesk-Diagnostics.ps1` defaults to read-only in 64-bit Windows PowerShell 5.1 or PowerShell 7. Run elevated with -Repair for guided repair or add -WhatIf for preview. -Minutes accepts 1–240 (default 30). -OutputDirectory defaults to the script directory with Desktop and TEMP fallbacks. -RestoreChildDisabled reverses a prior enable after closing child sessions. The source CMD requires its sibling PS1.
 
 ## Connection diagnosis
 

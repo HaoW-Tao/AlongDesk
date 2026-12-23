@@ -1,6 +1,8 @@
-# Keyboard, Mouse, IME, and RDP Input
+# Keyboard, Mouse and IME on Both Routes
 
 **English** · [简体中文](input.zh-CN.md) · [README](../README.md) · [Worker Interface](executor-interface.md) · [Managed Agent Protocol](computer-agent.md)
+
+Choose `route` in `host.start`, `session.connect` or `computer.open`. The GPU viewer centers a scaled desktop or crop. Bars ignore new presses. A drag clamps at the image edge and an outside release still ends it. For manual `viewer.set {"relativeMouse":true}` or Ctrl+Alt+M, focus the first interactive frame. Esc, losing focus and resuming automation release the cursor. Horizontal `input.scroll` uses `horizontal:true` and a signed delta.
 
 `button` supports `left/right/middle/x1/x2` for click, drag, down and up. With `transport:"rdp"`, side buttons, horizontal wheel and relative movement use the local Worker on RDP or the authenticated Seat on Full. The result exposes `effectiveTransport:"sendInput"`. Keep the same requested transport through a gesture. Manual relative capture is a separate [viewer setting](usage.md).
 

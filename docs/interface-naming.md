@@ -2,6 +2,13 @@
 
 **English** · [简体中文](interface-naming.zh-CN.md) · [README](../README.md) · [Host & CLI Reference](interfaces.md) · [Worker Interface](executor-interface.md)
 
+## Route and transport names
+
+- `host.start`, `session.connect` and `computer.open` accept `route` (`rdp` or `full`). `sessionRoute` is the preference in settings and the effective route in status. `host.capabilities.sessionRoutes` lists choices. `fullSession` reports `installed`, `supported` and `automation`. A live Full login blocks `host.quit` with `full_session_active`.
+- `fullRefreshHz`, `fullCaptureMode`, `fullAudioMode`, `fullKeepAudio` and `fullRecoverAudioOnExit` belong to `settings.set`. `display.set.refreshHz` is a runtime request. `viewer.benchmark.fps` sets a test source up to 333 FPS. Full omits RDP and eco. `viewer.get` and `viewer.set` expose `relativeMouse`.
+- `transport` selects how to deliver input. On Full, `transport:"rdp"` returns `effectiveTransport:"sendInput"`. A login keeps its `sessionGeneration` across changes to `previewGeneration`. [Parameters and defaults](interfaces.md)
+- Local probes are `diagnostic.check` and `audioPlugin.status`. `diagnostic.repair`, `diagnostic.restore`, `audioPlugin.reset` and `audioPlugin.uninstall` require an elevated local CLI and `confirm:true`.
+
 Applies to AlongDesk 0.9.1 (protocol `0.9`). Method and field names are designed so callers can tell which object an operation targets without redundant aliases.
 
 ## Core Rules
@@ -10,7 +17,7 @@ Applies to AlongDesk 0.9.1 (protocol `0.9`). Method and field names are designed
 2. `viewer` always refers to the Host viewer window on the main desktop; `window` always refers to an application window inside the child desktop.
 3. Collection queries use `list`, reading state/properties uses `get`, mutating properties uses `set`, lifecycle state uses `status`, and bounded polling uses `wait`.
 4. Input actions use `click`, `hover`, `type`, `press`, `scroll`, `drag`, `move`, `keyDown`, `keyUp`, `mouseDown`, and `mouseUp`. `type` inserts deterministic Unicode text; `press` sends physical keys or key chords. Input routing is selected via `transport` (`"sendInput"` or `"rdp"`), without `rdp.*` or `hid.*` method aliases.
-5. Request payloads use `params` with `lowerCamelCase` JSON keys; error codes use `snake_case`; envelopes consistently use `id`, `method`, `ok`, `result`, and `error`.
+5. Requests identify the `method` and use `lowerCamelCase` keys in `params`. Responses use `id`, `ok`, `result` and `error`. Error codes use `snake_case`.
 6. New options extend existing methods via explicit parameters unless the target entity or lifecycle differs.
 
 ## Method Namespaces and Targets
@@ -27,7 +34,7 @@ Applies to AlongDesk 0.9.1 (protocol `0.9`). Method and field names are designed
 | `profile` | `list / delete` | Host per-app isolated profile directories |
 | `host` | `capabilities / quit` (`host.start` is local CLI) | Host (`host.start` launches/escapes `AlongDesk.exe` onto `WinSta0\Default`) |
 | `worker` | `bridge` | `alongdeskctl worker.bridge` persistent stdio JSON-RPC bridge |
-| ` worker` | `status / pause / resume / cancel / stop` | Host (registered Worker control) or direct Worker pipe |
+| `worker` | `status / pause / resume / cancel / stop` | Host (registered Worker control) or direct Worker pipe |
 | `worker` | `register / unregister` | Internal child-to-Host registration |
 | `frame` | `start / status / stop` | Worker zero-copy WGC shared-memory video stream |
 | `recorder` | `status / set / clear / export` | Worker flight recorder |
@@ -45,7 +52,7 @@ Applies to AlongDesk 0.9.1 (protocol `0.9`). Method and field names are designed
 | `element` | `list / get / find / check / wait` | Worker UIA queries |
 | `element` | `invoke / setValue / toggle / select / expand / collapse` | Worker UIA pattern actions |
 | `clipboard` | `get / set` | Worker child-session Unicode clipboard |
-| `input` | `click / hover / type / press / scroll / drag / move / keyDown / keyUp / mouseDown / mouseUp` | Worker (`input.forward` is internal Worker -> Host RDP forwarding) |
+| `input` | `click / hover / type / press / scroll / drag / move / keyDown / keyUp / mouseDown / mouseUp` | Worker (`input.forward` is internal Worker → Host forwarding to RDP or Full Seat) |
 
 ## Product and Runtime Identifiers
 

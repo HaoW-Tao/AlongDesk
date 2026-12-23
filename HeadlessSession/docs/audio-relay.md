@@ -4,7 +4,7 @@
 
 ## Controls in Windows
 
-Connect with `AlongDesk.exe --full`. Open **Settings → System → Sound → Volume mixer** on the desktop you want to adjust. Each desktop has an AlongDesk control and retains its application controls.
+Connect with `AlongDesk.exe --full --connect`. Open **Settings → System → Sound → Volume mixer** on the desktop you want to adjust. Each desktop has an AlongDesk control and retains its application controls.
 
 | Windows mixer entry | What it controls | Initial setting |
 | --- | --- | --- |

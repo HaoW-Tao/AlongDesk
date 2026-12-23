@@ -2,9 +2,13 @@
 
 [English](THIRD_PARTY.md) · **简体中文** · [返回首页](README.zh-CN.md)
 
+## 组件布局
+
+稳定版 .NET SDK 10.0.x 构建将一份桌面运行时置于 `runtime/`。Host 和 Worker 共用 `AlongDesk.Preview.dll`。Full 原生程序和音频组件随 `HeadlessSession/out/` 分发。根目录的 `AlongDesk-环境诊断与修复.cmd` 内嵌项目诊断脚本并使用本机 PowerShell。请保留两个 `licenses/` 目录中的声明。文件清单见[发布指南](docs/release.zh-CN.md)，Full 运行目录 DACL 和 LSA 策略看守见[安全说明](SECURITY.zh-CN.md)。
+
 本项目自研源码、脚本与文档采用 **GPL-3.0-only** 许可证，版权所有 © 2026 HaoW-Tao 及 AlongDesk 贡献者，详见 [LICENSE](LICENSE) 与 [COPYRIGHT](COPYRIGHT)。本项目许可证不对微软组件重新授权。
 
-RDP 预览库和 [Full 模块](HeadlessSession/THIRD_PARTY.zh-CN.md)使用 C++/WinRT 和静态链接的 MSVC 运行库。
+共享预览库和 [Full 模块](HeadlessSession/THIRD_PARTY.zh-CN.md)使用 C++/WinRT 和静态链接的 MSVC 运行库。
 
 | 组件 | 来源与用途 | 条款与声明 |
 | --- | --- | --- |

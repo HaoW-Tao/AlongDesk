@@ -2,6 +2,12 @@
 
 **English** · [简体中文](executor-interface.zh-CN.md) · [README](../README.md) · [Host RPC & CLI](interfaces.md) · [Input Reference](input.md)
 
+### Route and input receipts
+
+Pick `route` at `host.start`, `session.connect` or `computer.open`. The same Worker uses `sessionRoute` on both desktops. `worker.status.inputTransports` describes the effective transport. For `transport:"rdp"` on Full, require `effectiveTransport:"sendInput"` and inspect `receipt.sequence`, `executed`, `heldKeys`, `heldButtons`, `errorCode` and `inputReleased`. A partial batch requires observation before another action. Hiding the viewer leaves the Worker connected.
+
+Use `left/right/middle/x1/x2` and `horizontal:true` for side scrolling. Coordinates refer to the capture. Viewer bars and cropping never adjust Worker coordinates. `viewer.set {"relativeMouse":true}` is for human takeover (Ctrl+Alt+M, Esc to exit). Worker relative motion uses `input.move` with `mode:"relative"`.
+
 Applies to AlongDesk 0.9.1 (protocol `0.9`). The Host, Worker, Client SDK, CLI bridge, and built-in `alongdesk-mcp.exe` are part of the core runtime. For keyboard/mouse transports and IME locking see [Input Reference](input.md); for agent workflows see [SKILL.md](../SKILL.md) and [Managed Agent Protocol](computer-agent.md).
 
 Both routes expose the same Worker methods. `worker.status` reports `sessionRoute` and `inputTransports.effectiveRdp`. On Full, `transport:"rdp"` and `defaultTransport:"rdp"` use the authenticated Seat and report `effectiveTransport:"sendInput"`. Hiding the viewer leaves automation active. Disconnecting ends the Worker connection.
@@ -52,7 +58,7 @@ Pass repeatable `--allow-exe` flags or `--allow-any-exe` (requires Host `allowUn
 }
 ~~~
 
-Pause, resume, status, cancel, and stop messages pass `control: true` on the outer `message.send` envelope so they use reserved control queue capacity. Replies arrive on `alongdesk-<workerId>-<commandId>` (`{id, ok, result, error}`), read via `message.receive` (`waitMs: 1000`) and acknowledged via `message.ack`. Commands are acknowledged before execution and never replayed automatically.
+Pause, resume, status, cancel, and stop messages pass `control: true` on the outer `message.send` envelope so they use reserved control queue capacity. Replies arrive on `alongdesk-<workerId>-<commandId>` (`{id, ok, result, error}`), read via `message.receive` (`waitMs: 1000`) and acknowledged via `message.ack`. Check the sending session and `payload.id`. Commands are acknowledged before execution and never replayed automatically.
 
 5. Typical sequence: list or wait for windows → `window.select` → `window.capture` → send input referencing `captureId` → observe again to verify.
 
