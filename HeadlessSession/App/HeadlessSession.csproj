@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>WinExe</OutputType>
-    <UseWindowsForms>true</UseWindowsForms>
-  </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="../../src/Shared/Protocol.cs;../../src/Shared/Audio*.cs;../../src/Shared/DesktopAudioInstaller.cs;../../src/Shared/WindowsAudioMachine.cs" Link="Shared/%(Filename)%(Extension)" />
-  </ItemGroup>
-</Project>

@@ -4,7 +4,7 @@
 
 AlongDesk 0.9.1 提供两种第二桌面。**「连接桌面」默认使用 RDP 子会话**，沿用 0.9.0 的设置、凭据和自动化接口。旧项目可继续通过 `alongdeskctl.exe`、SDK 或 MCP 操作这条路线。
 
-**「Full 第二桌面（实验）…」** 或 `AlongDesk.exe --full` 打开[独立人工接管窗口](HeadlessSession/README.zh-CN.md)，不接入 Worker。Full 使用单独的登录凭据。本机实测 Full 登录会接管主音频，注销后主桌面仍可能失声。确认注销后，程序默认复查主桌面声音，仍失声时自动重启 Windows Audio 及原先运行的依赖服务。可在连接页或预览菜单选择「检查主桌面声音…」，也可运行 `HeadlessSession\out\ConsoleAudio.exe check`。[声音检查和恢复](HeadlessSession/README.zh-CN.md#主桌面声音)无需登录 Full。
+`AlongDesk.exe --full` 在同一个双语 Host 中选择 [Full](HeadlessSession/README.zh-CN.md)，加 `--connect` 才登录。默认仍为 `rdp`。两条路线共用登录凭据。Full 支持 GPU 预览和人工接管，Worker 自动化、MCP 和 Computer Use 仍使用 RDP。Full 登录可能中断主桌面声音。
 
 连接 Full 时，[跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md) 自动接入主桌面已有和新开的兼容共享播放流。Full 默认整体静音。两边分别在 Windows 音量合成器中调节 **AlongDesk · 主桌面** 和 **AlongDesk · Full**，各应用音量照常调节，音箱总音量共享。首次安装和更新会短暂重启 Windows Audio。`Open.ps1 -KeepFullAudio` 让 Full 启动时出声，`-NativeMainAudio` 跳过转播。
 

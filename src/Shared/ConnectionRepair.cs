@@ -93,7 +93,8 @@ internal static class ConnectionRepair
     internal static bool CanTrial(JsonElement s, bool interactive = false)
     {
         var auth = s.GetProperty("auth");
-        return s.GetProperty("state").GetString() is "idle" or "disconnected" or "error" &&
+        return (!s.TryGetProperty("sessionRoute", out var route) || route.GetString() == "rdp") &&
+            s.GetProperty("state").GetString() is "idle" or "disconnected" or "error" &&
             s.GetProperty("recoveryError").ValueKind == JsonValueKind.Null && s.GetProperty("hostDesktopInteractive").GetBoolean() &&
             !s.GetProperty("connected").GetBoolean() && !s.GetProperty("ready").GetBoolean() &&
             s.GetProperty("childSessionId").ValueKind == JsonValueKind.Null && !s.GetProperty("startupSettling").GetBoolean() &&

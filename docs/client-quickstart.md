@@ -4,7 +4,7 @@
 
 `AlongDesk.Client` is a standalone .NET 10 Windows class library under the `AlongDesk` namespace. You can reference the source project or the packaged `sdk/AlongDesk.Client.dll` directly without copying Host, Worker, or named-pipe code. (Not published to NuGet.org.)
 
-`session.status.sessionRoute` is always `"rdp"`. `host.capabilities.fullSession` reports `{installed,automation:false}` for the bundled Full launcher. `AlongDesk.exe --full` opens a separate connection dialog. Host RPCs stay on RDP. See [compatibility and upgrades](session-routes.md).
+`session.status.sessionRoute` reports the selected `rdp` (default) or `full` route. `session.connect` accepts an optional `route`. `host.capabilities.fullSession` reports `installed`, `supported` (console and Windows exports) and `automation:false`. Check the route before launching automation. [Session routes](session-routes.md)
 
 ## 1. Run the Bundled QuickStart
 

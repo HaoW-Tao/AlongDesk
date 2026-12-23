@@ -4,7 +4,7 @@
 
 Applies to AlongDesk 0.9.1.
 
-This guide covers the default RDP route. **Full desktop (experimental)…** and `AlongDesk.exe --full` open a separate manual viewer. Full login may cause persistent main desktop audio loss. See [session routes and upgrades](session-routes.md).
+`AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Worker automation, MCP and Computer Use still require RDP. Full login can interrupt console audio.
 
 ## 1. Extract and Launch
 

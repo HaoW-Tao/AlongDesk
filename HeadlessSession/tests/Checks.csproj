@@ -5,9 +5,9 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../App/AudioReport.cs" />
-    <Compile Include="../App/DesktopSpeaker.cs" />
-    <Compile Include="../App/FullCredentials.cs;../App/LaunchOptions.cs;../App/PreviewCheck.cs;../App/SessionInput.cs;../App/StartupApproval.cs" />
+    <Compile Include="../../src/Host/Sessions/AudioReport.cs" />
+    <Compile Include="../../src/Host/Sessions/DesktopSpeaker.cs;../../src/Shared/DesktopMixer.cs" />
+    <Compile Include="../../src/Worker/SessionInput.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/Shared/Protocol.cs;../../src/Shared/Audio*.cs;../../src/Shared/DesktopAudioInstaller.cs;../../src/Shared/WindowsAudioMachine.cs" Link="Shared/%(Filename)%(Extension)" />

@@ -4,7 +4,7 @@
 
 `AlongDesk.Client` 是可直接引用的 .NET 10 Windows 类库（命名空间 `AlongDesk`），无需复制 Host、Worker 或命名管道代码。仓库提供源码，发行包 `sdk/` 目录包含编译好的 `AlongDesk.Client.dll`（未发布至 NuGet.org）。
 
-`session.status.sessionRoute` 固定为 `"rdp"`。`host.capabilities.fullSession` 返回 `{installed,automation:false}`，只检测发行包内的 Full 入口。`AlongDesk.exe --full` 打开独立连接页。现有 RPC 不会切换到 Full。[兼容性与升级](session-routes.zh-CN.md)
+`session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`session.connect` 可传 `route`。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:false`。开始自动化前请核对路线。[两种会话](session-routes.zh-CN.md)
 
 ## 1. 运行随包完整示例
 

@@ -49,6 +49,7 @@ static Process Start(string executable, params string[] arguments)
 
 (string Name, Func<Task> Run)[] suites =
 [
+    ("FullSession", () => FullSessionSmoke.RunAsync(root, temporary)),
     ("AudioInstaller", AudioInstallerSmoke.RunAsync),
     ("Connection", () => ConnectionSmoke.RunAsync(root)),
     ("ConnectionPolicy", ConnectionPolicySmoke.RunAsync),

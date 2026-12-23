@@ -39,6 +39,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Capabilities.cs" Link="Shared\Capabilities.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)DiagnosticLog.cs" Link="Shared\DiagnosticLog.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ProcessIdentity.cs" Link="Shared\ProcessIdentity.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)FullTransport.cs;$(MSBuildThisFileDirectory)DesktopMixer.cs" Link="Shared\%(Filename)%(Extension)" />
     <Compile Include="$(MSBuildThisFileDirectory)ProcessTracker.cs" Link="Shared\ProcessTracker.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)LaunchHelper.cs" Link="Shared\LaunchHelper.cs" />
   </ItemGroup>

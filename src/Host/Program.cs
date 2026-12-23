@@ -5,6 +5,15 @@ namespace AlongDesk;
 
 internal static class Program
 {
+    private static void Forward(uint parent, HostOptions options)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        new PipeClient(parent).CallAsync("viewer.show", new { route = options.Route, connect = options.Connect,
+            viewOnly = options.ViewOnly, suppressStartup = options.SuppressStartup, fullRefreshHz = options.FullHz,
+            fullCaptureMode = options.Capture, nativeAudio = options.NativeAudio, keepAudio = options.KeepAudio,
+            skipRecovery = options.SkipRecovery }, limit.Token).GetAwaiter().GetResult();
+    }
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -36,16 +45,11 @@ internal static class Program
             // This only reads preferences; MainForm reports an unreadable settings file.
             try { UiText.Language = HostSettings.Load(HostSettings.FilePath).Language; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException) { }
-            if (args is ["--full"])
-            {
-                Environment.ExitCode = FullSessionLauncher.Run();
-                return;
-            }
             HostOptions options = HostOptions.Parse(args);
             if (options.Language is not null) UiText.Language = options.Language;
             if (args.Contains("--help"))
             {
-                MessageBox.Show("AlongDesk.exe --full (Full 实验版 / experimental Full viewer)\nAlongDesk.exe [--connect] [--hidden] [--width 1920] [--height 1080]\n[--suppress-startup | --normal-startup] [--view-only | --interactive] [--connect-timeout 60]\n[--audio | --no-audio] [--language zh-CN|en] [--portable | --preview-test]\n\n" + UiText.Choose(
+                MessageBox.Show("AlongDesk.exe [--route rdp|full | --full] [--connect]\nAlongDesk.exe [--connect] [--hidden] [--width 1920] [--height 1080]\n[--suppress-startup | --normal-startup] [--view-only | --interactive] [--connect-timeout 60]\n[--audio | --no-audio] [--language zh-CN|en] [--portable | --preview-test]\n\n" + UiText.Choose(
                     "--portable 使用独立偏好并跳过安装登记。--preview-test 隐藏启动，仅查看，临时禁用登录启动项，锁定子桌面纯英文布局，关闭声音重定向，配置仅本次有效。\n默认只打开管理窗口。设置可保存语言、分辨率、缩放、启动策略、仅查看、剪贴板、声音和等待提醒；命令行覆盖仅作用于本次运行，除非之后保存设置。声音默认关闭，修改后重连生效。启动抑制仅新建子会话生效。子桌面应用可单独结束；结束整个子桌面会注销并关闭全部子桌面应用。\n命令接口使用 alongdeskctl.exe，见 README.zh-CN.md。",
                     "--portable keeps separate preferences and skips registration. --preview-test uses temporary settings, hidden view-only startup, login startup suppression, plain child keyboard layout and no audio redirection.\nOpens the management window without connecting. Settings saves language, resolution, scaling, startup policy, view-only mode, clipboard, audio and the reminder. CLI overrides apply to this run unless subsequently saved. Audio defaults off and changes apply on reconnect. Startup suppression affects only new sessions. Child apps can be ended individually; ending the whole child desktop signs it out and closes its apps.\nUse alongdeskctl.exe for the command interface; see README.md."), UiText.AppName);
                 return;
@@ -60,7 +64,7 @@ internal static class Program
             {
                 if (options.RelaunchGuard)
                     throw new InvalidOperationException($"Host still on isolated desktop ({desktopName}); aborting relaunch.");
-                if (IsHostRunning(parentId)) return;
+                if (IsHostRunning(parentId)) { Forward(parentId, options); return; }
                 string executable = Environment.ProcessPath ?? throw new InvalidOperationException("Host executable unavailable.");
                 string forwarded = string.Join(" ", args.Select(CommandLine.Quote).Append("--relaunch-guard"));
                 InteractiveDesktopLauncher.LaunchInSession(parentId, executable, forwarded, AppContext.BaseDirectory,
@@ -70,6 +74,7 @@ internal static class Program
             }
             // One host per account, including across sessions; do not take over an existing viewer.
             using Mutex instance = new(true, $@"Global\AlongDesk-{identity.User!.Value}", out bool created);
+            if (!created && options.Route != null) { Forward(parentId, options); return; }
             if (!created) throw new InvalidOperationException(UiText.Choose("该账户已有伴随桌面宿主。请使用托盘或 alongdeskctl viewer.show 显示现有窗口。", "A host is already running for this account. Use the tray or alongdeskctl viewer.show to open it."));
             using var window = new MainForm(options, parentId);
             started = true;

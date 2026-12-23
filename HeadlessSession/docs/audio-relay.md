@@ -44,7 +44,7 @@ When Full is muted, the effect silences newly opened, unidentified streams until
 
 First setup and updates briefly interrupt Windows Audio and restore active dependent services. AlongDesk replaces its previous effect on the default speaker, preserving the original chain. The installed effect passes audio through when idle. The controller, Session 0 receiver and effect must be from the same build. The installer stores the endpoint record and control table in `%ProgramFiles%\WindowsSessionAudio`. The table contains identities, levels and liveness data. Do not start another router alongside this one.
 
-After confirmed Full sign-out, the manager stops routing, checks native playback and restarts Windows Audio with its previously active dependents only if still silent. Some applications need to reopen the device after a restart. See `host.log` for assignments, counts when levels change and recovery results, `broker.log` for receiver startup and sign-out, and `logs\seat.log` for Full mixer errors.
+Host measures output after routing stops. Recovery requires confirmed sign-out, persistent silence and recovery enabled. Check `session.status.fullAudioStatus`.
 
 On the next routed Full connection, AlongDesk moves its effect to the current default output, preserving third-party effects. A matching installation skips the service restart. Installation, migration, reset and removal briefly interrupt playback and recording. Close Full before using Settings or the elevated local CLI to reset or remove the plugin.
 

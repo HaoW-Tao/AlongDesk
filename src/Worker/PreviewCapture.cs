@@ -26,7 +26,7 @@ internal static class PreviewCapture
     [DllImport("kernel32.dll")]
     private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
 
-    public static int Run(uint host, uint child, string channel)
+    public static int Run(uint host, uint child, string channel, uint? hostPid = null)
     {
         if (child == 0 || host == child || Process.GetCurrentProcess().SessionId != child ||
             !Guid.TryParseExact(channel, "N", out _)) return 2;
@@ -37,10 +37,11 @@ internal static class PreviewCapture
         try { pipe.Connect(0); }
         catch (TimeoutException) { return 0; }
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var status = new PipeClient(host).CallAsync("session.status", new { }, timeout.Token).GetAwaiter().GetResult();
-        if (status.GetProperty("childSessionId").GetUInt32() != child || !status.GetProperty("ready").GetBoolean() ||
-            !GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint pid) ||
-            status.GetProperty("hostProcessId").GetUInt32() != pid) return 3;
+        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint pid) || hostPid.HasValue && hostPid != pid) return 3;
+        var status = new PipeClient(host).CallAsync("session.status", new { previewChannel = hostPid.HasValue ? channel : null },
+            timeout.Token).GetAwaiter().GetResult();
+        if (status.GetProperty("childSessionId").GetUInt32() != child || status.GetProperty("hostProcessId").GetUInt32() != pid ||
+            !hostPid.HasValue && !status.GetProperty("ready").GetBoolean()) return 3;
         byte[] request = new byte[9];
         pipe.ReadExactly(request);
         using var dc = Graphics.FromHwnd(IntPtr.Zero);

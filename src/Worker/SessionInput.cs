@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 namespace AlongDesk;
 
-sealed class SessionInput(Func<SessionInput.Native,bool> inject) {
+sealed class SessionInput(Func<SessionInput.Native,bool> inject, int width, int height) {
     [StructLayout(LayoutKind.Explicit,Size=40)]
     internal struct Native {
         [FieldOffset(0)]public int type;
@@ -41,7 +41,7 @@ sealed class SessionInput(Func<SessionInput.Native,bool> inject) {
     }
 
     public void Move(int x,int y) => Input(new Native {flags=0x8001,
-        x=(int)((Math.Clamp(x,0,2559)+.5)*65536/2560),y=(int)((Math.Clamp(y,0,1439)+.5)*65536/1440)});
+        x=(int)((Math.Clamp(x,0,width-1)+.5)*65536/width),y=(int)((Math.Clamp(y,0,height-1)+.5)*65536/height)});
     public void Wheel(int delta,bool horizontal) => Input(new Native {flags=horizontal?4096:2048,data=delta});
     public string Summary => $"injected={Events} failed={Failed} heldKeys={down.Count} heldButtons={buttons.Count}";
 }

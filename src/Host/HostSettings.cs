@@ -10,8 +10,12 @@ internal sealed record HostSettings(string StartupPolicy = "normal", bool ViewOn
     bool AllowUnrestrictedWorker = true, bool EnableFrameStream = true, bool AllowProfileIsolation = true,
     bool EnableFlightRecorder = false, int FlightRecorderCapacity = 32, bool EnableAudioTap = false,
     bool EnableOnDemandLaunch = true, bool? EnableFrameBufferRedirection = null,
-    bool GpuPreview = false, int RdpFrameIntervalMs = 0, string GpuPreviewMode = "wgc")
+    bool GpuPreview = false, int RdpFrameIntervalMs = 0, string GpuPreviewMode = "wgc",
+    string SessionRoute = "rdp", int FullRefreshHz = 144, string FullCaptureMode = "auto",
+    string FullAudioMode = "relay", bool FullKeepAudio = false, bool FullRecoverAudioOnExit = true)
 {
+    public static readonly int[] FullRates = [60, 120, 144, 240, 333];
+    public static readonly string[] FullModes = ["auto", "dxgi", "dxgiSync", "wgc"];
     public static readonly string[] PreviewModes = ["wgc", "dxgi", "dxgiSync", "eco"];
     public static readonly int[] Intervals = [0, 15, 8, 4, 3];
     public static bool Portable => Environment.GetCommandLineArgs().Any(arg => arg is "--portable" or "--preview-test");
@@ -34,6 +38,9 @@ internal sealed record HostSettings(string StartupPolicy = "normal", bool ViewOn
     public void Validate()
     {
         UiText.ValidateLanguage(Language);
+        if (SessionRoute is not ("rdp" or "full") || !FullRates.Contains(FullRefreshHz) ||
+            !FullModes.Contains(FullCaptureMode) || FullAudioMode is not ("relay" or "native"))
+            throw new ArgumentException(UiText.Choose("会话路线或 Full 参数无效。", "Invalid route or Full settings."));
         if (!PreviewModes.Contains(GpuPreviewMode))
             throw new ArgumentException("gpuPreviewMode must be wgc, dxgi, dxgiSync or eco.");
         if (!Intervals.Contains(RdpFrameIntervalMs))

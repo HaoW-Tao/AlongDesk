@@ -4,28 +4,17 @@
 
 ## 每一层负责什么
 
-```text
-控制台用户 → 连接页 → 临时 LocalSystem 服务 → Windows 创建 Full 活动会话
-     预览窗口 ← 交换链 ← 同卡 D3D11 共享纹理 ← DXGI / WGC ← 第二桌面合成
-     键盘鼠标 → 本机命名管道 → 第二会话进程 → SendInput → 本会话前台应用
-```
+Host 通过 `FullHost.dll` 的 `RunDesktopInDirectory` 启动临时 Broker。受保护的 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` 保存固定原生组件、Worker 路径和 `broker.json`。Broker 在新登录的默认桌面启动 `alongdesk-worker.exe --full-seat`。双方核对管道进程、会话编号和登录时间，Seat 负责显示握手、混音和人工输入。预览由独立 Worker 通道承载。
 
-- [启动器](../Open.ps1)按启用的音频选项复制固定清单内的文件。每次使用新的受限运行目录。程序、管道身份文件和服务日志由管理员或系统写入，普通权限的第二会话进程可写自己的 `logs\`。正常结束后尝试删除本轮暂存程序。
-- 入口 (`App/Program.cs`)在显示密码框前检查控制台和系统 DLL 导出的创建、停止接口。服务 (`native/broker.cpp`)用本地 x64 V1 声明动态调用，布局参照实验 SDK 10.0.28000.3231，长度到父会话字段末尾。编译期布局检查和导出存在都不能保证实际兼容。返回 30 / 31 表示缺少入口，32 表示实际创建失败，另报 Windows 错误。131 表示输入桌面或 2K 显示未就绪。遇到不兼容可改用原版 AlongDesk 的 RDP 子会话。
-- 登录交接 (`native/login.hpp`)把一次 SSPI 身份封装到受保护的内存页，服务读取后清零共享页并核对控制台账户。只请求一次 Full 登录。服务以新会话用户令牌在其 `WinSta0\Default` 启动固定程序，排除原有会话和控制台。只针对创建返回的会话请求结束，有登录时间时复核，之后轮询是否消失。33–36 表示不能确认安全清理。不会接管其他会话。
-- 显示初始化 (`App/DisplayDefaults.cs`)在创建前临时设置机器级 HeadlessTerminal 的宽、高、刷新率。握手完成或失败时恢复仍匹配本次写入的值。启动项 (`App/StartupSuppression.cs`)默认抑制常规 Run、Run32 和启动文件夹条目，会话握手完成 45 秒后尝试恢复，退出时复查。恢复记录使用独立的 `HKLM\SOFTWARE\AlongDeskLab\HeadlessSession\StartupRecovery`。进程崩溃时显示项可能残留，启动项在下次连接前按本账户记录恢复。显示默认值和启动项在系统中共享，避免与其他修改它们的实验同时创建桌面。
-- 传输 (`App/Transport.cs`)用当前用户 ACL 和运行编号标识管道，核对客户端、服务端进程以及会话编号。每条指令五个 32 位整数。Start 带连接序号、捕获选择和显卡 LUID。第二端只打开同 LUID 的硬件显卡。主端使用 DXGI 枚举的首个硬件适配器，多显卡选择仍待验证。
-- 捕获 (`native/DeskView.cpp`)用键控互斥锁交接 BGRA 纹理，直接复制到预览交换链。Auto / DXGI / WGC 分别为 0 / 1 / 2。首次成功写入共享纹理后上报实际方式，0 状态表示暂时没有可用画面。DXGI 连续三次失败且设备仍有效时，仅 Auto 转试 WGC。WGC 可选属性缺失时保留系统默认值。采集或显示失败走预览断开流程，可手动更换方式。
-- 查看窗口 (`App/ControlView.cs`)只在实际方式已上报且存在呈现记录后允许接管。鼠标按 16∶9 画面映射绝对坐标。会话内输入 (`App/SessionInput.cs`)跟踪扫描码、扩展键和五个鼠标按钮，处理两轴滚轮和松键。预览使用自身事件，不向应用窗口定向投递输入，不切换活动桌面。
-- 第二端 (`App/DesktopLink.cs`)收到 Detach 后释放输入，停止捕获，关闭共享端再回复。主端等到回复和呈现循环结束后才进入已断开状态。重连使用新序号、新预览控件句柄和新纹理，保留原会话 ID。Stop 或管道丢失会退出第二端，随后服务进入注销清理。隐藏不触发 Detach。
+`--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
+
+通过 `settings.set` 保存 `sessionRoute`（`rdp` 或 `full`）、`fullRefreshHz`（60、120、144、240、333，默认 144）、`fullCaptureMode`（`auto`、`dxgi`、`dxgiSync`、`wgc`）、`fullAudioMode`（`relay` 或 `native`）、`fullKeepAudio`（默认 false）和 `fullRecoverAudioOnExit`（默认 true）。自动模式先尝试 DXGI，失败后使用 WGC。Full 在下次新建登录时应用 `desktopWidth` 和 `desktopHeight`。`session.status.fullDisplay` 返回实际的 `width`、`height`、`refreshHz`、`originX`、`originY` 和 `orientation`。`fullAudioStatus` 返回上次退出时的测量状态。
 
 ## 凭据和测试隔离
 
-凭据存储 (`App/FullCredentials.cs`)和连接页 (`App/Program.cs`)分两步保存。选择记住后，先在内存中用 DPAPI CurrentUser 加密，附加数据包含 Full 版专用标识和账户 SID。原生登录页与长期保存相互独立。登录身份由 SSPI 封装并通过内存交接，等待登录期间仅待保存的密文跨越异步步骤。认证成功、显示模式就绪并核对管道对端后，才将密文写入同目录的随机临时文件并替换 `Private\<SID>.dat`。保存失败会提示，已经连接的桌面仍可使用。
+Full 需要 Windows 密码，空密码账户会收到 `full_password_required`，可切回 RDP。两条路线共用 `%LOCALAPPDATA%\AlongDesk\session-credential.dat`。主凭据缺失时，Host 用当前用户 DPAPI 导入可用的 `HeadlessSession\Private\<SID>.dat`，成功后删除旧副本。新输入的 Full 密码仅在可信 Seat 握手后按选择保存。
 
-使用已存密码时只在准备登录的同步调用内解密，临时字节数组在 finally 中清零。密码框和托管字符串仍可能短暂存在于内存中。程序不读取原版密码文件，不在命令行、管道控制包或日志传递明文密码。收到 1326 / 1315 时用 `.rejected` 标记暂停复用，无关的显卡或权限错误不影响保存记录。更换密码成功或手动清除时移除标记。
-
-测试策略 (`App/LaunchOptions.cs`)通过启动参数、受限运行目录内的 `input.mode`、发送与接收端共同执行。自启动抑制覆盖登录阶段，仅查看覆盖整次测试和后续重连。测试不调用自动键鼠动作。详见[测试与证据范围](testing.zh-CN.md)。
+在仓库根目录运行 `dotnet build AlongDesk.sln -c Release`、`dotnet run --project tests/Smoke -c Release` 和 `pwsh -File tests/Check-Diagnostics.ps1`。`HeadlessSession\build.cmd` 编译原生组件。`alongdesk-worker.exe --check-full-support` 只检查控制台和实验性导出。显示、输入、音频和注销需另行实机验收。
 
 ## 证据和后续验收
 
@@ -40,4 +29,4 @@
 3. 实机检查仅查看、隐藏和恢复。断开前后核对会话编号和原应用进程，确认两端释放纹理，再换方式重连。按键和拖动释放使用离线事件用例，真实接管另行安排。
 4. 检查取消结束和确认结束、服务退出、异常丢管道的清理结果。普通应用高刷、提权窗口、相对鼠标、独占游戏和长期稳定性仍待测。
 
-在单次运行目录查看 `broker.log`、`host.log`、`viewer-序号.log` 和 `logs\seat.log`、`logs\capture-序号.log`、`logs\seat-timing.txt`。呈现次数不能证明主屏显示了同等数量的新画面。
+运行期间，受保护的运行目录包含 `broker.log` 和 `broker.json`。Host 通过 `session.full_exit` 事件报告结果，运行目录会在退出后清理。

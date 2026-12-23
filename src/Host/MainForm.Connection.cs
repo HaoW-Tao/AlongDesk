@@ -55,7 +55,7 @@ internal sealed partial class MainForm
         if (IsDisposed || _exiting) return;
         try
         {
-            if (_setup != null && (!_ready || IsControlError(error)))
+            if (!Full && _setup != null && (!_ready || IsControlError(error)))
                 FailConnection("runtime", error.HResult);
             else _status.Text = UiText.Choose("窗口操作失败", "Viewer operation failed") + $" (0x{error.HResult:X8})";
         }

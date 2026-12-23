@@ -115,7 +115,7 @@ try
     bool audioPlugin = method is "audioPlugin.status" or "audioPlugin.reset" or "audioPlugin.uninstall";
     bool local = audioPlugin || diagnostic || method is "system.inspect" or "diagnostic.export";
     int timeout = requestedTimeout ?? (method switch { "process.launch" => Protocol.LaunchRpcTimeoutSeconds,
-        "diagnostic.repair" => 120, "host.start" => 60, "computer.open" => 195, "computer.act" or "computer.observe" => 140, _ => 30 });
+        "session.connect" or "session.logoff" => 185, "diagnostic.repair" => 120, "host.start" => 60, "computer.open" => 195, "computer.act" or "computer.observe" => 140, _ => 30 });
     if (string.IsNullOrWhiteSpace(method) || (hostSessionId == 0 && !local) || timeout is < 1 or > 300)
         throw new ArgumentException("需要方法名、交互会话编号，超时范围为 1～300 秒。");
     using JsonDocument document = JsonDocument.Parse(parameters ?? "{}");

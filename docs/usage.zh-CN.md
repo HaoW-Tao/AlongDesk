@@ -4,7 +4,7 @@
 
 适用 AlongDesk 0.9.1。
 
-本文介绍默认 RDP 子会话。工具栏「Full 第二桌面（实验）…」和 `AlongDesk.exe --full` 打开独立的人工接管窗口。Full 登录可能导致主桌面持续失声。参见[两种会话与升级](session-routes.zh-CN.md)。
+`AlongDesk.exe --full` 在同一个双语 Host 中选择 [Full](../HeadlessSession/README.zh-CN.md)，加 `--connect` 才登录。默认仍为 `rdp`。两条路线共用登录凭据。Full 支持 GPU 预览和人工接管，Worker 自动化、MCP 和 Computer Use 仍使用 RDP。Full 登录可能中断主桌面声音。
 
 ## 1. 准备与启动
 

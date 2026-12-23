@@ -10,6 +10,11 @@ internal static class Program
     {
         try
         {
+            if (args is ["--check-full-support"]) return FullNative.Probe();
+            if (args is ["--full-seat", var target, var root])
+                return FullSeat.RunAsync(int.Parse(target), root).GetAwaiter().GetResult();
+            if (args is ["--rdp-preview", var parent, var child, var ticket, var owner])
+                return PreviewCapture.Run(uint.Parse(parent), uint.Parse(child), ticket, uint.Parse(owner));
             if (args is ["--rdp-preview", var host, var session, var channel])
                 return PreviewCapture.Run(uint.Parse(host), uint.Parse(session), channel);
             if (args.Length == 3 && args[0] == "--launch-helper")

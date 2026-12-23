@@ -4,7 +4,13 @@
 
 适用 AlongDesk 0.9.1（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。
 
-`session.status.sessionRoute` 固定为 `"rdp"`。`host.capabilities.fullSession` 返回 `{installed,automation:false}`，只检测发行包内的 Full 入口。`AlongDesk.exe --full` 打开独立连接页。现有 RPC 不会切换到 Full。[兼容性与升级](session-routes.zh-CN.md)
+`session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`session.connect` 可传 `route`。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:false`。开始自动化前请核对路线。[两种会话](session-routes.zh-CN.md)
+
+`--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
+
+通过 `settings.set` 保存 `sessionRoute`（`rdp` 或 `full`）、`fullRefreshHz`（60、120、144、240、333，默认 144）、`fullCaptureMode`（`auto`、`dxgi`、`dxgiSync`、`wgc`）、`fullAudioMode`（`relay` 或 `native`）、`fullKeepAudio`（默认 false）和 `fullRecoverAudioOnExit`（默认 true）。自动模式先尝试 DXGI，失败后使用 WGC。Full 在下次新建登录时应用 `desktopWidth` 和 `desktopHeight`。`session.status.fullDisplay` 返回实际的 `width`、`height`、`refreshHz`、`originX`、`originY` 和 `orientation`。`fullAudioStatus` 返回上次退出时的测量状态。
+
+Full 需要 Windows 密码，空密码账户会收到 `full_password_required`，可切回 RDP。两条路线共用 `%LOCALAPPDATA%\AlongDesk\session-credential.dat`。主凭据缺失时，Host 用当前用户 DPAPI 导入可用的 `HeadlessSession\Private\<SID>.dat`，成功后删除旧副本。新输入的 Full 密码仅在可信 Seat 握手后按选择保存。
 
 [主桌面声音检查](../HeadlessSession/README.zh-CN.md#主桌面声音)使用独立命令。`headlessSessionId` 标识检测到的无头会话。`repair` 返回 `deferred`（退出码 6）时，应等该会话真正注销后再复查。Worker 的 `audio.status` 和 `audio.sample` 仍面向 RDP 子会话。
 
@@ -74,7 +80,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, summonToCurrentDesktop` | 查询或切换查看窗模式、透明鼠标穿透悬浮窗、局部裁切与暂停接管 |
 | `viewer.benchmark` | `fps?, modes?` | 在可见且空闲的子桌面上[对比画面](#查看窗画面对比)，命令行超时建议设为 75 秒。 |
 | `profile.list` / `profile.delete` | `{"name":"..."}` | 列出或删除按 `profileName` 隔离的应用配置目录 |
-| `session.connect` | `[password, remember:true, prompt:true, clearSavedPassword:false]` | 创建或重连子会话（自动适配空密码、DPAPI 已存凭据及 Microsoft 账户凭据） |
+| `session.connect` | `[route, password, remember:true, prompt:true, clearSavedPassword:false]` | 创建或重连子会话（自动适配空密码、DPAPI 已存凭据及 Microsoft 账户凭据） |
 | `settings.get` | `{}` | 当前运行设置、配置文件路径、读取错误及当次应用的启动策略 |
 | `settings.set` | 见下文 | 保存设置（启动策略仅影响之后新建的子会话） |
 | `session.disconnect` | `{"sessionId":42}` | 断开当前子会话连接，子桌面内程序继续在后台运行。尚未分配子会话编号的连接尝试可传 `{}` 取消。 |
@@ -86,7 +92,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `application.list` | `{"sessionId":42}` | 当前账户子桌面应用快照（按 EXE 路径分组，断开连接时仍可调用） |
 | `application.terminate` | `{"sessionId":42,"application":<list返回的一组>}` | 核对进程身份后结束所选子桌面应用组，不影响主桌面进程 |
 | `startup.restore` | `{}` | 提前恢复当次抑制的常规启动项或重试遗留恢复（初始化期间返回 `busy`） |
-| `host.quit` | `{}` | 断开连接并退出宿主，不注销子会话（若需彻底清理临时子会话，请先调用 `session.logoff` 再退出） |
+| `host.quit` | `{}` | RDP 断开并退出，Full 存活时拒绝退出 |
 
 注：`42` 仅为示例编号；断开、注销、启动和输入法接口均需传入最新读取的 `childSessionId`，不匹配时返回 `session_changed`。
 

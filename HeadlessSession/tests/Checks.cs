@@ -125,7 +125,7 @@ static class Checks
     {
         // A list is the only sink. The native injector is not part of this project.
         List<SessionInput.Native> events=[];
-        var input=new SessionInput(e=>{ events.Add(e);return true; });
+        var input=new SessionInput(e=>{ events.Add(e);return true; },2560,1440);
         input.Key(42,0,0);
         input.Key(42,0,0);
         input.Key(29,1,0);
@@ -148,7 +148,7 @@ static class Checks
         input.Wheel(120,false);
         Expect(events[^1].data==120 && events[^1].flags==2048,"vertical wheel");
         int calls=0;
-        var retry=new SessionInput(e=>++calls!=2);
+        var retry=new SessionInput(e=>++calls!=2,2560,1440);
         retry.Button(2);
         retry.Release();
         retry.Release();
@@ -171,7 +171,7 @@ static class Checks
         Expect(!StartupApproval.Matches(changed,disabled),"external change preserved");
     }
 
-    static void Main()
+    public static void Run()
     {
         Expect(LaunchOptions.Parse(["--connect","Auto","144"])!.CheckAudio,"audio check default");
         Expect(!LaunchOptions.Parse(["--connect","Auto","144","--skip-audio-check"])!.CheckAudio,"audio opt out");

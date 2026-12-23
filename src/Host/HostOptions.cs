@@ -4,20 +4,31 @@ namespace AlongDesk;
 
 internal sealed record HostOptions(bool Connect, bool Hidden, bool? SuppressStartup, int? Width, int? Height,
     bool? ViewOnly, int? ConnectTimeoutSeconds, string? Language = null, bool? RedirectAudio = null,
-    bool AllowIsolatedDesktop = false, bool RelaunchGuard = false, bool PreviewTest = false)
+    bool AllowIsolatedDesktop = false, bool RelaunchGuard = false, bool PreviewTest = false,
+    string? Route = null, int? FullHz = null, string? Capture = null, bool KeepAudio = false,
+    bool NativeAudio = false, bool SkipRecovery = false)
 {
     public static HostOptions Parse(string[] arguments)
     {
         bool connect = false, hidden = false, allowIsolated = false, relaunchGuard = false, onDemand = false, previewTest = false;
         bool? suppress = null, viewOnly = null, redirectAudio = null;
         int? connectTimeout = null;
-        string? language = null;
+        string? language = null, route = null, capture = null;
+        int? hz = null;
+        bool keep = false, native = false, skip = false;
         int? width = null, height = null;
         for (int i = 0; i < arguments.Length; i++)
         {
             string Next() => ++i < arguments.Length ? arguments[i] : throw new ArgumentException(UiText.Choose("参数缺少值。", "Missing argument value."));
             switch (arguments[i])
             {
+                case "--full": route = "full"; break;
+                case "--route": route = Next(); break;
+                case "--full-hz": hz = int.Parse(Next()); break;
+                case "--full-capture": capture = Next(); break;
+                case "--keep-full-audio": keep = true; break;
+                case "--native-main-audio": native = true; break;
+                case "--skip-audio-check": skip = true; break;
                 case "--connect": connect = true; break;
                 case "--portable": break;
                 case "--preview-test": previewTest = true; break;
@@ -48,10 +59,12 @@ internal sealed record HostOptions(bool Connect, bool Hidden, bool? SuppressStar
             width ??= demand.Width;
             height ??= demand.Height;
         }
+        if (route is not (null or "rdp" or "full") || hz.HasValue && !HostSettings.FullRates.Contains(hz.Value) ||
+            capture != null && !HostSettings.FullModes.Contains(capture)) throw new ArgumentException("Invalid route or Full settings.");
         ValidateSize(width ?? 1920, height ?? 1080);
         if (connectTimeout is < 5 or > 300) throw new ArgumentException(UiText.Choose("连接等待时间范围为 5～300 秒。", "The connection reminder must be between 5 and 300 seconds."));
         if (previewTest) { hidden = true; suppress = true; viewOnly = true; redirectAudio = false; }
-        return new(connect, hidden, suppress, width, height, viewOnly, connectTimeout, language, redirectAudio, allowIsolated, relaunchGuard, previewTest);
+        return new(connect, hidden, suppress, width, height, viewOnly, connectTimeout, language, redirectAudio, allowIsolated, relaunchGuard, previewTest, route, hz, capture, keep, native, skip);
     }
 
     public static void ValidateSize(int width, int height)

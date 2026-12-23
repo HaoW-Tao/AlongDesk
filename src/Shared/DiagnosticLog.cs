@@ -16,9 +16,10 @@ internal sealed class DiagnosticLog(string component, string? directory = null, 
     public static readonly DiagnosticLog Host = new("host"), Worker = new("worker"), Cli = new("cli");
     internal static readonly string[] Components = ["host", "worker", "cli"];
     private static readonly string[] Stages = ["accept", "read", "validate", "dispatch", "reply", "execute",
-        "startup", "shutdown", "event", "export", "input-method-helper", "input-method-maintenance"];
+        "startup", "shutdown", "event", "export", "input-method-helper", "input-method-maintenance", "full.cleanup", "full.handshake"];
     private static readonly HashSet<string> Events = new(StringComparer.Ordinal)
     {
+        "session.full_exit", "auth.save_failed", "auth.import_failed", "preview.dxgiFailed",
         "audio.muted", "auth.cleared", "auth.policy_adjusted", "auth.saved", "display.changed", "display.requested", "host.error", "host.started", "inputMethod.changed", "process.launch_requested",
         "preview.started", "preview.fallback", "profile.deleted", "session.changed", "session.state", "session.wait_timeout", "settings.changed", "startup.restore_failed",
         "takeover.changed", "transport.retry", "transport.connected", "transport.disconnected", "transport.logon_notice", "viewer.changed", "viewer.hidden", "viewer.shown",
@@ -29,6 +30,8 @@ internal sealed class DiagnosticLog(string component, string? directory = null, 
         "invalid_request", "timeout", "access_denied", "operation_failed", "app_not_allowed", "application_conflict", "audio_unavailable", "busy",
         "capture_too_large", "capture_unavailable", "capture_unsupported", "clipboard_busy", "clipboard_changed",
         "clipboard_unavailable", "clipboard_write_failed", "credential_required", "focus_changed", "focus_not_acquired", "frame_stream_unavailable", "host_desktop_isolated", "host_not_running", "host_stopping", "policy_conflict", "repair_failed",
+        "full_session_active", "full_unsupported", "full_logoff_unconfirmed", "full_login_failed", "full_password_required",
+        "session_route_busy", "credential_rejected", "unsupported_route", "preview_expired",
         "audio_unavailable", "audio_conflict", "enhancements_disabled", "connection_failed", "repair_unavailable", "confirmation_required", "session_not_idle", "smb_busy", "managed_policy", "input_already_held",
         "input_busy", "input_method_failed", "input_method_unavailable", "input_method_unconfirmed", "input_not_held",
         "input_release_unconfirmed", "input_transport_conflict", "input_transport_unsupported", "input_unavailable",

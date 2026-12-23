@@ -2,9 +2,13 @@
 
 [English](README.md) · **简体中文** · [实现与验证边界](docs/design.zh-CN.md) · [Agent 指南](SKILL.md#简体中文)
 
-这是 [AlongDesk 主线](../README.zh-CN.md)的实验性人工接管路线。发行包已包含所需程序，可用工具栏「Full 第二桌面（实验）…」或 `AlongDesk.exe --full` 打开连接页。自动化仍走 RDP。整合版通过构建和离线检查。已用独立实验验证 Full 登录的音频行为，完整预览流程仍需另测。
+`AlongDesk.exe --full` 在同一个双语 Host 中选择 [Full](../HeadlessSession/README.zh-CN.md)，加 `--connect` 才登录。默认仍为 `rdp`。两条路线共用登录凭据。Full 支持 GPU 预览和人工接管，Worker 自动化、MCP 和 Computer Use 仍使用 RDP。Full 登录可能中断主桌面声音。
 
-> **Full 注销后默认自动恢复声音。** 只有仍失声时才重启 Windows Audio，播放和录音会短暂中断。
+`--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
+
+通过 `settings.set` 保存 `sessionRoute`（`rdp` 或 `full`）、`fullRefreshHz`（60、120、144、240、333，默认 144）、`fullCaptureMode`（`auto`、`dxgi`、`dxgiSync`、`wgc`）、`fullAudioMode`（`relay` 或 `native`）、`fullKeepAudio`（默认 false）和 `fullRecoverAudioOnExit`（默认 true）。自动模式先尝试 DXGI，失败后使用 WGC。Full 在下次新建登录时应用 `desktopWidth` 和 `desktopHeight`。`session.status.fullDisplay` 返回实际的 `width`、`height`、`refreshHz`、`originX`、`originY` 和 `orientation`。`fullAudioStatus` 返回上次退出时的测量状态。
+
+Full 需要 Windows 密码，空密码账户会收到 `full_password_required`，可切回 RDP。两条路线共用 `%LOCALAPPDATA%\AlongDesk\session-credential.dat`。主凭据缺失时，Host 用当前用户 DPAPI 导入可用的 `HeadlessSession\Private\<SID>.dat`，成功后删除旧副本。新输入的 Full 密码仅在可信 Seat 握手后按选择保存。
 
 ## 主桌面声音
 
@@ -12,9 +16,7 @@
 
 下次启用音频路由连接 Full 时，AlongDesk 会将插件迁移到当前默认播放设备，保留第三方音效。设备和组件匹配时跳过服务重启。安装、迁移、重置和卸载会短暂中断播放和录音。重置或卸载前请退出 Full，再使用设置页或本机管理员终端操作。
 
-默认勾选「注销后检查主桌面声音」。保存工作并选择「结束第二桌面」后，管理端等待注销确认、停止转播，再用轻声测试音检查普通播放。若测试流有信号但同一设备连续两次无输出，且没有其他 Full，会自动复核并重启 Windows Audio、恢复原来运行的依赖服务，再测输出。正常、静音或音量为零时跳过。检查不改音量、静音或默认设备，结果写入 `host.log`。
-
-取消勾选或用 `Open.ps1 -SkipAudioCheck` 可关闭自动检查及恢复。隐藏或断开预览不触发重启。Full 运行中可用预览菜单做只读检查。退出异常或注销未确认时，请先确认 Full 已结束，再在连接页选择「检查主桌面声音…」。手动恢复会先询问。
+确认注销后若持续无声，默认恢复 Windows Audio 和之前运行的依赖服务。关闭恢复选项或传 `-SkipAudioCheck` 只测量，不重启。未确认注销时同样只测量。
 
 在本目录运行独立命令，读取标准输出的一行 JSON。`check` 不需要管理员权限。`repair` 需要管理员权限和明确的重启授权。它会先复查，依赖服务需逐个按名称授权。若 `dependents` 列出 `LightingService` 且已同意重启它，可使用下面第二条命令。没有运行中的依赖时省略 `--allow-dependent`。
 
@@ -36,57 +38,8 @@
 
 重启 Windows Audio 会暂时中断整机播放和录音，部分程序可能需要重新打开，华硕灯效可能重新亮起。工具仅停止获准且原先在运行的依赖，按相反顺序尝试恢复。复查 `status`、`appPeak`、`outputPeak`、`restarted` 和 `restoreFailed`。若有服务未恢复，请在系统「服务」中核对。本次恢复不能防止下次登录再次失声。
 
-## 选择画面来源
+## 兼容入口与构建
 
-两个选项都抓取整个第二桌面，通过同一块显卡的 D3D11 共享纹理交给预览。切换捕获方式不改变登录方式和键鼠路径。
+`Open Desktop.cmd` 选择 Full，`Connect Directly.cmd` 请求连接，`View Only Test.cmd` 选择仅查看并抑制启动项。`Open.ps1 -Capture WGC -Hz 120 -ViewOnly` 可临时覆盖设置。`Play Audio.cmd` 仍为独立工具。
 
-| 连接页 | 启动参数 | 适合什么时候用 |
-| --- | --- | --- |
-| 自动（默认） | `-Capture Auto` | 先试 DXGI。连续三次捕获失败且显卡设备仍可用时，转试 WGC。本次连接不再自动切回 |
-| 只用 DXGI | `-Capture DXGI` | 直接从显示输出取帧。旧原型的几组对照里画面延迟较低。重试也只用 DXGI |
-| 只用 WGC | `-Capture WGC` | 由 Windows 交付桌面画面。可用来对照 DXGI 黑屏或掉帧，旧原型有时显示了更多不同帧。失败时不切换 |
-
-DXGI 每次初始化后等首帧最多约 5 秒，成功交付后重新计数。静止桌面没有后续更新不会触发回退。WGC 支持时请求最小更新间隔为零。两条路径共用的显卡或共享资源失效时，可能需要重新连接预览。标题和菜单显示当前实际捕获方式，自动回退会明确显示「自动 → WGC（已回退）」。
-
-默认 **2560 × 1440、144 Hz**，另有 120、240 和实验用 333 Hz。标题区分请求值与实际回读。刷新率不等于应用帧率。旧原型的 **120.00 / 143.73 FPS** 来自测试图案主动等待合成，普通应用和新版均未验证。
-
-## 连接和操作
-
-1. 在本目录双击 [Open Desktop.cmd](Open%20Desktop.cmd)。管理员提示后，在连接页选择捕获、刷新率、仅查看和是否跳过常规自启动。当前界面为简体中文。
-2. 首次输入当前控制台账户的 Windows 密码，可勾选「记住密码（本机加密）」再点击「连接桌面」。以后留空并点「直接连接」即可。Windows Hello PIN 和空密码登录未接入。两个会话共享用户文件和应用配置，单实例应用可能唤起主桌面窗口。
-3. 点击画面即可操作。失焦或接管中按 **F12** 释放已按住的键和鼠标按钮。再次点击即可继续。预览没有常驻操作栏。
-4. **点窗口 ×、未接管时按 F12，或右击托盘图标**打开菜单。也可从菜单向第二桌面发送开始菜单、显示桌面、切换窗口组合键。
-
-| 操作 | 实际行为 |
-| --- | --- |
-| 仅查看 | 先释放输入，阻止预览键鼠和菜单组合键。取消后重新点击接管 |
-| 隐藏到托盘 | 释放输入，保持当前连接状态。双击托盘图标显示窗口 |
-| 断开预览（保留应用） | 释放键鼠，停止采集和呈现，关闭两端共享纹理。管理进程、控制管道、Full 活动会话与应用保留 |
-| 重连原桌面 | 可先换捕获方式，再为同一会话重建预览。无需再次登录。更改虚拟刷新率需要新建会话 |
-| 结束第二桌面 | 先保存文件。确认后请求注销并关闭其中应用，等待服务核对会话退出 |
-
-**保留只覆盖管理进程存活期间的预览断开。** 不支持 Windows 会话级断开、退出管理程序后再附着，或接管其他会话。强杀进程、管道异常断裂或系统关机可能触发清理和注销，未保存的工作可能丢失。请使用菜单保留应用。
-
-## 记住密码和直接连接
-
-- 「记住密码」默认不勾选。勾选后，只有 Full 会话登录成功并核对会话内进程后才写入密文。下次连接可直接复用。手动输入新密码优先，仅在勾选「连接成功后更新已存密码」时替换原记录。
-- 「清除已存密码」只清除此副本的当前账户记录。保存使用 Windows DPAPI 的当前用户范围，存放在本目录的 `Private\<SID>.dat`，与 RDP 凭据相互独立。请勿分享或打包 `Private\`。不接受命令行密码。
-- 想跳过连接页可双击 [Connect Directly.cmd](Connect%20Directly.cmd)，相当于加 `-AutoConnect`。只有已保存且未被停用的记录才会触发一次连接。没有记录时显示连接页。解密失败时可手动输入。Windows 拒绝已存凭据（1326 / 1315）后停用该记录，不自动重试。去掉参数即可先调整设置或清除。
-- 实测使用 [View Only Test.cmd](View%20Only%20Test.cmd) 或 **`-TestMode`**，锁定自启动抑制和仅查看。普通的 `-ViewOnly` 只预选仅查看，仍可手动切换。测试模式菜单可主动发起三种捕获与重连检查，结果写入当次 `check.log`。详见[测试说明](docs/testing.zh-CN.md)。
-
-## 构建与入口
-
-发行包自带 .NET 10 桌面运行时，保留上级目录的 `runtime`。从源码构建需 Windows x64、Visual Studio C++ x64、含 C++/WinRT 和 `IGraphicsCaptureSession5` 的 Windows SDK 及 .NET SDK 10.0.x。
-
-第一行仅用于源码构建，第二行打开连接页，预选 WGC 和 120 Hz，并锁定测试选项。
-
-```powershell
-.\build.cmd
-powershell.exe -NoProfile -File .\Open.ps1 -Capture WGC -Hz 120 -TestMode
-```
-
-[启动脚本](Open.ps1)从本目录的 `out\` 取文件，每次启动使用 `Runs\Full-<随机编号>\`。创建会话会使用临时本机服务，临时设置虚拟显示默认值，默认短时抑制常规自启动。异常恢复和日志见[实现说明](docs/design.zh-CN.md)。
-
-若系统没有创建或停止接口，或系统拒绝 Full 请求，请查看具体错误。**兼容路线**可单独打开`AlongDesk.exe` 并选择「连接桌面」，使用 RDP 子会话。不会自动启动另一条路线，也不根据 Windows 版本号推定兼容性。
-
-[GPL-3.0-only](LICENSE) · [版权](COPYRIGHT) · [第三方说明](THIRD_PARTY.zh-CN.md)
+在仓库根目录运行 `dotnet build AlongDesk.sln -c Release`、`dotnet run --project tests/Smoke -c Release` 和 `pwsh -File tests/Check-Diagnostics.ps1`。`HeadlessSession\build.cmd` 编译原生组件。`alongdesk-worker.exe --check-full-support` 只检查控制台和实验性导出。显示、输入、音频和注销需另行实机验收。

@@ -24,7 +24,9 @@ dotnet build .\AlongDesk.sln -c Release
 
 ## CI 与实机子会话测试
 
-CI 构建两条路线，运行 `tests/Smoke`、`HeadlessSession/tests/Checks.csproj` 和 `tests/Check-Package.ps1 -Package <暂存目录>`，不登录。Full 从 `HeadlessSession/Runs/Full-<编号>` 使用上三级的共用运行时。启动时暂存八个程序文件，包含原生 `ConsoleAudio.exe`。构建时用模拟电平和服务测试声音恢复逻辑。`RdpFrameBuffer` 用例使用模拟控件属性。范围和待实测项见 [RDP 子会话兼容路线](rdp-child-session.zh-CN.md)。
+CI 构建统一 Host、Worker 和 Full 原生组件。两条路线共用发行包根目录的 `runtime/`。`tests/Check-Package.ps1` 验证独立查看器已移除并运行 Worker 探针。
+
+在仓库根目录运行 `dotnet build AlongDesk.sln -c Release`、`dotnet run --project tests/Smoke -c Release` 和 `pwsh -File tests/Check-Diagnostics.ps1`。`HeadlessSession\build.cmd` 编译原生组件。`alongdesk-worker.exe --check-full-support` 只检查控制台和实验性导出。显示、输入、音频和注销需另行实机验收。
 
 实机子会话测试仅在已连接子桌面的本地交互机器上按需手动执行：
 

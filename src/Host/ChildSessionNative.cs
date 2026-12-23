@@ -18,6 +18,19 @@ internal static class ChildSessionNative
         [FieldOffset(16)] public int Flags;
     }
 
+    // WTSINFOEX_LEVEL1_W.LogonTime follows the three fixed-length WCHAR arrays.
+    public static long LogonTime(uint session, bool requireActive = false)
+    {
+        if (!WTSQuerySessionInformationW(0, session, 25, out var data, out int size)) return 0;
+        try
+        {
+            if (size < 176 || Marshal.ReadInt32(data) != 1 || Marshal.ReadInt32(data, 8) != session ||
+                requireActive && Marshal.ReadInt32(data, 12) != 0) return 0;
+            return Marshal.ReadInt64(data, 168);
+        }
+        finally { WTSFreeMemory(data); }
+    }
+
     public static bool IsActiveAndUnlocked(uint session)
     {
         const int sessionInfoEx = 25, active = 0, unlocked = 1;

@@ -4,7 +4,7 @@ using System.Security.Principal;
 
 namespace AlongDesk;
 
-internal sealed class GpuPreview(RdpInput input, Size desktop, string mode, Action firstFrame, Action<string> fail) : Control
+internal sealed class GpuPreview(IViewerInput input, Size desktop, string mode, Action firstFrame, Action<string> fail) : Control
 {
     public string Mode { get; } = mode;
     private const string Library = "AlongDesk.Preview.dll";
@@ -22,7 +22,12 @@ internal sealed class GpuPreview(RdpInput input, Size desktop, string mode, Acti
     public bool Active { get; private set; }
     internal bool AcceptInput;
 
-    public async Task RunAsync(uint host, uint child, string worker)
+    private readonly string _ticket = Guid.NewGuid().ToString("N");
+    private readonly TaskCompletionSource<int> _authorized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal bool Authorize(string ticket, int pid) =>
+        pid > 0 && ticket == _ticket && _authorized.TrySetResult(pid);
+
+    public async Task RunAsync(uint host, uint child, string worker, Func<bool>? fullLogin)
     {
         var handle = Handle;
         CancellationToken token = _stop.Token;
@@ -31,7 +36,7 @@ internal sealed class GpuPreview(RdpInput input, Size desktop, string mode, Acti
             await Task.Run(async () =>
             {
                 using var identity = WindowsIdentity.GetCurrent();
-                string channel = Guid.NewGuid().ToString("N");
+                string channel = _ticket;
                 using var pipe = PipeApiServer.CreateSameUserPipe("AlongDesk-Preview-" + channel);
                 Marshal.ThrowExceptionForHR(OpenViewer(handle, @"Global\AlongDesk-" + channel,
                     identity.User!.Value, desktop.Width, desktop.Height, out long luid, out IntPtr viewer));
@@ -41,11 +46,20 @@ internal sealed class GpuPreview(RdpInput input, Size desktop, string mode, Acti
                     using var start = CancellationTokenSource.CreateLinkedTokenSource(token);
                     start.CancelAfter(TimeSpan.FromSeconds(10));
                     token.ThrowIfCancellationRequested();
-                    ChildSessionProcessLauncher.Launch(child, worker, $"--rdp-preview {host} {child} {channel}",
-                        Path.GetDirectoryName(worker)!);
+                    string args = $"--rdp-preview {host} {child} {channel} {Environment.ProcessId}";
+                    string directory = Path.GetDirectoryName(worker)!;
+                    if (fullLogin == null) ChildSessionProcessLauncher.Launch(child, worker, args, directory);
+                    else
+                    {
+                        if (!fullLogin()) throw new IOException("Full login changed.");
+                        InteractiveDesktopLauncher.LaunchInSession(child, worker, args, directory, false, "AlongDesk Full preview");
+                    }
                     await pipe.WaitForConnectionAsync(start.Token);
                     if (!PipeApiServer.GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session) || session != child)
                         throw new InvalidOperationException("Unexpected preview session.");
+                    if (!FullTransport.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out int peer) ||
+                        await _authorized.Task.WaitAsync(start.Token) != peer)
+                        throw new IOException("Preview client changed.");
                     byte[] request = new byte[9];
                     BitConverter.TryWriteBytes(request, luid);
                     request[8] = (byte)(Mode is "dxgi" or "dxgiSync" ? 1 : 0);

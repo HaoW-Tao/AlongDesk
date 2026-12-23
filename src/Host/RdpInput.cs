@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace AlongDesk;
 
 // Runs on the Host UI thread, on its existing child-session RDP connection.
-internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool InteractiveDefault)>? desktopState = null)
+internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool InteractiveDefault)>? desktopState = null) : IViewerInput
 {
     private readonly HashSet<(int Scan, bool Extended)> _keys = [];
     private readonly HashSet<int> _buttons = [];

@@ -24,7 +24,9 @@ dotnet build .\AlongDesk.sln -c Release
 
 ## CI and Live Child-Session Harnesses
 
-CI builds both routes and runs `tests/Smoke`, `HeadlessSession/tests/Checks.csproj` and `tests/Check-Package.ps1 -Package <stage>` without signing in. Full runs from `HeadlessSession/Runs/Full-<id>` using the shared runtime three directories above. The eight staged files include the native `ConsoleAudio.exe` helper. Its build runs audio policy tests with simulated meters and services. The `RdpFrameBuffer` smoke group uses a fake control property. Its scope and the outstanding real-session checks are listed in [RDP Child Session compatibility](rdp-child-session.md).
+CI builds one Host, Worker and the native Full payload. Both routes share the root `runtime/`. `tests/Check-Package.ps1` verifies the retired viewer is absent and probes the Worker.
+
+Run `dotnet build AlongDesk.sln -c Release`, `dotnet run --project tests/Smoke -c Release` and `pwsh -File tests/Check-Diagnostics.ps1` from the repository root. `HeadlessSession\build.cmd` builds the native payload. `alongdesk-worker.exe --check-full-support` checks console eligibility and exports without starting a login. Live display, input, audio and sign-out require separate validation.
 
 Live child-session tests are opt-in local operations on a prepared interactive Windows machine:
 

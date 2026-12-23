@@ -51,6 +51,19 @@ internal sealed class SettingsForm : Form
     private readonly string? _customInputMethodId;
     private bool _updatingResolution;
 
+    private readonly ComboBox _route = Choice("sessionRoute", "rdp", "full");
+    private readonly ComboBox _fullRate = Choice("fullRefreshHz", HostSettings.FullRates.Select(x => x.ToString()).ToArray());
+    private readonly ComboBox _capture = Choice("fullCaptureMode", HostSettings.FullModes);
+    private readonly ComboBox _fullAudio = Choice("fullAudioMode", "relay", "native");
+    private readonly CheckBox _keep = new() { AutoSize = true }, _recover = new() { AutoSize = true };
+    private readonly Label _routeLabel = new() { AutoSize = true }, _fullHint = new() { AutoSize = true };
+    private static ComboBox Choice(string name, params string[] items)
+    {
+        var box = new ComboBox { Name = name, DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
+        box.Items.AddRange(items);
+        return box;
+    }
+
     public HostSettings Settings => new(_suppress.Checked ? "suppress" : "normal", _viewOnly.Checked, (int)_timeout.Value,
         _clipboard.Checked, _language.SelectedIndex == 1 ? "en" : "zh-CN", _audio.Checked,
         (int)_width.Value, (int)_height.Value, _smartSizing.Checked,
@@ -63,7 +76,9 @@ internal sealed class SettingsForm : Form
         _enableOnDemandLaunch.Checked,
         EnableFrameBufferRedirection: _frameBuffer.SelectedIndex switch { 1 => true, 2 => false, _ => null },
         GpuPreview: _gpuPreview.Checked, RdpFrameIntervalMs: HostSettings.Intervals[_interval.SelectedIndex],
-        GpuPreviewMode: HostSettings.PreviewModes[_previewMode.SelectedIndex]);
+        GpuPreviewMode: HostSettings.PreviewModes[_previewMode.SelectedIndex],
+        SessionRoute: _route.Text, FullRefreshHz: int.Parse(_fullRate.Text), FullCaptureMode: _capture.Text,
+        FullAudioMode: _fullAudio.Text, FullKeepAudio: _keep.Checked, FullRecoverAudioOnExit: _recover.Checked);
 
     private static Label Hint() => new() { AutoSize = true, MaximumSize = new Size(580, 0), Margin = new Padding(0, 4, 0, 14) };
 
@@ -145,6 +160,15 @@ internal sealed class SettingsForm : Form
         languageRow.Controls.Add(_language);
         content.Controls.Add(languageRow);
         content.Controls.Add(_languageHint);
+        _route.SelectedItem = settings.SessionRoute;
+        _fullRate.SelectedItem = settings.FullRefreshHz.ToString();
+        _capture.SelectedItem = settings.FullCaptureMode;
+        _fullAudio.SelectedItem = settings.FullAudioMode;
+        _keep.Checked = settings.FullKeepAudio;
+        _recover.Checked = settings.FullRecoverAudioOnExit;
+        var routes = new FlowLayoutPanel { AutoSize = true };
+        routes.Controls.AddRange([_route, _fullRate, _capture, _fullAudio]);
+        content.Controls.AddRange([_routeLabel, routes, _keep, _recover, _fullHint]);
         content.Controls.Add(_resolutionLabel);
         FlowLayoutPanel resolutionRow = new() { AutoSize = true };
         resolutionRow.Controls.AddRange([_resolution, _width, new Label { Text = "×", AutoSize = true, Padding = new Padding(0, 5, 0, 0) }, _height]);
@@ -277,6 +301,10 @@ internal sealed class SettingsForm : Form
         string T(string zh, string en) => _language.SelectedIndex == 1 ? en : zh;
         SuspendLayout();
         Text = T("伴随桌面设置", "AlongDesk settings");
+        _routeLabel.Text = T("默认路线 / Full 刷新率 (Hz) / 捕获 / 声音", "Default route / Full rate (Hz) / Capture / Audio");
+        _keep.Text = T("Full 登录后保留声音（默认静音）", "Start Full with sound (muted by default)");
+        _recover.Text = T("确认注销后若持续无声，恢复主桌面声音", "Recover persistent silence after confirmed sign-out");
+        _fullHint.Text = T("relay 跨会话路由可能重启音频服务。native 跳过插件。", "Relay setup can restart Windows Audio. Native skips the plugin.");
         _languageHint.Text = T("本窗口立即预览所选语言；保存后应用到主窗口和托盘。不会改变 Windows 或其他应用的语言。", "Preview the selected language here. Save to apply it to the main window and tray; Windows and other apps keep their own languages.");
         _resolutionLabel.Text = T("子桌面分辨率（预设或自定义宽 × 高）", "Child desktop resolution (preset or custom width × height)");
         _resolution.Items[0] = T("自定义", "Custom");

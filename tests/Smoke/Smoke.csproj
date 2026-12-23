@@ -4,6 +4,9 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../HeadlessSession/tests/Checks.cs;../../HeadlessSession/tests/Compatibility/*.cs" Link="FullChecks/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Host/Sessions/*.cs" Exclude="../../src/Host/Sessions/RdpSessionBackend.cs" Link="Sessions/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Worker/SessionInput.cs" />
     <Compile Include="..\..\src\Host\VirtualDesktopHelper.cs" Link="Host\VirtualDesktopHelper.cs" />
     <Compile Include="..\..\src\Host\Computer*.cs" Link="Host\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\Client\AlongDeskClient.cs" Link="AlongDeskClient.cs" />

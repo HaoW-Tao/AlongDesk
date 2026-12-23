@@ -98,7 +98,7 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
                     if (method == "process.wait") limit.CancelAfter(TimeSpan.FromSeconds(100));
                     if (method == "viewer.benchmark") limit.CancelAfter(TimeSpan.FromSeconds(75));
                     if (method is "computer.act" or "computer.observe" or "computer.close") limit.CancelAfter(TimeSpan.FromSeconds(135));
-                    if (method == "session.connect") limit.CancelAfter(TimeSpan.FromSeconds(120));
+                    if (method is "session.connect" or "session.logoff") limit.CancelAfter(TimeSpan.FromSeconds(180));
                     if (method == "process.launch")
                         limit.CancelAfter(TimeSpan.FromSeconds(Protocol.LaunchRpcTimeoutSeconds));
                     stage = "validate";
@@ -107,7 +107,8 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
                         throw new ArgumentException("请求需要 id、method 和对象类型的 params。");
                     if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint callerSessionId))
                         throw new Win32Exception(Marshal.GetLastWin32Error());
-                    if (method.StartsWith("computer.", StringComparison.Ordinal))
+                    if (method.StartsWith("computer.", StringComparison.Ordinal) ||
+                        method == "session.status" && request.Params.TryGetProperty("previewChannel", out _))
                     {
                         if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid))
                             throw new Win32Exception(Marshal.GetLastWin32Error());

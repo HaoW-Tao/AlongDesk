@@ -7,7 +7,7 @@ AlongDesk is a local Windows session and automation runtime, **not a security sa
 ## Optional session features
 
 - The default RDP viewer leaves the system frame interval untouched. A nonzero `rdpFrameIntervalMs` temporarily changes machine settings on connection and reconnection. See [recovery](docs/rdp-child-session.md).
-- [Full](HeadlessSession/docs/design.md) uses a separate experimental manager, a temporary LocalSystem service, temporary display defaults and startup suppression enabled by default. Use a trusted local installation directory. Keep `HeadlessSession/Private` and `HeadlessSession/Runs` private. Signing in may disrupt main desktop audio even after sign-out.
+- [Full](HeadlessSession/docs/design.md) uses a temporary LocalSystem service and restricted `%ProgramData%\AlongDesk\FullRuns`. Use a trusted local installation. Login may interrupt console audio.
 
 ## Trust Boundary
 

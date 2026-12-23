@@ -121,6 +121,27 @@ internal static class SessionAuth
         File.Move(temp, path, overwrite: true);
     }
 
+    internal static bool ImportLegacy(AccountSnapshot account, string folder, string? credentialPath = null)
+    {
+        string target = credentialPath ?? CredentialFilePath;
+        string source = Path.Combine(folder, account.UserSid + ".dat");
+        if (File.Exists(target) || !File.Exists(source) || File.Exists(source + ".rejected")) return false;
+        try
+        {
+            byte[] entropy = Encoding.UTF8.GetBytes("AlongDeskLab.HeadlessSession.v1:" + account.UserSid);
+            byte[] plain = ProtectedData.Unprotect(File.ReadAllBytes(source), entropy, DataProtectionScope.CurrentUser);
+            try
+            {
+                if (plain.Length == 0 || plain.Length % 2 != 0) return false;
+                SavePassword(account.UserSid, account.WindowsUserName, Encoding.Unicode.GetString(plain), target);
+            }
+            finally { Array.Clear(plain); }
+            File.Delete(source);
+            return true;
+        }
+        catch (CryptographicException) { return false; }
+    }
+
     public static bool TryLoadPassword(AccountSnapshot account, out string password, string? credentialPath = null, bool verifyAgainstOs = true)
     {
         password = "";

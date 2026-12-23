@@ -1,0 +1,122 @@
+using System.Text.Json;
+
+namespace AlongDesk;
+
+internal sealed partial class MainForm
+{
+    private readonly RdpSessionBackend _rdpBackend = new();
+    private readonly FullSessionBackend _full = new();
+    private readonly SessionCoordinator _sessions;
+    private bool Full => _sessions.IsFull;
+    private IViewerInput ViewerInput => Full ? _full : _viewerInput;
+    private string? _lastAudioStatus;
+    private bool _choosingExit;
+    private Task? _fullExit;
+
+    private void SelectRoute(string route)
+    {
+        if (_sessions.Active.Route == route) return;
+        _sessions.Select(route, _full.Active || _endingSession || _promptingCredential ||
+            _state is "connecting" or "initializing" || _computers.State != null);
+        CancelSetup();
+        RetireControl();
+        CloseDiagnostics();
+        _lastError = null;
+        _actualWidth = _actualHeight = null;
+        _ready = false;
+        RefreshChild();
+        ApplyLanguage();
+        SetState("disconnected");
+    }
+
+    private void Wake(JsonElement p)
+    {
+        ShowViewer();
+        if (OptionalText(p, "route") is not string route) return;
+        UiAction(() =>
+        {
+            SelectRoute(route);
+            if (IsConnected() || _state is "connecting" or "initializing") return;
+            if (_full.Active)
+            {
+                if (p.Field("connect")?.GetBoolean() == true) BeginInvoke(async () => await UiActionAsync(ConnectAsync));
+                return;
+            }
+            var next = _settings with
+            {
+                ViewOnly = p.Field("viewOnly")?.GetBoolean() ?? _settings.ViewOnly,
+                StartupPolicy = p.Field("suppressStartup")?.GetBoolean() switch { true => "suppress", false => "normal", _ => _settings.StartupPolicy },
+                FullRefreshHz = p.Field("fullRefreshHz")?.GetInt32() ?? _settings.FullRefreshHz,
+                FullCaptureMode = OptionalText(p, "fullCaptureMode") ?? _settings.FullCaptureMode,
+                FullAudioMode = p.Field("nativeAudio")?.GetBoolean() == true ? "native" : _settings.FullAudioMode,
+                FullKeepAudio = p.Field("keepAudio")?.GetBoolean() == true || _settings.FullKeepAudio,
+                FullRecoverAudioOnExit = p.Field("skipRecovery")?.GetBoolean() != true && _settings.FullRecoverAudioOnExit
+            };
+            next.Validate();
+            _settings = next;
+            UpdateButtons();
+            if (p.Field("connect")?.GetBoolean() == true) BeginInvoke(async () => await UiActionAsync(ConnectAsync));
+        });
+    }
+
+    private async Task StartFullAsync(string password, int cycle, CancellationToken token)
+    {
+        if (password.Length == 0) throw new ApiException("full_password_required",
+            UiText.Choose("请输入 Windows 登录密码，或切换到 RDP。", "Enter the Windows password or switch to RDP."));
+        int support = FullNative.Probe();
+        if (support != 0) throw new ApiException("full_unsupported", UiText.Choose("当前桌面不支持 Full", "Full unavailable") + $" ({support})");
+        try { await _full.ConnectAsync(ManagedWorkerPath(), _settings, password, token); }
+        catch
+        {
+            _lastAudioStatus = _full.AudioStatus;
+            if (_usingSavedCredential && _full.Completion is { IsCompletedSuccessfully: true } done && done.Result.CredentialRejected)
+                ClearCredential();
+            throw;
+        }
+        _fullExit = ObserveFullExitAsync(_full.Completion!);
+        if (cycle != _connectCycle || token.IsCancellationRequested) { _full.Disconnect(); RefreshChild(); return; }
+        FullReady();
+        if (_pendingCredentialToSave is { } saved)
+        {
+            _pendingCredentialToSave = null;
+            try
+            {
+                SessionAuth.SavePassword(saved.Sid, saved.UserName, saved.Password);
+                _account = _account with { HasSavedCredential = true };
+                AddEvent("auth.saved", new { });
+            }
+            catch (Exception) { AddEvent("auth.save_failed", new { }); }
+        }
+        _usingSavedCredential = false;
+    }
+
+    private void FullReady()
+    {
+        RefreshChild();
+        _actualWidth = _full.Display.Width;
+        _actualHeight = _full.Display.Height;
+        if (_guard != null) _startupRestoreDue = DateTimeOffset.UtcNow + ReadyHold;
+        _ready = true;
+        SetState("ready");
+        if (Visible && !_customViewerBounds && !_viewerCrop.HasValue && _viewerMode != "pip")
+            FitViewerToDesktop(desktopWidth: _actualWidth, desktopHeight: _actualHeight);
+    }
+
+    private async Task ObserveFullExitAsync(Task<BrokerResult> lifetime)
+    {
+        BrokerResult? result = null;
+        try { result = await lifetime; }
+        catch (Exception) { Trace("host.error"); }
+        if (IsDisposed || _exiting || _full.Completion != lifetime) return;
+        _lastAudioStatus = _full.AudioStatus;
+        AddEvent("session.full_exit", new { result, audio = _lastAudioStatus });
+        _full.Finish();
+        CancelSetup();
+        RefreshChild();
+        if (result?.Confirmed != true)
+        {
+            _lastError = UiText.Choose("未确认 Full 注销，请检查 Windows 会话。", "Full sign-out unconfirmed. Check Windows sessions.");
+            SetState("error");
+        }
+    }
+}

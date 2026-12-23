@@ -7,7 +7,7 @@ Applies to AlongDesk 0.9.1 (protocol `0.9`). Method and field names are designed
 ## Core Rules
 
 1. Methods use `singularObject.action`, such as `window.list` or `input.type`. Object names reflect the domain entity rather than a specific LLM vendor or downstream application.
-2. `viewer` always refers to the RDP viewer window on the main desktop; `window` always refers to an application window inside the child desktop.
+2. `viewer` always refers to the Host viewer window on the main desktop; `window` always refers to an application window inside the child desktop.
 3. Collection queries use `list`, reading state/properties uses `get`, mutating properties uses `set`, lifecycle state uses `status`, and bounded polling uses `wait`.
 4. Input actions use `click`, `hover`, `type`, `press`, `scroll`, `drag`, `move`, `keyDown`, `keyUp`, `mouseDown`, and `mouseUp`. `type` inserts deterministic Unicode text; `press` sends physical keys or key chords. Input routing is selected via `transport` (`"sendInput"` or `"rdp"`), without `rdp.*` or `hid.*` method aliases.
 5. Request payloads use `params` with `lowerCamelCase` JSON keys; error codes use `snake_case`; envelopes consistently use `id`, `method`, `ok`, `result`, and `error`.

@@ -40,13 +40,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed: AlongDesk.Client' }
     if (!(Test-Path -LiteralPath (Join-Path $stage 'AlongDesk.Preview.dll'))) { throw 'Missing RDP preview library.' }
 
-    # Open.ps1 starts the manager and seat in HeadlessSession/Runs/Full-<id>/.
-    # The shared runtime is three levels above that directory. Never copy a run or credential store.
+    # Full uses the root Host and Worker apphosts. Only the native payload is staged.
     $full = Join-Path $stage 'HeadlessSession'
-    $out = Join-Path $full 'out'
-    dotnet publish HeadlessSession/App/HeadlessSession.csproj -c Release --nologo -o $out -p:ContinuousIntegrationBuild=true -p:AppHostRelativeDotNet=../../../runtime
-    if ($LASTEXITCODE -ne 0) { throw 'Publish failed: HeadlessSession' }
-    foreach ($name in @('FullBroker.exe','FullHost.dll','Desk2K.dll','ConsoleAudio.exe')) {
+    $out = (New-Item -ItemType Directory -Path (Join-Path $full 'out') -Force).FullName
+    foreach ($name in @('FullBroker.exe','FullHost.dll','ConsoleAudio.exe')) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "HeadlessSession/out/$name") -Destination $out
     }
     $player = New-Item -ItemType Directory -Path (Join-Path $full 'Audio')

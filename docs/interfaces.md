@@ -4,7 +4,13 @@
 
 Applies to AlongDesk 0.9.1 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, and Client SDK binaries must come from the same build. This document covers Host JSON RPC and `alongdeskctl`; for Worker methods see [Worker Interface](executor-interface.md), and for method naming rules see [Naming Conventions](interface-naming.md).
 
-`session.status.sessionRoute` is always `"rdp"`. `host.capabilities.fullSession` reports `{installed,automation:false}` for the bundled Full launcher. `AlongDesk.exe --full` opens a separate connection dialog. Host RPCs stay on RDP. See [compatibility and upgrades](session-routes.md).
+`session.status.sessionRoute` reports the selected `rdp` (default) or `full` route. `session.connect` accepts an optional `route`. `host.capabilities.fullSession` reports `installed`, `supported` (console and Windows exports) and `automation:false`. Check the route before launching automation. [Session routes](session-routes.md)
+
+`--route full` and `--full` select Full without saving the route. `--route rdp` selects RDP. An existing Host shows its window. Sign out the current desktop before switching (`session_route_busy`). `session.disconnect` keeps Full signed in. A subsequent `session.connect` reattaches. `viewer.hide`, `viewer.show`, PiP, ghost and crop only change the viewer. `session.logoff` closes all applications. During Full operation `host.quit` returns `full_session_active`. If sign-out cannot be verified, check Windows sessions before retrying (`full_logoff_unconfirmed`).
+
+Use `settings.set` to save `sessionRoute` (`rdp` or `full`), `fullRefreshHz` (60, 120, 144, 240 or 333, default 144), `fullCaptureMode` (`auto`, `dxgi`, `dxgiSync`, `wgc`), `fullAudioMode` (`relay` or `native`), `fullKeepAudio` (false) and `fullRecoverAudioOnExit` (true). Auto tries DXGI then WGC. Full uses `desktopWidth` and `desktopHeight` on the next new login. `session.status.fullDisplay` reports actual `width`, `height`, `refreshHz`, `originX`, `originY` and `orientation`. The last exit measurement is in `fullAudioStatus`.
+
+Full requires a Windows password (`full_password_required` for blank accounts). Both routes use `%LOCALAPPDATA%\AlongDesk\session-credential.dat`. If absent, Host imports a usable `HeadlessSession\Private\<SID>.dat` with current-user DPAPI and removes the migrated copy. New Full passwords are saved after the authenticated Seat handshake when requested.
 
 The standalone [console audio check](../HeadlessSession/README.md#main-desktop-audio) measures the main desktop. `headlessSessionId` identifies a detected headless station. `repair` returning `deferred` (exit 6) means to wait for actual sign-out before checking again. Worker `audio.status` and `audio.sample` refer to the RDP child.
 
@@ -74,7 +80,7 @@ On the next routed Full connection, AlongDesk moves its effect to the current de
 | `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, summonToCurrentDesktop` | Queries or switches viewer mode, transparent click-through HUD, region cropping, and human takeover |
 | `viewer.benchmark` | `fps?, modes?` | [Compare previews](#viewer-benchmark) on a visible, idle session. Allow 75 seconds for the CLI call. |
 | `profile.list` / `profile.delete` | `{"name":"..."}` | Lists or deletes isolated per-app profile directories created via `profileName` |
-| `session.connect` | `[password, remember:true, prompt:true, clearSavedPassword:false]` | Creates or reconnects the child session (supports blank-password accounts, DPAPI-saved credentials, and Microsoft accounts) |
+| `session.connect` | `[route, password, remember:true, prompt:true, clearSavedPassword:false]` | Creates or reconnects the child session (supports blank-password accounts, DPAPI-saved credentials, and Microsoft accounts) |
 | `settings.get` | `{}` | Current settings, config path, load errors, and applied startup policy |
 | `settings.set` | See below | Persists settings (`startupPolicy` applies to subsequent newly created child sessions) |
 | `session.disconnect` | `{"sessionId":42}` | Disconnects the viewer transport while leaving child-session programs running. Pass `{}` to cancel an attempt before a child ID is available. |
@@ -86,7 +92,7 @@ On the next routed Full connection, AlongDesk moves its effect to the current de
 | `application.list` | `{"sessionId":42}` | Snapshot of current-user child-session applications grouped by executable path (works while disconnected) |
 | `application.terminate` | `{"sessionId":42,"application":<groupFromList>}` | Verifies process identity and terminates the selected child-session app group without touching main-desktop processes |
 | `startup.restore` | `{}` | Restores suppressed login startup entries early or retries pending recovery (`busy` during initialization) |
-| `host.quit` | `{}` | Disconnects and exits the Host without logging off the child session (call `session.logoff` first if full teardown of a temporary child session is desired) |
+| `host.quit` | `{}` | Disconnects RDP and exits. Refused while Full is active |
 
 Note: `42` is an example ID; disconnect, logoff, launch, and IME calls must pass the current `childSessionId` (`session_changed` on mismatch).
 
@@ -254,7 +260,7 @@ Readback describes a control property. Actual frame delivery, performance and di
 | `viewer.get` | `{}` | Queries viewer `mode`, visibility, topmost state, opacity, click-through, `crop`, `bounds`, virtual desktop status, and takeover state |
 | `viewer.set` | `mode:"normal"\|"pip"\|"ghost"`, `visible`, `summonToCurrentDesktop`, `topMost`, `opacity:0.2..1.0`, `clickThrough`, `bounds`, `crop`, `clearCrop`, `takeover` | Switches between standard window, topmost PiP window, or borderless click-through ghost HUD (`WS_EX_LAYERED \| WS_EX_TRANSPARENT`), with region cropping and `takeover: true/false` |
 | `viewer.show` | `{}` | Shows and activates the viewer window for manual interaction |
-| `viewer.hide` | `{}` | Hides the viewer window while keeping the child session connected in the background (do not send external `WM_CLOSE`, which exits the Host) |
+| `viewer.hide` | `{}` | Hides the viewer window while keeping the child session connected in the background (do not send external `WM_CLOSE`, use the viewer methods instead) |
 | `display.set` | `{"smartSizing":true}` or `{"width":2560,"height":1440,"live":true}` | Updates viewer scaling, or sets next-connection / live (`live: true`) child-session pixel dimensions |
 
 ## State Events (`event.read`)
