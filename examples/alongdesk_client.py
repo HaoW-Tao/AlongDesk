@@ -20,6 +20,9 @@ class AlongDeskClient:
     def connect(self, route: str | None = None, **options):
         return self.call("session.connect", **options, **({} if route is None else {"route": route}))
 
+    def set_relative_mouse(self, enabled: bool):
+        return self.call("viewer.set", relativeMouse=enabled)
+
     def open_computer(self, open_request_id: str, route: str | None = None, **options):
         return self.call("computer.open", openRequestId=open_request_id, **options,
                          **({} if route is None else {"route": route}))
@@ -96,6 +99,13 @@ class AlongDeskWorkerBridge:
             error = response["error"]
             raise RuntimeError(f'{error["code"]}: {error["message"]}')
         return response["result"]
+
+    def click(self, capture_id: str, x: int, y: int, button: str = "left", **options):
+        return self.call("input.click", captureId=capture_id, x=x, y=y, button=button, **options)
+
+    def scroll(self, capture_id: str, x: int, y: int, delta: int, horizontal: bool = False, **options):
+        return self.call("input.scroll", captureId=capture_id, x=x, y=y, delta=delta,
+                         horizontal=horizontal, **options)
 
     def close(self):
         if self._proc.poll() is None:

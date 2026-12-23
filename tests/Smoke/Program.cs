@@ -54,6 +54,7 @@ static Process Start(string executable, params string[] arguments)
 
 (string Name, Func<Task> Run)[] suites =
 [
+    ("ViewportAndPreview", ViewportAndPreviewSmoke.RunAsync),
     ("FullAutomation", () => FullAutomationSmoke.RunAsync(temporary)),
     ("FullSession", () => FullSessionSmoke.RunAsync(root, temporary)),
     ("AudioInstaller", AudioInstallerSmoke.RunAsync),

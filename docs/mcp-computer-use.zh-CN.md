@@ -2,6 +2,8 @@
 
 [English](mcp-computer-use.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [通用 Agent 接入](computer-agent.zh-CN.md) · [Agent 技能说明](../SKILL.md)
 
+`desktop_click`、`desktop_drag` 和托管鼠标动作支持 `button` 值 `left/right/middle/x1/x2`。横滚用 `horizontal:true`。`computer` 工具支持 `x1_click`、`x2_click`、`mouse_down`、`mouse_up`、`drag`，后三者可指定 `button`。仅应用户明确要求用 `desktop_viewer` 的 `action:"set"` 和 `relativeMouse:true` 打开人工捕获，按 Esc 释放。
+
 `alongdesk-mcp.exe` 使用标准 MCP stdio（JSON-RPC 2.0）通信，与主程序共用发行包内的 `runtime/`。服务同时兼容 `2025-11-25` 初始化握手协议与 `2026-07-28` 无状态逐请求协议。
 
 `agent`（6 个工具）中的 `computer_open` 和 `all`（27 个工具）中的 `desktop_host_start` 均可传 `route`（`rdp` 或 `full`）。操作前检查 `sessionRoute`。两条路线共用工具名。

@@ -4,109 +4,171 @@ using System.Security.Principal;
 
 namespace AlongDesk;
 
-internal sealed class GpuPreview(IViewerInput input, Size desktop, string mode, Action firstFrame, Action<string> fail) : Control
+internal sealed class GpuPreview(IViewerInput input, Size desktop, Rectangle source, string requested, bool layered,
+    Action firstFrame, Action lost, Action<string> fail) : Control
 {
-    public string Mode { get; } = mode;
+    private string? _mode;
+    public string Mode => _mode ?? requested;
+    public bool Cpu { get; private set; }
+    public string? Fallback { get; private set; }
+    internal string? DxgiError { get; private set; }
+    public Rectangle Source => source;
+    public bool Layered => layered;
+    internal bool Relative;
     private const string Library = "AlongDesk.Preview.dll";
     private const DllImportSearchPath Search = DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32;
     [DllImport(Library, CharSet = CharSet.Unicode, ExactSpelling = true), DefaultDllImportSearchPaths(Search)]
-    private static extern int OpenViewer(IntPtr window, string name, string sid, int width, int height, out long luid, out IntPtr viewer);
+    private static extern int OpenViewerOnAdapter(IntPtr window, string name, string sid, long luid, int[] spec, out IntPtr viewer);
     [DllImport(Library), DefaultDllImportSearchPaths(Search)] private static extern int PresentNext(IntPtr viewer);
     [DllImport(Library), DefaultDllImportSearchPaths(Search)] private static extern int SyncViewer(IntPtr viewer);
     [DllImport(Library), DefaultDllImportSearchPaths(Search)] private static extern int CloseViewer(IntPtr viewer);
 
-    private readonly CancellationTokenSource _stop = new();
+    private readonly PreviewLifetime _life = new();
     private int _frames, _hz;
     public int Frames => Volatile.Read(ref _frames);
     public int RefreshHz => Volatile.Read(ref _hz);
     public bool Active { get; private set; }
     internal bool AcceptInput;
-
-    private readonly string _ticket = Guid.NewGuid().ToString("N");
-    private readonly TaskCompletionSource<int> _authorized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private sealed record Ticket(string Name, TaskCompletionSource<int> Peer);
+    private volatile Ticket? _ticket;
     internal bool Authorize(string ticket, int pid) =>
-        pid > 0 && ticket == _ticket && _authorized.TrySetResult(pid);
+        pid > 0 && _ticket is { } current && ticket == current.Name && current.Peer.TrySetResult(pid);
 
-    public async Task RunAsync(uint host, SessionTarget target, string worker)
+    public async Task RunAsync(uint host, SessionTarget target, string worker, Task previous)
     {
-        uint child = target.Id;
-        var handle = Handle;
-        CancellationToken token = _stop.Token;
+        var token = _life.Token;
         try
         {
-            await Task.Run(async () =>
+            await _life.StartAsync(previous);
+            var window = Handle;
+            var rejected = new HashSet<PreviewPath>();
+            int retries = 0;
+            while (!token.IsCancellationRequested)
             {
-                using var identity = WindowsIdentity.GetCurrent();
-                string channel = _ticket;
-                using var pipe = PipeApiServer.CreateSameUserPipe("AlongDesk-Preview-" + channel);
-                Marshal.ThrowExceptionForHR(OpenViewer(handle, @"Global\AlongDesk-" + channel,
-                    identity.User!.Value, desktop.Width, desktop.Height, out long luid, out IntPtr viewer));
+                var ticket = _ticket = new(Guid.NewGuid().ToString("N"), new(TaskCreationOptions.RunContinuationsAsynchronously));
+                PreviewPath? selected = null;
                 try
                 {
-                    if (Mode == "dxgiSync") Marshal.ThrowExceptionForHR(SyncViewer(viewer));
-                    using var start = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    start.CancelAfter(TimeSpan.FromSeconds(10));
-                    token.ThrowIfCancellationRequested();
-                    string args = $"--rdp-preview {host} {child} {channel} {Environment.ProcessId}";
-                    string directory = Path.GetDirectoryName(worker)!;
-                    await ChildSessionProcessLauncher.ConnectAsync(target, worker, args, directory, false, pipe,
-                        SeatCommand.Preview, Guid.ParseExact(channel, "N"), start.Token);
-                    if (!PipeApiServer.GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session) || session != child)
-                        throw new InvalidOperationException("Unexpected preview session.");
-                    if (!FullTransport.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out int peer) ||
-                        await _authorized.Task.WaitAsync(start.Token) != peer)
-                        throw new IOException("Preview client changed.");
-                    byte[] request = new byte[9];
-                    BitConverter.TryWriteBytes(request, luid);
-                    request[8] = (byte)(Mode is "dxgi" or "dxgiSync" ? 1 : 0);
-                    await pipe.WriteAsync(request, start.Token);
-                    byte[] info = new byte[4];
-                    await pipe.ReadExactlyAsync(info, start.Token);
-                    Volatile.Write(ref _hz, BitConverter.ToInt32(info));
-                    var ended = pipe.ReadExactlyAsync(info, token).AsTask();
-                    while (!token.IsCancellationRequested)
+                    await Task.Run(async () =>
                     {
-                        if (ended.IsCompleted)
+                        using var identity = WindowsIdentity.GetCurrent();
+                        using var start = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        start.CancelAfter(TimeSpan.FromSeconds(12));
+                        using var pipe = PipeApiServer.CreateSameUserPipe("AlongDesk-Preview-" + ticket.Name);
+                        string args = $"--rdp-preview {host} {target.Id} {ticket.Name} {Environment.ProcessId}";
+                        await ChildSessionProcessLauncher.ConnectAsync(target, worker, args, Path.GetDirectoryName(worker)!, false, pipe,
+                            SeatCommand.Preview, Guid.ParseExact(ticket.Name, "N"), start.Token);
+                        if (!PipeApiServer.GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session) || session != target.Id ||
+                            !FullTransport.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out int peer) ||
+                            await ticket.Peer.Task.WaitAsync(start.Token) != peer)
+                            throw new IOException("Preview client changed.");
+                        await PreviewNegotiation.WriteAsync(pipe, new PreviewRequest("preview"), start.Token);
+                        var child = await PreviewNegotiation.ReadAsync<PreviewOffer>(pipe, start.Token);
+                        if (child.Width != desktop.Width || child.Height != desktop.Height)
+                            throw new IOException("Display changed.");
+                        Volatile.Write(ref _hz, child.Hz);
+                        var cards = PreviewNegotiation.Probe().Cards;
+                        selected = PreviewNegotiation.Paths(child, cards, requested, target.Full != null)
+                            .FirstOrDefault(path => !rejected.Contains(path));
+                        if (selected == null)
                         {
-                            await ended;
-                            Marshal.ThrowExceptionForHR(BitConverter.ToInt32(info));
-                            throw new IOException("Capture ended.");
+                            Fallback ??= child.Output == null ? "dxgi_no_output" :
+                                child.Orientation != 0 ? "dxgi_rotation_unsupported" : "no_common_adapter";
+                            Marshal.ThrowExceptionForHR(PreviewNegotiation.Unsupported);
                         }
-                        if (Frames == 0) start.Token.ThrowIfCancellationRequested();
-                        int hr = PresentNext(viewer);
-                        Marshal.ThrowExceptionForHR(hr);
-                        if (hr == 0 && Interlocked.Increment(ref _frames) == 1)
-                            BeginInvoke(() =>
+                        var path = selected!;
+                        string? bypass = path.Cpu ? "no_common_adapter" : null;
+                        if (!path.Dxgi && requested is "dxgi" or "dxgiSync")
+                            bypass = child.Output == null ? "dxgi_no_output" :
+                                child.Orientation != 0 ? "dxgi_rotation_unsupported" : "dxgi_adapter_unavailable";
+                        string texture = @"Global\AlongDesk-" + ticket.Name;
+                        int[] spec = [desktop.Width, desktop.Height, source.X, source.Y, source.Width, source.Height,
+                            path.Cpu ? 1 : 0, layered ? 1 : 0];
+                        Marshal.ThrowExceptionForHR(OpenViewerOnAdapter(window, texture, identity.User!.Value, path.Viewer, spec, out var viewer));
+                        try
+                        {
+                            if (path.Mode == "dxgiSync") Marshal.ThrowExceptionForHR(SyncViewer(viewer));
+                            await PreviewNegotiation.WriteAsync(pipe, new PreviewStart(path, texture), start.Token);
+                            byte[] result = new byte[4];
+                            var ended = pipe.ReadExactlyAsync(result, token).AsTask();
+                            bool first = true;
+                            while (!token.IsCancellationRequested)
                             {
-                                if (token.IsCancellationRequested) return;
-                                Active = true;
-                                firstFrame();
-                            });
-                    }
+                                if (ended.IsCompleted)
+                                {
+                                    await ended;
+                                    Marshal.ThrowExceptionForHR(BitConverter.ToInt32(result));
+                                    throw new IOException("Capture ended.");
+                                }
+                                if (first) start.Token.ThrowIfCancellationRequested();
+                                int hr = PresentNext(viewer);
+                                Marshal.ThrowExceptionForHR(hr);
+                                if (hr != 0) continue;
+                                Interlocked.Increment(ref _frames);
+                                if (!first) continue;
+                                first = false;
+                                BeginInvoke(() =>
+                                {
+                                    if (!_life.Current || ticket != _ticket) return;
+                                    Fallback ??= bypass;
+                                    if (!path.Dxgi && requested is "dxgi" or "dxgiSync") DxgiError ??= bypass;
+                                    _mode = path.Mode;
+                                    Cpu = path.Cpu;
+                                    Active = true;
+                                    firstFrame();
+                                });
+                            }
+                        }
+                        finally { CloseViewer(viewer); }
+                    }, token);
+                    return;
                 }
-                finally { CloseViewer(viewer); }
-            }, token);
+                catch (Exception error) when (!token.IsCancellationRequested)
+                {
+                    _ticket = null;
+                    Active = false;
+                    lost();
+                    input.ReleaseAll();
+                    string reason = error is OperationCanceledException ? "first_frame_timeout" : $"viewer_0x{error.HResult:X8}";
+                    if (PreviewNegotiation.Reprobe(error.HResult) && retries++ < 2) continue;
+                    if (selected == null) { fail(Fallback ?? reason); return; }
+                    if (selected.Dxgi) DxgiError = reason;
+                    Fallback = reason;
+                    rejected.Add(selected);
+                    if (target.Full != null && requested is "dxgi" or "dxgiSync") { fail(reason); return; }
+                }
+            }
         }
-        catch (Exception error)
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) { if (!token.IsCancellationRequested) fail($"viewer_0x{error.HResult:X8}"); }
+        finally
         {
-            if (!token.IsCancellationRequested)
-                fail(error is OperationCanceledException ? "first_frame_timeout" : $"viewer_0x{error.HResult:X8}");
+            _ticket = null;
+            _life.Closed();
+            Dispose();
         }
-        finally { Dispose(); _stop.Dispose(); }
     }
 
-    public void Stop()
+    public Task StopAsync()
     {
-        _stop.Cancel();
-        AcceptInput = false;
-        Visible = false;
+        Task stopped = _life.StopAsync();
+        if (!stopped.IsCompleted)
+        {
+            AcceptInput = false;
+            Visible = false;
+        }
+        return stopped;
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) { }
-    protected override void OnLostFocus(EventArgs e) { input.ReleaseAll(); base.OnLostFocus(e); }
+    protected override void OnLostFocus(EventArgs e)
+    {
+        if (_life.Current) { lost(); input.ReleaseAll(); }
+        base.OnLostFocus(e);
+    }
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
-        if (!Capture && MouseButtons != MouseButtons.None) input.ReleaseAll();
+        if (_life.Current && !Capture && MouseButtons != MouseButtons.None) input.ReleaseAll();
         base.OnMouseCaptureChanged(e);
     }
     protected override bool IsInputKey(Keys keyData) => true;
@@ -115,12 +177,19 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, string mode, 
     {
         if (!Active || !AcceptInput || !Enabled) return;
         try { send(); }
-        catch (ApiException) { fail("rdp_input_failed"); }
+        catch (ApiException) { fail("input_failed"); }
     }
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg is 0x100 or 0x101 or 0x104 or 0x105) // WM_KEY* and WM_SYSKEY*
+        if (m.Msg == 0x020E)
+        {
+            var point = PointToClient(new Point(unchecked((int)m.LParam)));
+            int delta = unchecked((short)(m.WParam.ToInt64() >> 16));
+            Send(() => { if (PointAt(point, false)) input.HorizontalWheel(delta); });
+            return;
+        }
+        if (m.Msg is 0x100 or 0x101 or 0x104 or 0x105)
         {
             int bits = unchecked((int)m.LParam);
             int scan = (bits >> 16) & 255;
@@ -131,21 +200,31 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, string mode, 
         base.WndProc(ref m);
     }
 
-    private void PointAt(MouseEventArgs e)
+    private bool PointAt(Point point, bool dragging)
     {
-        static uint Scale(int pos, int client, int size) =>
-            (uint)Math.Clamp((long)pos * size / Math.Max(1, client), 0, size - 1);
-        input.Move(Scale(e.X, ClientSize.Width, desktop.Width), Scale(e.Y, ClientSize.Height, desktop.Height));
+        if (Relative) return true;
+        var transform = new ViewportTransform(source, ClientRectangle);
+        if (transform.DesktopPoint(point, dragging) is not { } pos) return false;
+        input.Move((uint)pos.X, (uint)pos.Y);
+        return true;
     }
 
     private void Button(MouseEventArgs e, bool up)
     {
-        int button = e.Button switch { MouseButtons.Left => 0, MouseButtons.Right => 1, MouseButtons.Middle => 2, _ => -1 };
+        int button = e.Button switch { MouseButtons.Left => 0, MouseButtons.Right => 1, MouseButtons.Middle => 2,
+            MouseButtons.XButton1 => 3, MouseButtons.XButton2 => 4, _ => -1 };
         if (button < 0) return;
-        Send(() => { if (!up) Focus(); PointAt(e); input.MouseButton(button, up); });
+        Send(() =>
+        {
+            if (!up) Focus();
+            if (PointAt(e.Location, up) || up) input.MouseButton(button, up);
+        });
     }
     protected override void OnMouseDown(MouseEventArgs e) => Button(e, false);
     protected override void OnMouseUp(MouseEventArgs e) => Button(e, true);
-    protected override void OnMouseMove(MouseEventArgs e) { if (Focused) Send(() => PointAt(e)); }
-    protected override void OnMouseWheel(MouseEventArgs e) => Send(() => { PointAt(e); input.Wheel(e.Delta); });
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (Focused && !Relative) Send(() => PointAt(e.Location, e.Button != MouseButtons.None));
+    }
+    protected override void OnMouseWheel(MouseEventArgs e) => Send(() => { if (PointAt(e.Location, false)) input.Wheel(e.Delta); });
 }

@@ -81,7 +81,7 @@ Host、Worker 与客户端须使用同一版本构建。应用由 Host 启动，
 | `element.toggle` | `elementId` | 调用 `TogglePattern` 切换一次（建议先核对 `toggleState`） |
 | `element.select` | `elementId` | 调用 `SelectionItemPattern` 单项选中 |
 | `element.expand / collapse` | `elementId` | 调用 `ExpandCollapsePattern` 展开或折叠下拉框、树节点或折叠面板（树节点含 `expandState`） |
-| `input.click` | `captureId,x,y`；可选 `button:left/right/middle`、`count:1..12`、`durationMs`、`transport` | 注入点击 |
+| `input.click` | `captureId,x,y`；可选 `button:left/right/middle/x1/x2`、`count:1..12`、`durationMs`、`transport` | 注入点击 |
 | `input.hover` | `captureId,x,y`；`durationMs`（`0..5000`，默认 `600`） | 移动到目标点并停留，不点击 |
 | `input.type` | `text`（最多 `4000` 字符）；可选 `captureId`、`keepCapture`、`intervalMs` | Unicode 文本输入（`intervalMs == 0` 时分块批量注入）；省略 `captureId` 时校验当前选中窗口焦点 |
 | `input.press` | `key` 或 `scanCode/extended`；可选 `captureId`、`keepCapture`、`mode`、`transport`、`durationMs`、`repeatCount`、`intervalMs` | 单键或最多 4 键组合，继承已持有的修饰键 |

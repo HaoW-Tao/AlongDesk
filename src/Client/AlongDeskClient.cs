@@ -111,6 +111,8 @@ public sealed class AlongDeskClient : IAsyncDisposable
 
     public Task<JsonElement> GetViewerAsync(CancellationToken cancellationToken = default) =>
         CallHostAsync("viewer.get", cancellationToken: cancellationToken);
+    public Task<JsonElement> SetRelativeMouseAsync(bool enabled, CancellationToken cancellationToken = default) =>
+        SetViewerAsync(new { relativeMouse = enabled }, cancellationToken);
     public Task<JsonElement> SetViewerAsync(object parameters, CancellationToken cancellationToken = default) =>
         CallHostAsync("viewer.set", parameters, cancellationToken);
     public Task<JsonElement> ListInputMethodsAsync(uint sessionId, CancellationToken cancellationToken = default) =>
@@ -188,6 +190,8 @@ public sealed class AlongDeskClient : IAsyncDisposable
         CallWorkerAsync("input.move", new { captureId, path, durationMs, transport }, cancellationToken);
     public Task<WorkerResult> MoveRelativeAsync(string captureId, int dx, int dy, int durationMs = 0, CancellationToken cancellationToken = default) =>
         CallWorkerAsync("input.move", new { captureId, mode = "relative", dx, dy, durationMs }, cancellationToken);
+    public Task<WorkerResult> MoveRelativeAsync(string captureId, int dx, int dy, string transport, int durationMs = 0, CancellationToken cancellationToken = default) =>
+        CallWorkerAsync("input.move", new { captureId, mode = "relative", dx, dy, durationMs, transport }, cancellationToken);
     public Task<WorkerResult> DragAsync(string captureId, int x, int y, InputPoint[] path, int durationMs = 500, string button = "left", string transport = "sendInput", CancellationToken cancellationToken = default) =>
         CallWorkerAsync("input.drag", new { captureId, x, y, path, durationMs, button, transport }, cancellationToken);
     public Task<WorkerResult> ScrollAsync(string captureId, int x, int y, int delta, bool horizontal = false, int count = 1, int intervalMs = 50, string transport = "sendInput", CancellationToken cancellationToken = default) =>

@@ -2,6 +2,8 @@
 
 **English** · [简体中文](mcp-computer-use.zh-CN.md) · [README](../README.md) · [Managed Agent Protocol](computer-agent.md) · [Agent Runbook](../SKILL.md)
 
+`desktop_click`, `desktop_drag` and managed pointer actions accept `button` values `left/right/middle/x1/x2`. Use `horizontal:true` for horizontal scrolling. The `computer` tool supports `x1_click`, `x2_click`, `mouse_down`, `mouse_up` and `drag` with the latter three taking `button`. Use `desktop_viewer` with `action:"set"` and `relativeMouse:true` only for an explicit human request. Esc releases capture.
+
 `alongdesk-mcp.exe` speaks standard MCP over stdio (JSON-RPC 2.0) and shares the bundled `runtime/` folder with the Host. It supports both legacy `2025-11-25` initialization handshakes and stateless `2026-07-28` per-request metadata negotiation.
 
 Use `computer_open` in `agent` (6 tools) or `desktop_host_start` in `all` (27 tools) with optional `route` (`rdp` or `full`). Check `sessionRoute` before acting. Both routes use the same tool names.
@@ -125,7 +127,7 @@ Tool responses return a JSON text block first, followed by standard `image/png` 
 3. **Launch or select window**: use `desktop_launch`, `desktop_windows` / `desktop_wait_window`, and `desktop_select` (or `computer` with `action: "select_window"`).
 4. **Interact**:
    - **Structured UI**: `desktop_elements` (`list` / `find` / `wait` / `get`) + `desktop_element_act` (`invoke` / `setValue` / `toggle` / `select` / `expand` / `collapse`, including direct `ComboBox` option matching via `setValue`).
-   - **Visual / Canvas / DirectX**: unified `computer` tool (`screenshot`, `left_click`, `right_click`, `double_click`, `triple_click`, `mouse_move`, `left_click_drag`, `left_mouse_down/up`, `scroll`, `type`, `key`, `hold_key`, `wait`) with `image_pixels`, `client_pixels`, or `normalized_1000` coordinates and `observeAfterMs` (`0..5000`) single-turn post-action screenshots.
+   - **Visual / Canvas / DirectX**: unified `computer` tool (`screenshot`, `left_click`, `right_click`, `middle_click`, `x1_click`, `x2_click`, `double_click`, `triple_click`, `mouse_move`, `left_click_drag`, `left_mouse_down/up`, `scroll`, `type`, `key`, `hold_key`, `wait`) with `image_pixels`, `client_pixels`, or `normalized_1000` coordinates and `observeAfterMs` (`0..5000`) single-turn post-action screenshots.
 5. **Clean up**: call `desktop_stop` (or close stdin) to release held inputs and stop the Worker while preserving child apps.
 
 ## 6. Reference: All 26 `desktop_*` Tools
@@ -134,7 +136,7 @@ Tool responses return a JSON text block first, followed by standard `image/png` 
 | :--- | :--- | :--- |
 | `desktop_host_start` | `host.start` | Launches/escapes Host onto `WinSta0\Default` (`connect`, `hidden`, `viewOnly`, `waitReady`) |
 | `desktop_status` | `session.status` | Queries Host, child session, viewer, audio tap, and registered Worker status |
-| `desktop_viewer` | `viewer.get/set/show/hide` | Controls `normal / pip / ghost` mode, `opacity`, `clickThrough`, `crop`, `summonToCurrentDesktop`, `takeover` |
+| `desktop_viewer` | `viewer.get/set/show/hide` | Controls `normal / pip / ghost` mode, `opacity`, `clickThrough`, `crop`, `summonToCurrentDesktop`, `takeover`, `relativeMouse` |
 | `desktop_input_method` | `inputMethod.list/set` | Lists or locks child keyboard layout / IME (`plainLayout`, `none`, `locked`, `scope`, `clear`) |
 | `desktop_start` / `desktop_stop` | `worker.start/stop` | Starts or stops the direct-pipe Worker |
 | `desktop_pause` / `desktop_resume` | `worker.pause/resume` | Pauses automation for manual takeover or resumes |

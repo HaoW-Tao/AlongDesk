@@ -9,7 +9,7 @@ namespace {
 struct Counters {
     PDH_HQUERY query{};
     PDH_HCOUNTER values[5]{};
-    Counters() {
+    explicit Counters(BOOL full) {
         if(PdhOpenQueryW(nullptr,0,&query)!=ERROR_SUCCESS) return;
         const wchar_t* paths[]={
             L"\\RemoteFX Graphics(*)\\Input Frames/Second",
@@ -18,7 +18,7 @@ struct Counters {
             L"\\Processor(_Total)\\% Processor Time",
             L"\\GPU Engine(*)\\Utilization Percentage"
         };
-        for(int i=0;i<5;i++) PdhAddEnglishCounterW(query,paths[i],0,&values[i]);
+        for(int i=full?3:0;i<5;i++) PdhAddEnglishCounterW(query,paths[i],0,&values[i]);
         PdhCollectQueryData(query);
     }
     ~Counters() { if(query) PdhCloseQuery(query); }
@@ -55,9 +55,9 @@ API DrawBenchmark(int fps,frames::Stopped stop,frames::Frame report) try {
 } catch(...) { return winrt::to_hresult(); }
 
 API ReadBenchmark(HWND viewport,int w,int h,int seconds,frames::Stopped stop,frames::Frame report,
-                  frames::Stats* stats,double* counters) try {
-    Counters perf;
-    HRESULT hr=frames::read(viewport,{w,h},seconds,stop,report,*stats,counters+5);
+                  frames::Stats* stats,double* counters,const int* draw,BOOL full) try {
+    Counters perf(full);
+    HRESULT hr=frames::read(viewport,{w,h},seconds,stop,report,*stats,counters+5,draw);
     if(SUCCEEDED(hr)) perf.finish(counters);
     return hr;
 } catch(...) { return winrt::to_hresult(); }

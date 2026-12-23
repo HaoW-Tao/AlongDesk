@@ -93,10 +93,11 @@ internal sealed class InputSession(Func<Input[], string, bool, CancellationToken
         return new(code, (ushort)(mapped & 255), key.Extended || (mapped & 0xFF00) == 0xE000, mode == "scanCode");
     }
 
-    public static (uint Down, uint Up, int VirtualKey) Button(string button) => button switch
+    public static (uint Down, uint Up, int VirtualKey, uint Data) Button(string button) => button switch
     {
-        "left" => (2u, 4u, 1), "right" => (8u, 16u, 2), "middle" => (32u, 64u, 4),
-        _ => throw new ArgumentException("button must be left, right or middle.")
+        "left" => (2u, 4u, 1, 0u), "right" => (8u, 16u, 2, 0u), "middle" => (32u, 64u, 4, 0u),
+        "x1" => (128u, 256u, 5, 1u), "x2" => (128u, 256u, 6, 2u),
+        _ => throw new ArgumentException("button must be left, right, middle, x1 or x2.")
     };
 
     public Task KeyDownAsync(InputKey key, string transport, bool repeat, CancellationToken cancellation, int? holdMs = null)
@@ -108,7 +109,7 @@ internal sealed class InputSession(Func<Input[], string, bool, CancellationToken
     public Task MouseDownAsync(string button, string transport, CancellationToken cancellation, int? holdMs = null)
     {
         var flags = Button(button);
-        return DownAsync(new("mouse:" + button, Mouse(flags.Down), Mouse(flags.Up), transport, flags.VirtualKey), false, cancellation, holdMs);
+        return DownAsync(new("mouse:" + button, Mouse(flags.Down, flags.Data), Mouse(flags.Up, flags.Data), transport, flags.VirtualKey), false, cancellation, holdMs);
     }
     private async Task DownAsync(Held input, bool repeat, CancellationToken cancellation, int? holdMs)
     {

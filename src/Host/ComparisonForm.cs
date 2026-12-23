@@ -19,7 +19,7 @@ internal sealed class ComparisonForm : Form
         _ => "WGC"
     };
 
-    public ComparisonForm(Comparison? previous)
+    public ComparisonForm(Comparison? previous, bool full = false)
     {
         Text = Choose("画面对比", "Compare previews");
         StartPosition = FormStartPosition.CenterParent;
@@ -39,14 +39,14 @@ internal sealed class ComparisonForm : Form
         var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         var run = new Button { Text = Choose("开始对比", "Run comparison"), AutoSize = true, DialogResult = DialogResult.Retry };
         var close = new Button { Text = Choose("关闭", "Close"), AutoSize = true, DialogResult = DialogResult.Cancel };
-        _fps.Items.AddRange([60,120,144,240]);
+        _fps.Items.AddRange([60,120,144,240,333]);
         _fps.SelectedItem = previous?.TargetFps ?? 144;
         bar.Controls.AddRange([new Label { Text = Choose("测试源 FPS", "Source FPS"), AutoSize = true, Margin = new(3,8,5,0) }, _fps, run]);
         layout.Controls.Add(bar, 0, 3);
         CancelButton = close;
         if (previous == null)
         {
-            layout.Controls.Add(TextBlock(Choose("在当前连接中对比纯 RDP、WGC、两种 DXGI 和仅查看省电模式。约需 20 秒，使用当前刷新设置，无需重新登录。",
+            layout.Controls.Add(TextBlock(full ? Choose("对比 Full 的 WGC 和两种 DXGI 模式。", "Compare WGC and both DXGI modes on Full.") : Choose("在当前连接中对比纯 RDP、WGC、两种 DXGI 和仅查看省电模式。约需 20 秒，使用当前刷新设置，无需重新登录。",
                 "Compare RDP, WGC, both DXGI modes and view-only eco on this connection in about 20 seconds. Refresh settings stay unchanged.")), 0, 0);
             layout.Controls.Add(TextBlock(Choose("子桌面会显示滚动测试图并临时启用仅查看。请保持预览可见、无遮挡。可随时点击「停止测试」。",
                 "A scrolling pattern temporarily covers the child desktop in view-only mode. Keep the viewer visible and unobstructed. Click Stop test to cancel.")), 0, 1);

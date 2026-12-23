@@ -41,7 +41,9 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
     public string? AudioStatus { get; private set; }
     private Channel<byte[]>? commands;
     private bool holding;
-    private int sequence;
+    internal event Action? ManualFailed;
+    private int sequence, displaySequence;
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<DisplayReply>> displays = new();
     private readonly ConcurrentDictionary<int, TaskCompletionSource<SeatReceipt>> pendingReceipts = new();
     internal bool WorkerReleased { get; private set; } = true;
 
@@ -137,6 +139,7 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
             var read = ReadSeatAsync(pipe, speaker, stop.Token);
             var write = WriteAsync(pipe, queue, stop.Token);
             Task.WhenAny(read, write, broker).GetAwaiter().GetResult();
+            ManualFailed?.Invoke();
             stop.Cancel();
             try { Task.WhenAll(read, write).GetAwaiter().GetResult(); }
             catch (Exception ex) when (ex is IOException or OperationCanceledException) { }
@@ -192,6 +195,13 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         while (true)
         {
             var p = await FullTransport.ReadAsync(pipe, 3, token);
+            if (p[0] == (int)SeatCommand.ManualFailed) { ManualFailed?.Invoke(); continue; }
+            if (p[0] == (int)SeatCommand.DisplayResult)
+            {
+                var result = await FullTransport.BodyAsync<DisplayReply>(pipe, p[2], token);
+                if (displays.TryGetValue(p[1], out var display)) display.TrySetResult(result);
+                continue;
+            }
             if (p[0] == (int)SeatCommand.Receipt)
             {
                 var receipt = await FullTransport.BodyAsync<SeatReceipt>(pipe, p[2], token);
@@ -209,10 +219,30 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         await foreach (var packet in queue.ReadAllAsync(token)) await pipe.WriteAsync(packet, token);
     }
 
+    internal async Task<FullDisplay> ResizeAsync(DisplayRequest request)
+    {
+        var login = Current ?? throw SessionCoordinator.Changed();
+        if (!Matches(login)) throw SessionCoordinator.Changed();
+        int id = ++displaySequence;
+        var pending = new TaskCompletionSource<DisplayReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        displays[id] = pending;
+        try
+        {
+            if (commands?.Writer.TryWrite(FullTransport.Frame(SeatCommand.Display, id, request)) != true)
+                throw SessionCoordinator.Changed();
+            var reply = await pending.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (login != Current) throw SessionCoordinator.Changed();
+            if (reply.Error != 0 || reply.Mode.Width <= 0 || reply.Mode.Height <= 0)
+                throw new ApiException("display_failed", $"Full display readback failed ({reply.Error}).");
+            return Display = reply.Mode;
+        }
+        finally { displays.TryRemove(id, out _); }
+    }
+
     internal void LaunchHelper(SessionIdentity login, SeatCommand kind, Guid ticket)
     {
         var writer = commands?.Writer;
-        if (kind is not (SeatCommand.Preview or SeatCommand.Launch) || login != Current ||
+        if (kind is not (SeatCommand.Preview or SeatCommand.Launch or SeatCommand.Benchmark) || login != Current ||
             writer?.TryWrite(FullTransport.Frame(kind, 0, ticket)) != true)
             throw SessionCoordinator.Changed();
     }
@@ -259,9 +289,11 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
     public void MouseButton(int button, bool up)
     {
         holding = true;
-        Send(SeatCommand.Button, (up ? 4 : 2) << (button * 2));
+        Send(SeatCommand.Button, FullTransport.Button(button, up));
     }
     public void Move(uint x, uint y) => Send(SeatCommand.Move, (int)x, (int)y);
+    public void HorizontalWheel(int delta) => Send(SeatCommand.Wheel, delta, 1);
+    public void Relative(int dx, int dy) => Send(SeatCommand.Relative, dx, dy);
     public void Wheel(int delta) => Send(SeatCommand.Wheel, delta);
     public bool ReleaseAll()
     {
@@ -286,6 +318,7 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         commands?.Writer.TryComplete();
         commands = null;
         Current = null;
+        foreach (var pending in displays.Values) pending.TrySetException(SessionCoordinator.Changed());
         foreach (var pending in pendingReceipts.Values) pending.TrySetException(SessionCoordinator.Changed());
         WorkerReleased = true;
     }

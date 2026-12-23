@@ -8,9 +8,9 @@ internal static class ComputerUseTool
     public static readonly McpTool Definition = McpTool.Define(
         "computer",
         "computer",
-        "Operate the selected child window. select_window needs windowId. Pointer actions need coordinate or x,y except left_mouse_up (no capture needed). Drag from start_coordinate or coordinate to end_coordinate or endX,endY. type needs text. key and hold_key need key. hold_key persists until keyAction=up. observeAfterMs requests a new PNG. If the action succeeded but capture failed, inspect again without repeating input.",
+        "Operate the selected child window. select_window needs windowId. Pointer actions need coordinate or x,y except mouse_up or left_mouse_up (no capture needed). Drag from start_coordinate or coordinate to end_coordinate or endX,endY. type needs text. key and hold_key need key. hold_key persists until keyAction=up. observeAfterMs requests a new PNG. If the action succeeded but capture failed, inspect again without repeating input.",
         """
-        "action":{"type":"string","enum":["screenshot","left_click","right_click","middle_click","double_click","triple_click","mouse_move","left_click_drag","left_mouse_down","left_mouse_up","scroll","type","key","hold_key","wait","cursor_position","select_window"]},
+        "action":{"type":"string","enum":["screenshot","left_click","right_click","middle_click","x1_click","x2_click","double_click","triple_click","mouse_move","left_click_drag","left_mouse_down","left_mouse_up","mouse_down","mouse_up","drag","scroll","type","key","hold_key","wait","cursor_position","select_window"]},
         "windowId":{"type":"string"},
         "coordinate":{"type":"array","items":{"type":"integer"},"minItems":2,"maxItems":2},
         "start_coordinate":{"type":"array","items":{"type":"integer"},"minItems":2,"maxItems":2},
@@ -25,6 +25,7 @@ internal static class ComputerUseTool
         "key":{"type":"string"},
         "keyAction":{"type":"string","enum":["down","up"]},
         "delta":{"type":"integer","minimum":-1200,"maximum":1200},
+        "button":{"type":"string","enum":["left","right","middle","x1","x2"]},
         "scroll_direction":{"type":"string","enum":["up","down","left","right"]},
         "scroll_amount":{"type":"integer","minimum":1,"maximum":20},
         "durationMs":{"type":"integer","minimum":0,"maximum":10000,"description":"Up to 10000 for wait, up to 5000 for clicks, drag, move and key. hold_key uses explicit down/up instead."},
@@ -94,7 +95,7 @@ internal static class ComputerUseTool
         }
 
         if (args.TryGetProperty("durationMs", out var duration) && duration.GetInt32() > 5000 &&
-            action is "left_click" or "right_click" or "middle_click" or "double_click" or "triple_click" or "mouse_move" or "left_click_drag" or "key")
+            action is "left_click" or "right_click" or "middle_click" or "x1_click" or "x2_click" or "double_click" or "triple_click" or "mouse_move" or "left_click_drag" or "drag" or "key")
             throw new ArgumentException("durationMs must be 0..5000 for this action.");
 
         Task<McpToolResponse> MaybeObserveAsync(object actionResult) =>
@@ -103,10 +104,12 @@ internal static class ComputerUseTool
                 : Task.FromResult(new McpToolResponse(actionResult));
 
         // Release only the held button. A disappearing target must never prevent cleanup.
-        if (action == "left_mouse_up")
+        string requestedButton = action is "mouse_down" or "mouse_up" or "drag" && args.TryGetProperty("button", out var requested)
+            ? requested.GetString()! : "left";
+        if (action is "left_mouse_up" or "mouse_up")
         {
             runtime.ClearCapture();
-            WorkerResult release = await runtime.Client.CallWorkerAsync("input.mouseUp", new { button = "left" }, cancellation).ConfigureAwait(false);
+            WorkerResult release = await runtime.Client.CallWorkerAsync("input.mouseUp", new { button = requestedButton }, cancellation).ConfigureAwait(false);
             return await MaybeObserveAsync(release.Result).ConfigureAwait(false);
         }
 
@@ -156,7 +159,7 @@ internal static class ComputerUseTool
         CaptureSnapshot capture = runtime.LastCapture ?? (CaptureSnapshot?)await EnsureSnapshotAsync(runtime, clientOnly, cancellation).ConfigureAwait(false)
             ?? throw new ApiException("stale_capture", "Capture a screenshot first.");
 
-        string start = action == "left_click_drag" && args.TryGetProperty("start_coordinate", out _) ? "start_coordinate" : "coordinate";
+        string start = action is "left_click_drag" or "drag" && args.TryGetProperty("start_coordinate", out _) ? "start_coordinate" : "coordinate";
         (int x, int y) = ExtractPoint(args, start, "x", "y", coordSpace, capture);
         object? result = null;
 
@@ -165,10 +168,12 @@ internal static class ComputerUseTool
             case "left_click":
             case "right_click":
             case "middle_click":
+            case "x1_click":
+            case "x2_click":
             case "double_click":
             case "triple_click":
             {
-                string button = action switch { "right_click" => "right", "middle_click" => "middle", _ => "left" };
+                string button = action switch { "right_click" => "right", "middle_click" => "middle", "x1_click" => "x1", "x2_click" => "x2", _ => "left" };
                 int count = action switch { "double_click" => 2, "triple_click" => 3, _ => 1 };
                 int durationMs = args.TryGetProperty("durationMs", out JsonElement d) ? d.GetInt32() : 0;
                 WorkerResult r = await runtime.Client.CallWorkerAsync("input.click", new
@@ -190,23 +195,25 @@ internal static class ComputerUseTool
                 result = r.Result;
                 break;
             }
+            case "mouse_down":
             case "left_mouse_down":
             {
                 WorkerResult r = await runtime.Client.CallWorkerAsync("input.mouseDown", new
                 {
-                    captureId = capture.CaptureId, x, y, button = "left", transport
+                    captureId = capture.CaptureId, x, y, button = requestedButton, transport
                 }, cancellation).ConfigureAwait(false);
                 runtime.ClearCapture();
                 result = r.Result;
                 break;
             }
+            case "drag":
             case "left_click_drag":
             {
                 (int ex, int ey) = ExtractPoint(args, "end_coordinate", "endX", "endY", coordSpace, capture);
                 int durationMs = args.TryGetProperty("durationMs", out JsonElement d) ? d.GetInt32() : 500;
                 WorkerResult r = await runtime.Client.CallWorkerAsync("input.drag", new
                 {
-                    captureId = capture.CaptureId, x, y, endX = ex, endY = ey, durationMs, transport
+                    captureId = capture.CaptureId, x, y, endX = ex, endY = ey, button = requestedButton, durationMs, transport
                 }, cancellation).ConfigureAwait(false);
                 runtime.ClearCapture();
                 result = r.Result;

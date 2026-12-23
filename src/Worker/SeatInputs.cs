@@ -23,12 +23,13 @@ internal sealed class SeatInputs
             switch (e.Kind)
             {
                 case SeatCommand.Key: worker.Key(e.A, e.B, 0); break;
+                case SeatCommand.Relative: worker.Relative(e.A, e.B); break;
                 case SeatCommand.Move: worker.Move(e.A, e.B); break;
                 case SeatCommand.Button:
-                    if (e.A is 2 or 8 or 32) worker.Move(e.X, e.Y);
+                    if ((e.A & 65535) is 2 or 8 or 32 or 128) worker.Move(e.X, e.Y);
                     if (worker.Failed == before) worker.Button(e.A);
                     break;
-                case SeatCommand.Wheel: worker.Wheel(e.A, false); break;
+                case SeatCommand.Wheel: worker.Wheel(e.A, e.B != 0); break;
                 default: throw new IOException("Invalid Seat event.");
             }
             if (worker.Failed != before) break;
@@ -36,6 +37,12 @@ internal sealed class SeatInputs
         }
         return new(sequence, executed, worker.HeldKeys, worker.HeldButtons,
             worker.Failed == before ? null : "input_failed");
+    }
+
+    internal void Resize(int width, int height)
+    {
+        Manual.Resize(width,height);
+        worker.Resize(width,height);
     }
 
     internal void Close() { Manual.Release(); worker.Release(); }

@@ -65,6 +65,7 @@ internal sealed partial class MainForm
             UiText.Choose("请输入 Windows 登录密码，或切换到 RDP。", "Enter the Windows password or switch to RDP."));
         int support = FullNative.Probe();
         if (support != 0) throw new ApiException("full_unsupported", UiText.Choose("当前桌面不支持 Full", "Full unavailable") + $" ({support})");
+        _pendingFullDisplay = false;
         try { await _full.ConnectAsync(ManagedWorkerPath(), _settings, password, token); }
         catch
         {
@@ -100,8 +101,16 @@ internal sealed partial class MainForm
             await ApplyInputPolicyAsync(token);
             if (token.IsCancellationRequested) return;
         }
+        if (_pendingFullDisplay && (_width != _full.Display.Width || _height != _full.Display.Height ||
+            _settings.FullRefreshHz != _full.Display.RefreshHz))
+        {
+            await _full.ResizeAsync(new(_width, _height, _settings.FullRefreshHz));
+            if (token.IsCancellationRequested) return;
+        }
+        _pendingFullDisplay = false;
         _actualWidth = _full.Display.Width;
         _actualHeight = _full.Display.Height;
+        if (_viewerCrop is { } crop && !new Rectangle(0,0,_full.Display.Width,_full.Display.Height).Contains(crop)) _viewerCrop = null;
         if (_guard != null) _startupRestoreDue = DateTimeOffset.UtcNow + StartupSuppression.ReadyHold("full");
         _ready = true;
         SetState("ready");

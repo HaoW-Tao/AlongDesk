@@ -313,7 +313,7 @@ internal sealed class SettingsForm : Form
         _frameBuffer.Items[0] = T("系统默认", "System default");
         _frameBuffer.Items[1] = T("开启", "On");
         _frameBuffer.Items[2] = T("关闭", "Off");
-        _gpuPreview.Text = T("GPU 共享纹理预览（实验）", "GPU shared texture preview (experimental)");
+        _gpuPreview.Text = T("RDP GPU 共享纹理预览", "RDP GPU shared texture preview");
         _previewMode.Items[0] = T("WGC · 默认", "WGC · Default");
         _previewMode.Items[1] = T("DXGI · 低延迟", "DXGI · Low latency");
         _previewMode.Items[2] = T("DXGI · 同步显示", "DXGI · Synchronized");

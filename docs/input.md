@@ -2,6 +2,8 @@
 
 **English** · [简体中文](input.zh-CN.md) · [README](../README.md) · [Worker Interface](executor-interface.md) · [Managed Agent Protocol](computer-agent.md)
 
+`button` supports `left/right/middle/x1/x2` for click, drag, down and up. With `transport:"rdp"`, side buttons, horizontal wheel and relative movement use the local Worker on RDP or the authenticated Seat on Full. The result exposes `effectiveTransport:"sendInput"`. Keep the same requested transport through a gesture. Manual relative capture is a separate [viewer setting](usage.md).
+
 Applies to AlongDesk 0.9.1 (protocol `0.9`). Ensure the child desktop is `ready` (with the Host running on the interactive `WinSta0\Default` desktop) before starting a Worker and selecting a target window. Pointer coordinates use pixels from the latest `window.capture` PNG.
 
 On Full, the compatibility transport `rdp` forwards scan codes, absolute moves, buttons and vertical wheel events to Seat. `input.forward` reports `transport`, `effectiveTransport`, `sessionRoute` and `inputReleased`. Each `receipt` contains `sequence`, `executed`, `heldKeys`, `heldButtons`, `errorCode` and `inputReleased`. A partial or missing receipt requires checking the current state before retrying. Losing viewer focus releases only manual holds. Pausing or stopping the Worker releases only its holds. Windows input integrity restrictions still apply.
@@ -16,9 +18,9 @@ Each `input.*` call uses `transport` (defaulting to the Worker's `--default-tran
 | Clicks, mouse hold/release, absolute paths, drag-and-drop | Yes | Yes (works while the viewer window is hidden) |
 | Vertical wheel scrolling | Yes | Yes |
 | Deterministic Unicode typing (`input.type`) | Yes (batched chunks when `intervalMs == 0`) | Not supported (`input_transport_unsupported`) |
-| Relative mouse motion & horizontal wheel | Yes | Not supported (`input_transport_unsupported`) |
+| Side buttons, relative motion and horizontal wheel | Yes | Child-side `SendInput` |
 
-The `rdp` route delivers events through the Host connection's `IMsRdpInputSink` without moving the main-desktop cursor, activating the Host window, or installing kernel drivers. The Worker still verifies focus and geometry first, then forwards batches through internal `input.forward`.
+For ordinary keys, left/right/middle buttons, absolute motion and vertical wheel, the `rdp` route delivers events through the Host connection's `IMsRdpInputSink` without moving the main-desktop cursor, activating the Host window, or installing kernel drivers. The Worker still verifies focus and geometry first, then forwards batches through internal `input.forward`.
 
 ## 2. Methods and Parameters
 
@@ -29,7 +31,7 @@ Pointer methods require `captureId`; keyboard methods (`input.keyDown`, `input.p
 | `input.keyDown` | `key` (or `scanCode`/`extended`), optional `captureId`, `keepCapture`, `mode`, `transport`, `repeat`, `holdMs` | Holds a physical key across calls (`repeat: true` repeats an already held key) |
 | `input.keyUp` | `key` or `scanCode`/`extended`, optional `keepCapture` | Releases a key held by this Worker on its original transport without needing a capture |
 | `input.press` | `key` (1–4 key chord like `CTRL+S`) or `scanCode`/`extended`, optional `durationMs`, `repeatCount`, `intervalMs` | Presses, holds for `durationMs` (`0..5000`), and releases |
-| `input.mouseDown` | `captureId`, `x`, `y`, `button` (`left/right/middle`), `transport`, optional `holdMs` | Moves to `(x,y)` and holds the mouse button |
+| `input.mouseDown` | `captureId`, `x`, `y`, `button` (`left/right/middle/x1/x2`), `transport`, optional `holdMs` | Moves to `(x,y)` and holds the mouse button |
 | `input.mouseUp` | `button` (default `left`) | Releases the held mouse button without moving the cursor or requiring a capture |
 | `input.move` | `captureId`, `x,y` or `path:[{x,y},...]`, `durationMs`, `transport` (or `mode:"relative",dx,dy`) | Moves along 1–128 points while preserving held modifiers/buttons |
 | `input.click` | `captureId`, `x`, `y`, `button`, `count` (`1..12`), `durationMs`, `transport` | Single, double, or multi-click |

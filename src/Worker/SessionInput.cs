@@ -43,6 +43,8 @@ sealed class SessionInput(Func<SessionInput.Native,bool> inject, int width, int 
         foreach(var m in buttons.ToArray())Button((m&65535)*2|(m&~65535));
     }
 
+    public void Resize(int w,int h) { width=w; height=h; }
+    public void Relative(int dx,int dy) => Input(new Native {flags=1,x=dx,y=dy});
     public void Move(int x,int y) => Input(new Native {flags=0x8001,
         x=(int)((Math.Clamp(x,0,width-1)+.5)*65536/width),y=(int)((Math.Clamp(y,0,height-1)+.5)*65536/height)});
     public void Wheel(int delta,bool horizontal) => Input(new Native {flags=horizontal?4096:2048,data=delta});

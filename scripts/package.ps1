@@ -38,7 +38,7 @@ try {
     }
     dotnet publish src/Client/AlongDesk.Client.csproj -c Release --nologo -o (Join-Path $stage 'sdk') -p:ContinuousIntegrationBuild=true
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed: AlongDesk.Client' }
-    if (!(Test-Path -LiteralPath (Join-Path $stage 'AlongDesk.Preview.dll'))) { throw 'Missing RDP preview library.' }
+    if (!(Test-Path -LiteralPath (Join-Path $stage 'AlongDesk.Preview.dll'))) { throw 'Missing shared preview library.' }
 
     # Full uses the root Host and Worker apphosts. Only the native payload is staged.
     $full = Join-Path $stage 'HeadlessSession'
@@ -110,6 +110,7 @@ try {
             [string[]]$names = @(Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
                 [IO.Path]::GetRelativePath($stage, $_.FullName).Replace('\','/')
             })
+            if ($names -match '(^|/)(Desk2K\.|DeskView\.)') { throw 'Retired viewer in package.' }
             [Array]::Sort($names, [StringComparer]::Ordinal)
             foreach ($name in $names) {
                 $entry = $zip.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)

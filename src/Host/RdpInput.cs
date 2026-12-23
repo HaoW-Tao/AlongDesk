@@ -8,6 +8,9 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
 {
     private readonly HashSet<(int Scan, bool Extended)> _keys = [];
     private readonly HashSet<int> _buttons = [];
+    internal Action<SeatEvent>? Extra { get; init; }
+    internal bool RelativeMode { get; set; }
+    internal void ForgetExtra() => _buttons.RemoveWhere(button => button >= 3 || RelativeMode);
     private uint _x, _y;
     public bool Released => _keys.Count == 0 && _buttons.Count == 0;
     public bool Available
@@ -23,12 +26,13 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
         bool available = Available;
         (string desktop, bool interactive) = desktopState?.Invoke() ?? ("Default", true);
         return new { keyboard = available && interactive, mouse = available && interactive, absoluteMove = available && interactive, verticalWheel = available && interactive,
-            relativeMove = false, horizontalWheel = false, unicode = false, api = "IMsRdpInputSink",
+            relativeMove = false, horizontalWheel = false, sideButtons = false, unicode = false, api = "IMsRdpInputSink",
+            extendedMouse = new { sideButtons = true, relativeMove = true, horizontalWheel = true, api = "childSendInput" },
             hostDesktop = desktop, isolatedDesktopBlocked = !interactive,
             verification = !interactive ? "isolated_desktop_blocked" : available ? "query_interface_only" : "unavailable" };
     }
     private static int Button(string? name) => name switch
-    { "left" => 0, "right" => 1, "middle" => 2, _ => throw new ArgumentException("Invalid RDP mouse button.") };
+    { "left" => 0, "right" => 1, "middle" => 2, "x1" => 3, "x2" => 4, _ => throw new ArgumentException("Invalid RDP mouse button.") };
     public object Forward(JsonElement p, bool paused, int width, int height)
     {
         (string desktop, bool interactive) = desktopState?.Invoke() ?? ("Default", true);
@@ -56,7 +60,7 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
     }
 
     internal static SeatEvent[] SeatBatch(JsonElement p, bool paused, int width, int height) =>
-        Validate(p, paused, width, height).EnumerateArray().Select(e =>
+        Validate(p, paused, width, height, true).EnumerateArray().Select(e =>
         {
             bool up = e.TryGetProperty("up", out var u) && u.GetBoolean();
             return e.GetProperty("kind").GetString() switch
@@ -64,13 +68,14 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
                 "key" => new SeatEvent(SeatCommand.Key, e.GetProperty("scanCode").GetInt32(),
                     (e.GetProperty("extended").GetBoolean() ? 1 : 0) | (up ? 2 : 0)),
                 "move" => new SeatEvent(SeatCommand.Move, e.GetProperty("x").GetInt32(), e.GetProperty("y").GetInt32()),
-                "button" => new SeatEvent(SeatCommand.Button, (up ? 4 : 2) << (2 * Button(e.GetProperty("button").GetString())),
+                "button" => new SeatEvent(SeatCommand.Button, FullTransport.Button(Button(e.GetProperty("button").GetString()), up),
                     X: e.GetProperty("x").GetInt32(), Y: e.GetProperty("y").GetInt32()),
-                _ => new SeatEvent(SeatCommand.Wheel, e.GetProperty("delta").GetInt32())
+                "relative" => new SeatEvent(SeatCommand.Relative, e.GetProperty("dx").GetInt32(), e.GetProperty("dy").GetInt32()),
+                _ => new SeatEvent(SeatCommand.Wheel, e.GetProperty("delta").GetInt32(), e.Flag("horizontal") ? 1 : 0)
             };
         }).ToArray();
 
-    private static JsonElement Validate(JsonElement p, bool paused, int width, int height)
+    private static JsonElement Validate(JsonElement p, bool paused, int width, int height, bool seat = false)
     {
         JsonElement events = p.GetProperty("events");
         if (events.ValueKind != JsonValueKind.Array || events.GetArrayLength() is < 1 or > 20)
@@ -91,10 +96,17 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
             {
                 int x = e.GetProperty("x").GetInt32(), y = e.GetProperty("y").GetInt32();
                 if (x < 0 || x >= width || y < 0 || y >= height) throw new ArgumentException("RDP point is outside the child display.");
-                if (kind == "button") Button(e.GetProperty("button").GetString());
+                if (kind == "button" && Button(e.GetProperty("button").GetString()) >= 3 && !seat)
+                    throw new ArgumentException("Side buttons require child input.");
+            }
+            else if (kind == "relative" && seat)
+            {
+                e.GetProperty("dx").GetInt32();
+                e.GetProperty("dy").GetInt32();
             }
             else if (kind == "wheel")
             {
+                if (e.Flag("horizontal") && !seat) throw new ArgumentException("Horizontal wheel requires child input.");
                 int delta = e.GetProperty("delta").GetInt32();
                 if (delta is < -1200 or > 1200 || delta == 0) throw new ArgumentException("Invalid RDP wheel delta.");
             }
@@ -114,7 +126,13 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
         _y = y;
         Run(sink => sink.SendMouseMoveEvent(x, y));
     }
-    public void Wheel(int delta) => Run(sink => sink.SendMouseWheelEvent(unchecked((ushort)delta)));
+    public void HorizontalWheel(int delta) => Extra!(new(SeatCommand.Wheel, delta, 1));
+    public void Relative(int dx, int dy) => Extra!(new(SeatCommand.Relative, dx, dy));
+    public void Wheel(int delta)
+    {
+        if (RelativeMode) Extra!(new(SeatCommand.Wheel, delta));
+        else Run(sink => sink.SendMouseWheelEvent(unchecked((ushort)delta)));
+    }
     public void Key(int scan, bool extended, bool up, bool repeat)
     {
         if (up && !_keys.Contains((scan, extended))) return;
@@ -127,7 +145,8 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
     {
         if (up && !_buttons.Contains(button)) return;
         if (!up) _buttons.Add(button);
-        Run(sink => sink.SendMouseButtonEvent(button, !up, _x, _y));
+        if (button >= 3 || RelativeMode) Extra!(new(SeatCommand.Button, FullTransport.Button(button, up)));
+        else Run(sink => sink.SendMouseButtonEvent(button, !up, _x, _y));
         if (up) _buttons.Remove(button);
     }
     public bool ReleaseAll()

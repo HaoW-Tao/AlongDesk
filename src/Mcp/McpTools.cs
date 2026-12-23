@@ -78,7 +78,7 @@ internal static class McpTools
             "\"route\":{\"type\":\"string\",\"enum\":[\"rdp\",\"full\"]},\"connect\":{\"type\":\"boolean\"},\"hidden\":{\"type\":\"boolean\"},\"viewOnly\":{\"type\":\"boolean\"},\"suppressStartup\":{\"type\":\"boolean\"},\"waitReady\":{\"type\":\"boolean\"},\"timeoutSeconds\":{\"type\":\"integer\",\"minimum\":5,\"maximum\":180}"),
         McpTool.Define("desktop_status", "session.status", "Read existing host, desktop isolation, viewer, and worker status without changing the session.", "", "", true),
         McpTool.Define("desktop_viewer", "viewer.set", "Get or update Host viewer mode (normal, pip, ghost transparent overlay), opacity, clickThrough, crop region, bounds, visibility, or manual takeover pause/resume.",
-            "\"action\":{\"type\":\"string\",\"enum\":[\"get\",\"set\",\"show\",\"hide\"]},\"mode\":{\"type\":\"string\",\"enum\":[\"normal\",\"pip\",\"ghost\"]},\"visible\":{\"type\":\"boolean\"},\"topMost\":{\"type\":\"boolean\"},\"opacity\":{\"type\":\"number\",\"minimum\":0.2,\"maximum\":1},\"clickThrough\":{\"type\":\"boolean\"},\"takeover\":{\"type\":\"boolean\"},\"clearCrop\":{\"type\":\"boolean\"},\"crop\":{\"type\":\"object\"},\"bounds\":{\"type\":\"object\"}"),
+            "\"action\":{\"type\":\"string\",\"enum\":[\"get\",\"set\",\"show\",\"hide\"]},\"mode\":{\"type\":\"string\",\"enum\":[\"normal\",\"pip\",\"ghost\"]},\"visible\":{\"type\":\"boolean\"},\"relativeMouse\":{\"type\":\"boolean\"},\"topMost\":{\"type\":\"boolean\"},\"opacity\":{\"type\":\"number\",\"minimum\":0.2,\"maximum\":1},\"clickThrough\":{\"type\":\"boolean\"},\"takeover\":{\"type\":\"boolean\"},\"clearCrop\":{\"type\":\"boolean\"},\"crop\":{\"type\":\"object\"},\"bounds\":{\"type\":\"object\"}"),
         McpTool.Define("desktop_input_method", "inputMethod.set", "List, select, optionally lock (plainLayout / IME id), or clear child-session input method without altering main desktop defaults.",
             "\"action\":{\"type\":\"string\",\"enum\":[\"list\",\"set\"]},\"sessionId\":{\"type\":\"integer\",\"minimum\":1},\"id\":{\"type\":\"string\"},\"clear\":{\"type\":\"boolean\"},\"locked\":{\"type\":\"boolean\"},\"scope\":{\"type\":\"string\",\"enum\":[\"session\",\"worker\"]}", "\"sessionId\""),
         McpTool.Define("desktop_start", "worker.start", "Start one direct-pipe Worker executor in the ready Child Session.", "", ""),
@@ -92,11 +92,11 @@ internal static class McpTools
         McpTool.Define("desktop_capture", "window.capture", "Capture selected child window + related popups and return PNG + captureId + windowBounds/clientBounds. Set clientOnly=true to crop to the client area.",
             Desktop + ",\"source\":{\"type\":\"string\",\"enum\":[\"screen\",\"window\"]},\"clientOnly\":{\"type\":\"boolean\"}", ""),
         McpTool.Define("desktop_click", "input.click", "Click a point in the latest capture. Uses latest captureId automatically when omitted.",
-            Capture + XY + ",\"button\":{\"type\":\"string\",\"enum\":[\"left\",\"right\",\"middle\"]},\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":12},\"durationMs\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":5000}" + Transport, "\"x\",\"y\""),
+            Capture + XY + ",\"button\":{\"type\":\"string\",\"enum\":[\"left\",\"right\",\"middle\",\"x1\",\"x2\"]},\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":12},\"durationMs\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":5000}" + Transport, "\"x\",\"y\""),
         McpTool.Define("desktop_move", "input.move", "Move or hover pointer at image coordinates.",
             Capture + XY + ",\"durationMs\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":5000}" + Transport, "\"x\",\"y\""),
         McpTool.Define("desktop_drag", "input.drag", "Drag pointer between image coordinates in the selected window.",
-            Capture + XY + ",\"endX\":{\"type\":\"integer\",\"minimum\":0},\"endY\":{\"type\":\"integer\",\"minimum\":0},\"durationMs\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":5000}" + Transport, "\"x\",\"y\",\"endX\",\"endY\""),
+            Capture + XY + ",\"button\":{\"type\":\"string\",\"enum\":[\"left\",\"right\",\"middle\",\"x1\",\"x2\"]},\"endX\":{\"type\":\"integer\",\"minimum\":0},\"endY\":{\"type\":\"integer\",\"minimum\":0},\"durationMs\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":5000}" + Transport, "\"x\",\"y\",\"endX\",\"endY\""),
         McpTool.Define("desktop_scroll", "input.scroll", "Scroll mouse wheel at image coordinates.",
             Capture + XY + ",\"delta\":{\"type\":\"integer\",\"minimum\":-1200,\"maximum\":1200},\"horizontal\":{\"type\":\"boolean\"},\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}" + Transport, "\"x\",\"y\",\"delta\""),
         McpTool.Define("desktop_text", "input.type", "Type up to 4000 Unicode characters into the selected child window (captureId optional).",
@@ -160,6 +160,7 @@ internal static class McpTools
             case "desktop_viewer":
             {
                 string action = args.TryGetProperty("action", out JsonElement a) ? a.GetString()! : "get";
+                if (!args.TryGetProperty("action", out _) && args.TryGetProperty("relativeMouse", out _)) action = "set";
                 string hostMethod = action switch { "get" => "viewer.get", "show" => "viewer.show", "hide" => "viewer.hide", _ => "viewer.set" };
                 return new McpToolResponse(await runtime.Client.CallHostAsync(hostMethod, args, ct).ConfigureAwait(false));
             }

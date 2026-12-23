@@ -737,7 +737,7 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
     private void RequireInputAvailable()
     {
         if (InputReleaseFailed) throw new ApiException("input_release_unconfirmed", "Pause to retry input release.");
-        if (new[] { 1, 2, 4, 16, 17, 18, 91, 92 }.Any(key => (GetAsyncKeyState(key) & 0x8000) != 0 && !Inputs.OwnsVirtualKey(key)))
+        if (new[] { 1, 2, 4, 5, 6, 16, 17, 18, 91, 92 }.Any(key => (GetAsyncKeyState(key) & 0x8000) != 0 && !Inputs.OwnsVirtualKey(key)))
             throw new ApiException("input_busy", "子会话有按住的按键或鼠标键，请松开后重试。");
     }
 

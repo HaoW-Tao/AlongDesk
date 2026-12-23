@@ -2,6 +2,8 @@
 
 [English](client-quickstart.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md) · [键鼠与输入法](input.zh-CN.md) · [通用 Agent 接入](computer-agent.zh-CN.md)
 
+.NET 鼠标接口支持 `button: "x1"` 或 `"x2"`。`ScrollAsync` 支持 `horizontal: true`。`MoveRelativeAsync` 可指定传输通道。Python 桥接的 `click` 和 `scroll` 使用相同按钮名和滚轮方向。仅应人工操作请求调用 `SetRelativeMouseAsync` 或 Python `set_relative_mouse`。
+
 `AlongDesk.Client` 是可直接引用的 .NET 10 Windows 类库（命名空间 `AlongDesk`），无需复制 Host、Worker 或命名管道代码。仓库提供源码，发行包 `sdk/` 目录包含编译好的 `AlongDesk.Client.dll`（未发布至 NuGet.org）。
 
 在 .NET 中调用 `await client.StartHostAsync(route: "full", connect: true, waitReady: true)`，已有 Host 时可用 `await client.ConnectAsync(route: "full")`。读取 `SessionStatus.SessionRoute` 和 `SessionGeneration`。Python 封装提供 `start_host(route="full", connect=True, waitReady=True)`、`connect(route="full")` 和 `open_computer("job-1", route="full")`。

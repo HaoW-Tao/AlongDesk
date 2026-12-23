@@ -11,6 +11,8 @@ internal static class Program
         try
         {
             if (args is ["--check-full-support"]) return FullNative.Probe();
+            if (args is ["--pointer-seat", var pointerSession, var pointerTicket, var pointerOwner])
+                return FullSeat.PointerAsync(int.Parse(pointerSession), Guid.ParseExact(pointerTicket, "N"), int.Parse(pointerOwner)).GetAwaiter().GetResult();
             if (args is ["--full-seat", var target, var root])
                 return FullSeat.RunAsync(int.Parse(target), root).GetAwaiter().GetResult();
             if (args is ["--rdp-preview", var parent, var child, var ticket, var owner])

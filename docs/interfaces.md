@@ -2,6 +2,14 @@
 
 **English** · [简体中文](interfaces.zh-CN.md) · [README](../README.md) · [Worker Interface](executor-interface.md) · [Naming Conventions](interface-naming.md)
 
+### Display and pointer control
+
+Full accepts `display.set` with `width` 640–8192, `height` 480–8192 and `refreshHz` 60/120/144/240/333. With `live:true` Seat tests the mode and reads it back. Compare `display.actualWidth`, `actualHeight` and `actualRefreshHz` with the request. A resize rebuilds preview without changing `sessionGeneration` or stopping the Worker. Reobserve before coordinate actions.
+
+The GPU viewer fits the desktop or crop with black bars, or uses 1:1 pixels when `smartSizing:false`. The child identifies its monitor. Host prefers the same hardware LUID, then tries WGC on shared adapters. With no usable shared texture Full can use a limited-rate WGC memory copy. Explicit Full DXGI modes report failure instead. RDP can return to ActiveX. Inspect `preview.previewGeneration`, `cpuFallback`, `fallback` and `path` (`none` while Full has no picture). The private handshake is separate from `ADFRM001`.
+
+`viewer.set {"relativeMouse":true}` requires a focused, interactive GPU frame. `viewer.get.relativeMouse` defaults to false. Esc or Ctrl+Alt+M releases the cursor. See [manual controls](usage.md).
+
 Applies to AlongDesk 0.9.1 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, and Client SDK binaries must come from the same build. This document covers Host JSON RPC and `alongdeskctl`; for Worker methods see [Worker Interface](executor-interface.md), and for method naming rules see [Naming Conventions](interface-naming.md).
 
 `host.capabilities.sessionRoutes` lists both routes. `session.status.sessionGeneration` identifies one login across viewer restarts. Pass it with `sessionId` on session-specific calls to reject a recycled Windows ID (`session_changed`). Keep the returned application record intact for `application.terminate`. Host process tokens are bound to the login. Seat and the protected Full runtime are excluded from app management. Only normal-privilege Full helpers may use Seat as a fallback if Task Scheduler fails to deliver them. Elevated launches always require the elevated path.
@@ -10,7 +18,7 @@ Applies to AlongDesk 0.9.1 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, a
 
 `--route full` and `--full` select Full without saving the route. `--route rdp` selects RDP. An existing Host shows its window. Sign out the current desktop before switching (`session_route_busy`). `session.disconnect` keeps Full signed in. A subsequent `session.connect` reattaches. `viewer.hide`, `viewer.show`, PiP, ghost and crop only change the viewer. `session.logoff` closes all applications. During Full operation `host.quit` returns `full_session_active`. If sign-out cannot be verified, check Windows sessions before retrying (`full_logoff_unconfirmed`).
 
-Use `settings.set` to save `sessionRoute` (`rdp` or `full`), `fullRefreshHz` (60, 120, 144, 240 or 333, default 144), `fullCaptureMode` (`auto`, `dxgi`, `dxgiSync`, `wgc`), `fullAudioMode` (`relay` or `native`), `fullKeepAudio` (false) and `fullRecoverAudioOnExit` (true). Auto tries DXGI then WGC. Full uses `desktopWidth` and `desktopHeight` on the next new login. `session.status.fullDisplay` reports actual `width`, `height`, `refreshHz`, `originX`, `originY` and `orientation`. The last exit measurement is in `fullAudioStatus`.
+Use `settings.set` to save `sessionRoute` (`rdp` or `full`), `fullRefreshHz` (60, 120, 144, 240 or 333, default 144), `fullCaptureMode` (`auto`, `dxgi`, `dxgiSync`, `wgc`), `fullAudioMode` (`relay` or `native`), `fullKeepAudio` (false) and `fullRecoverAudioOnExit` (true). Auto tries DXGI then WGC. Full applies `desktopWidth`, `desktopHeight` and `fullRefreshHz` when saved on a ready desktop or on the next login. For a runtime change use `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true}`. Omit `live` to defer it until the next connection. Windows can retain a different mode. `session.status.fullDisplay` reports actual `width`, `height`, `refreshHz`, `originX`, `originY` and `orientation`. The last exit measurement is in `fullAudioStatus`.
 
 Full requires a Windows password (`full_password_required` for blank accounts). Both routes use `%LOCALAPPDATA%\AlongDesk\session-credential.dat`. If absent, Host imports a usable `HeadlessSession\Private\<SID>.dat` with current-user DPAPI and removes the migrated copy. New Full passwords are saved after the authenticated Seat handshake when requested.
 
@@ -79,7 +87,7 @@ On the next routed Full connection, AlongDesk moves its effect to the current de
 | `worker.bridge` | `--allow-any-exe` / `--default-transport` / `--input-method` | CLI persistent stdio JSON-RPC bridge connecting Python/non-.NET callers to the Worker direct pipe |
 | `inputMethod.list` | `{"sessionId":42}` | Lists keyboard layouts, TSF text services, and the active profile in the child session |
 | `inputMethod.set` | `sessionId,id[,locked:true,scope:"session"\|"worker",clear:false]` | Activates or locks an input method (`"plainLayout"` loads US English on demand; `"none"` or `clear: true` unlocks) without pausing the Worker (requires no held inputs) |
-| `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, summonToCurrentDesktop` | Queries or switches viewer mode, transparent click-through HUD, region cropping, and human takeover |
+| `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, relativeMouse, summonToCurrentDesktop` | Queries or switches viewer mode, transparent click-through HUD, region cropping, and human takeover |
 | `viewer.benchmark` | `fps?, modes?` | [Compare previews](#viewer-benchmark) on a visible, idle session. Allow 75 seconds for the CLI call. |
 | `profile.list` / `profile.delete` | `{"name":"..."}` | Lists or deletes isolated per-app profile directories created via `profileName` |
 | `session.connect` | `[route, password, remember:true, prompt:true, clearSavedPassword:false]` | Creates or reconnects the child session (supports blank-password accounts, DPAPI-saved credentials, and Microsoft accounts) |
@@ -208,7 +216,7 @@ Field notes:
 
 ### Viewer benchmark
 
-From the main session run `alongdeskctl.exe viewer.benchmark --params '{"fps":144}' --timeout 75` on an idle connected desktop. Optional `fps` accepts 60, 120, 144 (default) or 240. Optional `modes` takes a nonempty array of distinct names, defaulting to `["rdp","wgc","dxgi","dxgiSync","eco"]`. Each mode gets three seconds after warmup on the same connection, resolution, FBR and interval. Check `session.status.preview.benchmarkMode` for progress. Hide the viewer to cancel. Keep the smart-sized viewer visible, opaque, uncropped and unobstructed. End automation and manual takeover first. The scrolling pattern runs in temporary view-only mode. The original preview returns afterwards without saving settings.
+From the main session run `alongdeskctl.exe viewer.benchmark --params '{"fps":144}' --timeout 75` on an idle connected desktop. Optional `fps` accepts 60, 120, 144 (default), 240 or 333. Optional `modes` takes a nonempty array of distinct names, defaulting on RDP to `["rdp","wgc","dxgi","dxgiSync","eco"]`. Full compares `wgc`, `dxgi` and `dxgiSync`, filters out `rdp` and `eco` and returns null for RemoteFX counters. Each mode gets three seconds after warmup on the same connection, resolution, FBR and interval. Check `session.status.preview.benchmarkMode` for progress. Hide the viewer to cancel. Keep the smart-sized viewer visible, opaque, uncropped and unobstructed. End automation and manual takeover first. The scrolling pattern runs in temporary view-only mode. The original preview returns afterwards without saving settings.
 
 The report includes the target rate, child Hz, connection preferences and both sizes. Each `results` row reports source submissions in `sourceFps`, distinct matched desktop frames in `visibleFps`, submission-to-composition times in `medianMs` and `p95Ms`, and coalesced desktop updates in `missed`. Only the marker strip is sampled. No screenshot is saved. Obstruction, sampling errors and fallback populate `error` and keep the row visible without using its measurements.
 
@@ -220,7 +228,7 @@ The report includes the target rate, child Hz, connection preferences and both s
 
 Switch live with `settings.set {"gpuPreview":true,"gpuPreviewMode":"eco","viewOnly":true}`. Select `wgc` (default), `dxgi` (immediate), `dxgiSync` (synchronized) or `eco` (view-only WGC power saving). Only `eco` requests a native graphics pause, with view-only enabled, no Worker, no takeover and all input released. The child can lose focus and preview can slow down. Leaving this state requests a resume.
 
-`settings.get`, `settings.set` and `session.status` return `result.preview`. Inspect `gpuRequested`, `gpuPreviewMode`, `path` (`rdp` or `gpu`), `activeMode` (null before the first frame and on RDP), `starting`, `fallback` and `inputReleased`. The `rdpPauseRequested` field records the request only. Measure RDP output to confirm suppression. DXGI errors trigger a WGC attempt and leave a reason in `fallback`. Hiding, cropping, ghost mode and disabling smart sizing return to RDP. Events include `preview.started`, `preview.dxgiFailed` and `preview.fallback`.
+`settings.get`, `settings.set` and `session.status` return `result.preview`. Inspect `gpuRequested`, `gpuPreviewMode`, `path` (`rdp`, `gpu` or `none`), `activeMode` (null before the first frame and on RDP), `starting`, `fallback` and `inputReleased`. The `rdpPauseRequested` field records the request only. Measure RDP output to confirm suppression. On RDP, DXGI errors trigger a WGC attempt. Hiding stops capture. GPU preview supports ghost, crop and 1:1 sizing. Events include `preview.started`, `preview.dxgiFailed` and `preview.fallback`.
 
 `presentedFrames` counts submissions for this GPU viewer. `refreshHz` reports the child display frequency. Measure distinct visible frames separately. `rdpFrameIntervalMs` is the preference. `interval` includes `state` (idle/default/requested/fallback), `requested`, `held` for pending restoration and `error`. See [measurements](rdp-child-session.md).
 
@@ -260,7 +268,7 @@ Readback describes a control property. Actual frame delivery, performance and di
 | Method | Parameters | Behavior |
 | --- | --- | --- |
 | `viewer.get` | `{}` | Queries viewer `mode`, visibility, topmost state, opacity, click-through, `crop`, `bounds`, virtual desktop status, and takeover state |
-| `viewer.set` | `mode:"normal"\|"pip"\|"ghost"`, `visible`, `summonToCurrentDesktop`, `topMost`, `opacity:0.2..1.0`, `clickThrough`, `bounds`, `crop`, `clearCrop`, `takeover` | Switches between standard window, topmost PiP window, or borderless click-through ghost HUD (`WS_EX_LAYERED \| WS_EX_TRANSPARENT`), with region cropping and `takeover: true/false` |
+| `viewer.set` | `mode:"normal"\|"pip"\|"ghost"`, `visible`, `summonToCurrentDesktop`, `topMost`, `opacity:0.2..1.0`, `clickThrough`, `bounds`, `crop`, `clearCrop`, `takeover`, `relativeMouse` | Switches between standard window, topmost PiP window, or borderless click-through ghost HUD (`WS_EX_LAYERED \| WS_EX_TRANSPARENT`), with region cropping and `takeover: true/false` |
 | `viewer.show` | `{}` | Shows and activates the viewer window for manual interaction |
 | `viewer.hide` | `{}` | Hides the viewer window while keeping the child session connected in the background (do not send external `WM_CLOSE`, use the viewer methods instead) |
 | `display.set` | `{"smartSizing":true}` or `{"width":2560,"height":1440,"live":true}` | Updates viewer scaling, or sets next-connection / live (`live: true`) child-session pixel dimensions |

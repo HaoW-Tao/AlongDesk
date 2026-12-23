@@ -54,7 +54,7 @@ Record `openRequestId` before sending so retries across separate shell invocatio
 | --- | --- |
 | `openRequestId` | Required non-empty random string per task (up to `128` chars) used for idempotent open recovery |
 | `allowedExecutables` | Optional array of absolute EXE paths; when omitted, the entire child desktop (taskbar, system tray, and any application) is allowed |
-| `defaultTransport` | `"sendInput"` (default) or `"rdp"` for scan codes and absolute pointer events (Unicode typing, horizontal wheel, and relative move always use `sendInput`) |
+| `defaultTransport` | `"sendInput"` (default) or `"rdp"` for scan codes and absolute pointer events (use `sendInput` for Unicode text. Side buttons, horizontal wheel and relative movement also work with `rdp`) |
 | `inputMethod` | `"plainLayout"` by default (locks a plain US English keyboard layout for the task and restores the user's previous IME on close); pass `"preserve"` to keep the current IME |
 | `timeoutSeconds` | Connection readiness budget, default `60` (`5..180`), separate from CLI `--timeout` |
 | `idleSeconds` | Automatic idle reclamation timeout, default `900` (`30..86400`), ticking only while ready with no active operation, held inputs, or human takeover |

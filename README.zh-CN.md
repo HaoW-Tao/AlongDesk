@@ -2,6 +2,8 @@
 
 [English](README.md) · **简体中文** · [使用指南](docs/usage.zh-CN.md) · [两种会话与旧项目升级](docs/session-routes.zh-CN.md)
 
+两条路线共用支持等比缩放、裁切和五键鼠标的 GPU 预览。Full 可在线更改分辨率和刷新率。横向滚轮与可选的 Ctrl+Alt+M 相对鼠标操作见[使用指南](docs/usage.zh-CN.md)。
+
 AlongDesk 0.9.1 提供两种第二桌面。**「连接桌面」默认使用 RDP 子会话**，沿用 0.9.0 的设置、凭据和自动化接口。旧项目可继续通过 `alongdeskctl.exe`、SDK 或 MCP 操作这条路线。
 
 `AlongDesk.exe --full` 在同一个双语 Host 中选择 [Full](HeadlessSession/README.zh-CN.md)，加 `--connect` 才登录。默认仍为 `rdp`。两条路线共用登录凭据。Full 支持 GPU 预览和人工接管。两条路线均支持 Worker 自动化、MCP 和 Computer Use。Full 登录可能中断主桌面声音。
@@ -14,9 +16,9 @@ AlongDesk 0.9.1 提供两种第二桌面。**「连接桌面」默认使用 RDP 
 
 在「设置 → RDP 帧缓冲区重定向」中可选「系统默认」「开启」「关闭」。系统默认不读写该可选属性。改动在下次连接时应用，状态栏和 [Host 接口](docs/interfaces.zh-CN.md)会显示控件读回值或回退情况。
 
-**工具栏 → [画面对比](docs/usage.zh-CN.md#画面对比)** 在当前子桌面上轮测原生 RDP、WGC、两种 DXGI 和省电模式。约 20 秒后分别标出最高可见帧率和最低 P95 延迟。可选择任一有效结果应用。
+**工具栏 → [画面对比](docs/usage.zh-CN.md#画面对比)** 在 Full 轮测 WGC 和两种 DXGI，在 RDP 还测试原生 RDP 和省电模式。约 20 秒后分别标出最高可见帧率和最低 P95 延迟。可选择任一有效结果应用。
 
-**GPU 共享纹理预览**默认关闭。勾选后可在 WGC、DXGI 低延迟、DXGI 同步显示和 WGC 仅查看省电之间切换。省电模式在无人接管且没有 Worker 时请求暂停原生画面，人工输入仍用 RDP。可另选连接帧间隔，非默认值短暂影响机器上同时连接的远程会话。详见[实测和限制](docs/rdp-child-session.zh-CN.md)。
+Full 自动使用 GPU 预览。**RDP GPU 共享纹理预览**默认关闭。勾选后可在 WGC、DXGI 低延迟、DXGI 同步显示和 WGC 仅查看省电之间切换。省电模式在无人接管且没有 Worker 时请求暂停原生画面。RDP 在人工使用侧键、横滚轮或相对移动时按需启动子桌面输入助手。可另选连接帧间隔，非默认值短暂影响机器上同时连接的远程会话。详见[实测和限制](docs/rdp-child-session.zh-CN.md)。
 
 并排保留原版时用 `AlongDesk.exe --portable` 启动，单独保存偏好并跳过安装登记及按需任务同步。`--preview-test` 使用临时测试配置。各版本共用单实例和管道，切换前核对当前 Host。
 

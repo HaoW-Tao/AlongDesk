@@ -22,17 +22,17 @@ internal sealed class FrameSample(string mode)
     [DllImport("AlongDesk.Preview.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
     private static extern int ReadBenchmark(IntPtr window, int w, int h, int seconds, Stopped stop, Report report,
-        [Out] int[] stats, [In, Out] double[] counters);
+        [Out] int[] stats, [In, Out] double[] counters, int[] draw, bool full);
 
     private readonly List<(double Time, int Id)> _frames = [];
     private readonly int[] _stats = new int[6];
     private readonly double[] _perf = [-1, -1, -1, -1, -1, 0];
     public string? Error { get; set; }
 
-    public void Read(IntPtr viewport, Size desktop, CancellationToken token)
+    public void Read(IntPtr viewport, Size desktop, Rectangle draw, bool full, CancellationToken token)
     {
         int hr = ReadBenchmark(viewport, desktop.Width, desktop.Height, Seconds, () => token.IsCancellationRequested,
-            (time, id) => _frames.Add((time, id)), _stats, _perf);
+            (time, id) => _frames.Add((time, id)), _stats, _perf, [draw.X, draw.Y, draw.Width, draw.Height], full);
         token.ThrowIfCancellationRequested();
         if (hr < 0) Error = $"reader_0x{hr:X8}";
         else if (_stats[1] > 0) Error = "covered";

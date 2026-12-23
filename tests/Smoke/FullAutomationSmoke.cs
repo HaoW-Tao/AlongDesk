@@ -188,6 +188,17 @@ internal static class FullAutomationSmoke
                 int[] h = FullTransport.ReadAsync(stream, 3, ct).GetAwaiter().GetResult();
                 if (h[0] == (int)SeatCommand.Stop) return new(true,44,12,0,true,0);
                 if (h[0] == (int)SeatCommand.Release) { owners.Manual.Release(); continue; }
+                if (h[0] == (int)SeatCommand.Display)
+                {
+                    var request = FullTransport.BodyAsync<DisplayRequest>(stream, h[2], ct).GetAwaiter().GetResult();
+                    Check(request == new DisplayRequest(1920,1080,333), "display request");
+                    var mode = new FullDisplay(1920,1080,144,0,0,0);
+                    owners.Resize(mode.Width, mode.Height);
+                    using var ack = new MemoryStream(FullTransport.Frame(SeatCommand.DisplayResult, h[1], new DisplayReply(0, mode)));
+                    try { backend.ReadSeatAsync(ack, null, ct).GetAwaiter().GetResult(); }
+                    catch (EndOfStreamException) { }
+                    continue;
+                }
                 if (h[0] != (int)SeatCommand.Batch) throw new Exception("unexpected Seat message");
                 var items = FullTransport.BodyAsync<SeatEvent[]>(stream, h[2], ct).GetAwaiter().GetResult();
                 var receipt = owners.Execute(h[1], items);
@@ -206,6 +217,11 @@ internal static class FullAutomationSmoke
         Check(result.Text("transport") == "rdp" && result.Text("effectiveTransport") == "sendInput" &&
             result.Text("sessionRoute") == "full" && !result.Flag("inputReleased") && !backend.WorkerReleased &&
             result.GetProperty("receipt").Int("executed") == 4 && result.Int("heldButtons") == 1, "hidden Seat receipt");
+        var mode = await backend.ResizeAsync(new(1920,1080,333));
+        Check(mode.RefreshHz == 144 && backend.Display.Width == 1920 && backend.Current == login && !backend.WorkerReleased,
+            "online readback must preserve the login and Worker holds");
+        owners.Manual.Move(959, 539);
+        Check(Math.Abs(inputs.Last().x - 32768) < 30, "updated input normalization");
         backend.ReleaseAll();
         Check(!backend.WorkerReleased && await backend.ReleaseWorkerAsync(), "release acknowledgement");
         await Reject(backend.SubmitAsync([new(SeatCommand.Key, 41)]), "input_release_unconfirmed");

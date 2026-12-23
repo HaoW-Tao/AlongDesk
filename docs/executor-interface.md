@@ -81,7 +81,7 @@ Host, Worker, and client binaries must come from the same build. Processes launc
 | `element.toggle` | `elementId` | Toggles once via `TogglePattern` (check `toggleState` first) |
 | `element.select` | `elementId` | Selects an item via `SelectionItemPattern` |
 | `element.expand / collapse` | `elementId` | Expands or collapses combo boxes, tree items, or disclosure panels via `ExpandCollapsePattern` (tree nodes report `expandState`) |
-| `input.click` | `captureId,x,y`; optional `button:left/right/middle`, `count:1..12`, `durationMs`, `transport` | Injects mouse clicks |
+| `input.click` | `captureId,x,y`; optional `button:left/right/middle/x1/x2`, `count:1..12`, `durationMs`, `transport` | Injects mouse clicks |
 | `input.hover` | `captureId,x,y`; `durationMs` (`0..5000`, default `600`) | Moves to `(x,y)` and waits without clicking |
 | `input.type` | `text` (up to `4000` chars); optional `captureId`, `keepCapture`, `intervalMs` | Unicode text injection (batched chunks when `intervalMs == 0`); verifies selected window foreground focus when `captureId` is omitted |
 | `input.press` | `key` or `scanCode/extended`; optional `captureId`, `keepCapture`, `mode`, `transport`, `durationMs`, `repeatCount`, `intervalMs` | Presses a single key or up to 4-key chord while preserving held modifiers |

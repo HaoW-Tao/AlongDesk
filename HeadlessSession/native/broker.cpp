@@ -119,11 +119,11 @@ API CheckFullSupport(){
     return full::Api{}.status();
 }
 struct DisplayMode { DWORD width,height,hz; LONG x,y; DWORD orientation; };
-API WaitForDisplayMode(DWORD session,DWORD width,DWORD height,DWORD hz,DisplayMode* mode){
+static int displayMode(DWORD session,DWORD width,DWORD height,DWORD hz,DisplayMode* mode,bool wait){
     if(!mode||!session||selfSession()!=session||session==WTSGetActiveConsoleSessionId())return 132;
     if(width<640||width>8192||height<480||height>8192||
         !(hz==60||hz==120||hz==144||hz==240||hz==333))return 133;
-    for(int i=0;i<150;++i){
+    for(int i=0;i<(wait?150:1);++i){
         auto desk=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
         WCHAR name[64]{};DWORD need=0;
         if(desk){GetUserObjectInformationW(desk,UOI_NAME,name,sizeof(name),&need);CloseDesktop(desk);}
@@ -141,9 +141,15 @@ API WaitForDisplayMode(DWORD session,DWORD width,DWORD height,DWORD hz,DisplayMo
                    dm.dmPosition.x,dm.dmPosition.y,dm.dmDisplayOrientation};
             return 0;
         }
-        Sleep(200);
+        if(wait)Sleep(200);
     }
     return 131;
+}
+API WaitForDisplayMode(DWORD session,DWORD w,DWORD h,DWORD hz,DisplayMode* mode){
+    return displayMode(session,w,h,hz,mode,true);
+}
+API ApplyDisplayMode(DWORD session,DWORD w,DWORD h,DWORD hz,DisplayMode* mode){
+    return displayMode(session,w,h,hz,mode,false);
 }
 struct PendingLogin {
     WCHAR nonce[40]{};

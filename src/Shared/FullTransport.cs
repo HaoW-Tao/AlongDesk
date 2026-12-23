@@ -4,7 +4,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace AlongDesk;
 
-internal enum SeatCommand { Stop, Release, Move, Button, Wheel, Key, Volume, Batch, Receipt, Launch, Preview }
+internal enum SeatCommand { Stop, Release, Move, Button, Wheel, Key, Volume, Batch, Receipt, Launch, Preview, Relative, Display, DisplayResult, ManualFailed, Benchmark }
+internal sealed record DisplayRequest(int Width, int Height, int Hz);
+internal sealed record DisplayReply(int Error, FullDisplay Mode);
 
 internal readonly record struct SeatEvent(SeatCommand Kind, int A, int B = 0, int X = 0, int Y = 0);
 internal sealed record SeatReceipt(int Sequence, int Executed, int[] HeldKeys, int[] HeldButtons, string? ErrorCode)
@@ -39,6 +41,13 @@ internal static class FullTransport
         await stream.ReadExactlyAsync(bytes, token);
         return JsonSerializer.Deserialize<T>(bytes, Protocol.Json) ?? throw new IOException("Empty Seat frame.");
     }
+
+    internal static int Button(int index, bool up) => index switch
+    {
+        0 or 1 or 2 => (up ? 4 : 2) << (index * 2),
+        3 or 4 => (up ? 256 : 128) | ((index - 2) << 16),
+        _ => throw new ArgumentOutOfRangeException(nameof(index))
+    };
 
     internal static byte[] Packet(params int[] words) => MemoryMarshal.AsBytes(words.AsSpan()).ToArray();
     internal static async Task<int[]> ReadAsync(Stream stream, int count, CancellationToken token = default)
@@ -79,7 +88,7 @@ internal static class FullNative
         try
         {
             foreach (string name in new[] { "CheckFullSupport", "PrepareLogin", "DiscardLogin", "RunDesktopInDirectory",
-                "WaitForDisplayMode", "StartFullMute", "StopFullMute" })
+                "WaitForDisplayMode", "ApplyDisplayMode", "StartFullMute", "StopFullMute" })
                 if (!NativeLibrary.TryGetExport(module, name, out _)) return 71;
             return CheckFullSupport();
         }
@@ -93,6 +102,7 @@ internal static class FullNative
     internal static extern int RunDesktopInDirectory(nint pending, string root);
     internal static int WaitForDisplay(int session, int width, int height, int hz, out FullDisplay display) =>
         WaitForDisplayMode(session, width, height, hz, out display);
+    [DllImport("FullHost.dll")] internal static extern int ApplyDisplayMode(int session, int width, int height, int hz, out FullDisplay display);
     [DllImport("FullHost.dll")] private static extern int WaitForDisplayMode(int session, int width, int height, int hz, out FullDisplay display);
     [DllImport("FullHost.dll")] internal static extern nint StartFullMute(int session);
     [DllImport("FullHost.dll")] internal static extern uint StopFullMute(nint monitor);

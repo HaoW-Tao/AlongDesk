@@ -54,7 +54,7 @@ $openId = [guid]::NewGuid().ToString('N')
 | --- | --- |
 | `openRequestId` | 必填，当前任务随机非空字符串（上限 `128` 字符）；相同 ID 可幂等取回任务句柄 |
 | `allowedExecutables` | 可选，非空绝对 EXE 路径数组；省略时默认允许操作整个子桌面（含任务栏、系统托盘与任意应用） |
-| `defaultTransport` | 默认 `"sendInput"`；可选 `"rdp"` 发送扫描码与绝对鼠标（Unicode 文本、横向滚轮与相对移动固定走 `sendInput`） |
+| `defaultTransport` | 默认 `"sendInput"`；可选 `"rdp"` 发送扫描码与绝对鼠标（Unicode 文本使用 `sendInput`，侧键、横滚轮与相对移动也可选 `rdp`） |
 | `inputMethod` | 默认 `"plainLayout"`（任务期间自动锁定纯英文键盘布局，关闭或回收时自动还原原输入法）；传 `"preserve"` 保留当前输入法 |
 | `timeoutSeconds` | 连接等待预算，默认 `60`（范围 `5..180`），独立于 CLI `--timeout` |
 | `idleSeconds` | 空闲自动回收秒数，默认 `900`（范围 `30..86400`），仅在无在途操作、无持键且未处于人工接管时计时 |

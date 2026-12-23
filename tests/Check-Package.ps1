@@ -20,6 +20,18 @@ foreach ($name in @('AlongDesk.exe','alongdeskctl.exe','alongdesk-worker.exe','a
     'docs/session-routes.md','docs/session-routes.zh-CN.md','HeadlessSession/README.zh-CN.md')) {
     if (!(Test-Path -LiteralPath (Join-Path $root $name))) { throw "Missing $name" }
 }
+# Check the actual shared native ABI, without starting a capture or opening an adapter.
+$preview = [Runtime.InteropServices.NativeLibrary]::Load((Join-Path $root 'AlongDesk.Preview.dll'))
+try {
+    foreach ($export in 'ProbePreview','OpenViewerOnAdapter','PresentNext','CloseViewer','CaptureDesktop','CaptureDxgi','DrawBenchmark','ReadBenchmark','SyncViewer') {
+        [void][Runtime.InteropServices.NativeLibrary]::GetExport($preview, $export)
+    }
+} finally {
+    [Runtime.InteropServices.NativeLibrary]::Free($preview)
+}
+if (Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object Name -Match '^(Desk2K|DeskView)\.') {
+    throw 'Retired viewer in package.'
+}
 foreach ($name in 'Private','Runs','App','native','tests') {
     if (Test-Path -LiteralPath (Join-Path $full $name)) { throw "Unexpected Full folder: $name" }
 }

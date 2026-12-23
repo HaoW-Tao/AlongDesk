@@ -54,7 +54,8 @@ internal sealed class WorkerLoop(WorkerOptions options)
             recorder = actions.RecorderStatus,
             input = actions.InputStatus,
             inputTransports = new { sendInput = "keyboard_mouse_unicode", rdp = "keyboard_scan_code_absolute_mouse_vertical_wheel",
-                effectiveRdp = _route == "full" ? "sendInput" : "rdp", batchReceipts = _route == "full" },
+                buttons = new[] { "left", "right", "middle", "x1", "x2" }, relativeMove = true, horizontalWheel = true,
+                extendedMouse = _route == "full" ? "seatSendInput" : "workerSendInput", effectiveRdp = _route == "full" ? "sendInput" : "rdp", batchReceipts = _route == "full" },
             limits = new { processRecords = ProcessTracker.Capacity, elementNodes = ElementReader.MaxNodes,
                 elementDepth = ElementReader.MaxDepth, clipboardCharacters = TextClipboard.MaxCharacters },
             applicationsPreserved = true }, status: true);

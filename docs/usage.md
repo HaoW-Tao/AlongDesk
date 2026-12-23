@@ -2,6 +2,12 @@
 
 **English** · [简体中文](usage.zh-CN.md) · [README](../README.md) · [Host & CLI Reference](interfaces.md) · [Input & IME](input.md) · [Agent Runbook](../SKILL.md)
 
+### Manual mouse control
+
+On a focused GPU preview, use **Relative mouse** or **Ctrl+Alt+M** after the first frame. Enable GPU preview on RDP first. The Host hides and confines the local pointer and sends unscaled relative mouse motion to the child. Press **Esc** or repeat the shortcut to restore the cursor. Losing focus, hiding, locking, changing to ghost or view-only, resuming automation, and losing the preview or input connection also release capture. Capture defaults to off. Games that reject synthetic input may ignore it.
+
+Smart sizing fits the whole desktop or crop without stretching. Bars ignore new presses. A drag continues to the nearest image edge and can end outside. Turn smart sizing off for 1:1 pixels. Full supports live changes in Settings. Check the status bar for the actual size and Hz. Compare previews tests three modes on Full and five on RDP.
+
 Applies to AlongDesk 0.9.1.
 
 `AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
@@ -54,7 +60,7 @@ For manual control, activate the viewer and click inside the desktop with **View
 
 ### Compare previews
 
-Connect and choose **Compare previews** on the normal viewer toolbar. Select a scrolling source at 60, 120, 144 or 240 FPS and click **Run comparison**. Use an idle child desktop without automation, manual takeover or focus-sensitive work. The test temporarily enables view-only and draws a pattern for about 20 seconds. Keep the viewer still, unobstructed, uncropped and smart-sized. Click **Stop test** or hide the viewer to cancel.
+Connect and choose **Compare previews** on the normal viewer toolbar. Select a scrolling source at 60, 120, 144, 240 or 333 FPS and click **Run comparison**. Use an idle child desktop without automation, manual takeover or focus-sensitive work. The test temporarily enables view-only and draws a pattern for about 20 seconds. Keep the viewer still, unobstructed, uncropped and smart-sized. Click **Stop test** or hide the viewer to cancel.
 
 ↑ marks the highest visible FPS and ↓ the lowest P95 latency. Both comparisons include every valid mode, including eco, and mark all ties. No mode is preselected. Hover over a result for source, RDP graphics input and server skip rates. CPU and GPU include other workloads. The viewer requests that the display stay awake during the test. If the main desktop stops updating or sampling is obstructed or interrupted, retry with the screen on. The original mode returns after testing. Select a valid row and click **Apply selected mode** to save it. Eco also enables view-only and can affect foreground focus. Repeat at your usual viewer size.
 
@@ -62,11 +68,11 @@ The test uses this connection without changing its frame interval or FBR. If eve
 
 ### GPU shared texture preview
 
-Start with WGC. Try **DXGI · Low latency** for immediate submission or **DXGI · Synchronized** to pace presentation. A DXGI error triggers a WGC attempt, with native RDP as the final fallback.
+On RDP, start with WGC. Try **DXGI · Low latency** for immediate submission or **DXGI · Synchronized** to pace presentation. A DXGI error triggers a WGC attempt, with native RDP as the final fallback.
 
 For passive monitoring, enable **View only** and choose **WGC · View-only power saving**. After the first frame the Host requests a pause in native graphics. The child app can lose focus and preview may drop to about 60 FPS. Taking over, disabling view-only, registering a Worker or stopping GPU preview requests a resume. Use normal WGC for tasks that depend on foreground focus. Hiding the viewer stops GPU capture and restores native output.
 
-Select **GPU shared texture preview** and save. When the viewer is visible with smart sizing enabled, the Host switches after receiving the first frame. Turning the option off, hiding, cropping, switching to ghost mode or disabling smart sizing stops capture. RDP maintains the connection. The status bar shows the child display's reported Hz.
+Select **RDP GPU shared texture preview** and save. The Host switches after the first frame. Turning the RDP preview option off or hiding stops capture. RDP maintains the connection. The status bar shows the child display's reported Hz.
 
 To request a higher refresh rate, choose an **RDP connection frame interval**. It applies on connection and reconnection. The system default leaves the interval alone. Other selections temporarily change a machine-wide setting and may affect concurrent remote logins. Reconnecting keeps the existing desktop. Save work before ending a desktop. See [compatibility notes](rdp-child-session.md) for test options.
 

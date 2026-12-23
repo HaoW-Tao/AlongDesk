@@ -2,6 +2,8 @@
 
 [English](input.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md) · [通用 Agent 接入](computer-agent.zh-CN.md)
 
+点击、拖拽、按住和释放的 `button` 取值均为 `left/right/middle/x1/x2`。使用 `transport:"rdp"` 时，侧键、横滚轮与相对移动由 RDP 子桌面的 Worker 或 Full 的认证 Seat 执行，结果含 `effectiveTransport:"sendInput"`。同一手势保持原请求通道。人工相对鼠标捕获另见[查看器设置](usage.zh-CN.md)。
+
 适用 AlongDesk 0.9.1（协议 `0.9`）。调用前请确认子桌面已就绪且宿主运行在交互 `WinSta0\Default` 桌面上，随后启动 Worker 并选择目标窗口。指针坐标以最近一次 `window.capture` 返回的 PNG 像素为准。
 
 Full 的兼容传输 `rdp` 由 Seat 执行扫描码、绝对移动、鼠标按键和纵向滚轮。`input.forward` 返回 `transport`、`effectiveTransport`、`sessionRoute`、`inputReleased`。每批 `receipt` 包含 `sequence`、`executed`、`heldKeys`、`heldButtons`、`errorCode`、`inputReleased`。部分执行或回执缺失时，重试前先检查现状。预览失焦只释放人工按键。暂停或停止 Worker 只释放自动化按键。Windows 输入完整性限制仍然适用。
@@ -16,9 +18,9 @@ Full 的兼容传输 `rdp` 由 Seat 执行扫描码、绝对移动、鼠标按�
 | 点击、独立鼠标按下/释放、绝对路径移动、拖拽 | 支持 | 支持（查看窗口隐藏期间同样可用） |
 | 竖向滚轮 | 支持 | 支持 |
 | 确定性 Unicode 文本输入（`input.type`） | 支持（`intervalMs == 0` 时分块批量注入） | 不支持（返回 `input_transport_unsupported`） |
-| 相对鼠标移动与横向滚轮 | 支持 | 不支持（返回 `input_transport_unsupported`） |
+| 侧键、相对位移与横向滚轮 | 支持 | 子会话内 `SendInput` |
 
-`rdp` 通道通过宿主当前连接的 `IMsRdpInputSink` 注入事件，不移动主桌面光标、不激活宿主窗口、不安装内核驱动。Worker 仍先在子会话核对焦点与几何边界，再经内部 `input.forward` 交由宿主转发。
+普通键盘、左中右键、绝对移动与纵滚轮在 `rdp` 路线上通过宿主当前连接的 `IMsRdpInputSink` 注入事件，不移动主桌面光标、不激活宿主窗口、不安装内核驱动。Worker 仍先在子会话核对焦点与几何边界，再经内部 `input.forward` 交由宿主转发。
 
 ## 2. 方法与参数
 
@@ -29,7 +31,7 @@ Full 的兼容传输 `rdp` 由 Seat 执行扫描码、绝对移动、鼠标按�
 | `input.keyDown` | `key`（或 `scanCode`/`extended`），可选 `captureId`、`keepCapture`、`mode`、`transport`、`repeat`、`holdMs` | 跨调用持续按住单个物理键（`repeat: true` 用于重复已持有的键） |
 | `input.keyUp` | `key` 或 `scanCode`/`extended`，可选 `keepCapture` | 沿原通道释放本 Worker 持有的按键，无需截图或焦点 |
 | `input.press` | `key`（支持 1～4 键组合如 `CTRL+S`）或 `scanCode`/`extended`，可选 `durationMs`、`repeatCount`、`intervalMs` | 按下、保持 `durationMs`（`0..5000`）后释放 |
-| `input.mouseDown` | `captureId`、`x`、`y`、`button`（`left/right/middle`）、`transport`，可选 `holdMs` | 移动到指定位置并按住鼠标键 |
+| `input.mouseDown` | `captureId`、`x`、`y`、`button`（`left/right/middle/x1/x2`）、`transport`，可选 `holdMs` | 移动到指定位置并按住鼠标键 |
 | `input.mouseUp` | `button`（默认 `left`） | 沿原通道释放持有的鼠标键，不移动指针、无需截图 |
 | `input.move` | `captureId`、`x,y` 或 `path:[{x,y},...]`、`durationMs`、`transport`（或 `mode:"relative",dx,dy`） | 沿 1～128 个采样点移动，保留已按住的修饰键与鼠标键 |
 | `input.click` | `captureId`、`x`、`y`、`button`、`count`（`1..12`）、`durationMs`、`transport` | 单击、双击或多次点击 |

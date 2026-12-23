@@ -2,6 +2,14 @@
 
 [English](interfaces.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md) · [命名约定](interface-naming.zh-CN.md)
 
+### 显示与鼠标控制
+
+Full 的 `display.set` 接受 `width` 640–8192、`height` 480–8192 和 `refreshHz` 60/120/144/240/333。`live:true` 时 Seat 测试模式并回读。请对照 `display.actualWidth`、`actualHeight`、`actualRefreshHz` 和请求值。调整时仅重建预览，`sessionGeneration` 不变，Worker 持续运行。坐标操作前重新观察。
+
+GPU 预览将桌面或裁切区域等比居中并留黑边，`smartSizing:false` 时按原始像素显示。子端识别本会话显示器，Host 优先使用同一硬件 LUID，随后尝试双方可用显卡上的 WGC。共享纹理均不可用时 Full 可用限帧的 WGC 内存传输，显式指定 Full DXGI 档则直接报错。RDP 可回退 ActiveX。检查 `preview.previewGeneration`、`cpuFallback`、`fallback` 和 `path`，Full 无画面时为 `none`。内部握手与 `ADFRM001` 独立。
+
+`viewer.set {"relativeMouse":true}` 要求可交互的 GPU 预览已聚焦并显示首帧。`viewer.get.relativeMouse` 默认 false。按 Esc 或 Ctrl+Alt+M 释放光标。见[人工操作](usage.zh-CN.md)。
+
 适用 AlongDesk 0.9.1（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。
 
 `host.capabilities.sessionRoutes` 列出两条路线。`session.status.sessionGeneration` 标识一次登录，重建预览不会改变它。指定会话时可随 `sessionId` 传入该值，防止 Windows 编号复用（`session_changed`）。请把原应用记录完整传给 `application.terminate`。Host 进程令牌绑定本次登录。应用管理排除 Seat 及 Full 受保护运行目录。计划任务投递失败时，只有普通权限的 Full 辅助进程可由 Seat 代启动。提升请求始终走提升路径。
@@ -10,7 +18,7 @@
 
 `--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
 
-通过 `settings.set` 保存 `sessionRoute`（`rdp` 或 `full`）、`fullRefreshHz`（60、120、144、240、333，默认 144）、`fullCaptureMode`（`auto`、`dxgi`、`dxgiSync`、`wgc`）、`fullAudioMode`（`relay` 或 `native`）、`fullKeepAudio`（默认 false）和 `fullRecoverAudioOnExit`（默认 true）。自动模式先尝试 DXGI，失败后使用 WGC。Full 在下次新建登录时应用 `desktopWidth` 和 `desktopHeight`。`session.status.fullDisplay` 返回实际的 `width`、`height`、`refreshHz`、`originX`、`originY` 和 `orientation`。`fullAudioStatus` 返回上次退出时的测量状态。
+通过 `settings.set` 保存 `sessionRoute`（`rdp` 或 `full`）、`fullRefreshHz`（60、120、144、240、333，默认 144）、`fullCaptureMode`（`auto`、`dxgi`、`dxgiSync`、`wgc`）、`fullAudioMode`（`relay` 或 `native`）、`fullKeepAudio`（默认 false）和 `fullRecoverAudioOnExit`（默认 true）。自动模式先尝试 DXGI，失败后使用 WGC。Full 在就绪时保存设置会立即应用 `desktopWidth`、`desktopHeight` 和 `fullRefreshHz`，未连接时用于下次登录。临时调整用 `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true}`，省略 `live` 则等下次连接。Windows 可能保留其他显示模式。`session.status.fullDisplay` 返回实际的 `width`、`height`、`refreshHz`、`originX`、`originY` 和 `orientation`。`fullAudioStatus` 返回上次退出时的测量状态。
 
 Full 需要 Windows 密码，空密码账户会收到 `full_password_required`，可切回 RDP。两条路线共用 `%LOCALAPPDATA%\AlongDesk\session-credential.dat`。主凭据缺失时，Host 用当前用户 DPAPI 导入可用的 `HeadlessSession\Private\<SID>.dat`，成功后删除旧副本。新输入的 Full 密码仅在可信 Seat 握手后按选择保存。
 
@@ -79,7 +87,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `worker.bridge` | `--allow-any-exe` / `--default-transport` / `--input-method` | CLI 常驻 stdio JSON-RPC 桥，供 Python 或非 .NET 进程经 Worker 直连管道低延迟调用 |
 | `inputMethod.list` | `{"sessionId":42}` | 列出子桌面键盘布局、TSF 文字服务及当前活动项 |
 | `inputMethod.set` | `sessionId,id[,locked:true,scope:"session"\|"worker",clear:false]` | 激活或锁定指定输入法（支持 `"plainLayout"` 按需加载美式英文布局，或 `"none"`/`clear:true` 解除）；无需暂停 Worker，仅要求当前无未释放输入 |
-| `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, summonToCurrentDesktop` | 查询或切换查看窗模式、透明鼠标穿透悬浮窗、局部裁切与暂停接管 |
+| `viewer.get` / `viewer.set` | `mode:"normal"\|"pip"\|"ghost", opacity, clickThrough, crop, clearCrop, bounds, visible, topMost, takeover, relativeMouse, summonToCurrentDesktop` | 查询或切换查看窗模式、透明鼠标穿透悬浮窗、局部裁切与暂停接管 |
 | `viewer.benchmark` | `fps?, modes?` | 在可见且空闲的子桌面上[对比画面](#查看窗画面对比)，命令行超时建议设为 75 秒。 |
 | `profile.list` / `profile.delete` | `{"name":"..."}` | 列出或删除按 `profileName` 隔离的应用配置目录 |
 | `session.connect` | `[route, password, remember:true, prompt:true, clearSavedPassword:false]` | 创建或重连子会话（自动适配空密码、DPAPI 已存凭据及 Microsoft 账户凭据） |
@@ -208,7 +216,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 
 ### 查看窗画面对比
 
-从主会话运行 `alongdeskctl.exe viewer.benchmark --params '{"fps":144}' --timeout 75`。仅在已连接的空闲子桌面运行。可选 `fps` 为 60、120、144（默认）或 240。可选 `modes` 为不重复的非空数组，默认 `["rdp","wgc","dxgi","dxgiSync","eco"]`。每档预热后采样 3 秒，使用同一个连接、分辨率、FBR 和帧间隔。测试中可从 `session.status.preview.benchmarkMode` 查询当前档，隐藏查看窗可取消。需要可见、无遮挡、不透明、无裁切的智能缩放窗口。禁止自动化或手工接管并行。测试期间显示滚动图并临时仅查看，结束恢复原预览。命令不保存设置。
+从主会话运行 `alongdeskctl.exe viewer.benchmark --params '{"fps":144}' --timeout 75`。仅在已连接的空闲子桌面运行。可选 `fps` 为 60、120、144（默认）、240 或 333。可选 `modes` 为不重复的非空数组，RDP 默认 `["rdp","wgc","dxgi","dxgiSync","eco"]`。Full 默认对比 `wgc`、`dxgi`、`dxgiSync`，过滤 `rdp` 和 `eco`，RemoteFX 指标返回 null。每档预热后采样 3 秒，使用同一个连接、分辨率、FBR 和帧间隔。测试中可从 `session.status.preview.benchmarkMode` 查询当前档，隐藏查看窗可取消。需要可见、无遮挡、不透明、无裁切的智能缩放窗口。禁止自动化或手工接管并行。测试期间显示滚动图并临时仅查看，结束恢复原预览。命令不保存设置。
 
 结果含目标帧率、子显示器 Hz、连接偏好、窗口与子桌面尺寸。每个 `results` 项中，`sourceFps` 为实际提交速率，`visibleFps` 按桌面合成中匹配的不同帧号计数，`medianMs` 和 `p95Ms` 统计提交至主桌面合成的毫秒数，`missed` 为读屏合并更新数。仅取样标记条，不保存截图。遮挡、取样失败、回退等会标记 `error`，保留该行并跳过其无效测量值。
 
@@ -220,7 +228,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 
 可用 `settings.set {"gpuPreview":true,"gpuPreviewMode":"eco","viewOnly":true}` 实时切换。`gpuPreviewMode` 支持 `wgc`（默认）、`dxgi`（立即提交）、`dxgiSync`（同步提交）、`eco`（WGC 仅查看省电）。仅最后一档在仅查看、无 Worker、未接管且输入已释放时请求暂停原生画面。可能降帧或丢失子窗口焦点。退出条件后恢复输出。
 
-`settings.get`、`settings.set` 和 `session.status` 返回 `result.preview`。查看 `gpuRequested`、`gpuPreviewMode`、`path`（`rdp` 或 `gpu`）、`activeMode`（首帧前及原生路径为 null）、`starting`、`fallback`、`inputReleased`。`rdpPauseRequested` 仅记录控件请求，判断实际停帧需采样 RDP 输出。DXGI 出错后优先试 WGC，`fallback` 保留失败原因。隐藏、裁切、幽灵窗或关闭智能缩放时回到 RDP。可订阅 `preview.started`、`preview.dxgiFailed` 和 `preview.fallback`。
+`settings.get`、`settings.set` 和 `session.status` 返回 `result.preview`。查看 `gpuRequested`、`gpuPreviewMode`、`path`（`rdp`、`gpu` 或 `none`）、`activeMode`（首帧前及原生路径为 null）、`starting`、`fallback`、`inputReleased`。`rdpPauseRequested` 仅记录控件请求，判断实际停帧需采样 RDP 输出。RDP 路线的 DXGI 出错后优先试 WGC。隐藏时停采，幽灵窗、裁切和关闭智能缩放均可使用 GPU 预览。可订阅 `preview.started`、`preview.dxgiFailed` 和 `preview.fallback`。
 
 `presentedFrames` 是本次 GPU 预览已提交的帧数，`refreshHz` 为子显示器报告值。两者均无法单独证明可见帧率。`rdpFrameIntervalMs` 为偏好，`interval` 包含 `state`（idle/default/requested/fallback）、本次请求 `requested`、是否待恢复 `held` 和 `error`。详见[实测](rdp-child-session.zh-CN.md)。
 
@@ -260,7 +268,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | method | params | 行为 |
 | --- | --- | --- |
 | `viewer.get` | `{}` | 查询查看窗 `mode`、可见性、置顶、透明度、鼠标穿透、裁切 `crop`、位置 `bounds`、虚拟桌面状态与接管状态 |
-| `viewer.set` | `mode:"normal"\|"pip"\|"ghost"`, `visible`, `summonToCurrentDesktop`, `topMost`, `opacity:0.2..1.0`, `clickThrough`, `bounds`, `crop`, `clearCrop`, `takeover` | 切换标准窗口、画中画置顶小窗或无边框鼠标穿透幽灵窗（`WS_EX_LAYERED \| WS_EX_TRANSPARENT`），支持局部裁切与 `takeover: true/false` 暂停/恢复接管 |
+| `viewer.set` | `mode:"normal"\|"pip"\|"ghost"`, `visible`, `summonToCurrentDesktop`, `topMost`, `opacity:0.2..1.0`, `clickThrough`, `bounds`, `crop`, `clearCrop`, `takeover`, `relativeMouse` | 切换标准窗口、画中画置顶小窗或无边框鼠标穿透幽灵窗（`WS_EX_LAYERED \| WS_EX_TRANSPARENT`），支持局部裁切与 `takeover: true/false` 暂停/恢复接管 |
 | `viewer.show` | `{}` | 显示并激活宿主查看窗，便于人工接管 |
 | `viewer.hide` | `{}` | 隐藏查看窗并保持子会话后台连接（请勿直接向宿主发送外部 `WM_CLOSE`，否则会退出宿主） |
 | `display.set` | `{"smartSizing":true}` 或 `{"width":2560,"height":1440,"live":true}` | 调整查看缩放，或在未连接/已连接（`live: true`）状态下修改子会话分辨率 |

@@ -119,12 +119,12 @@ inline HRESULT draw(Pattern pattern, int rate, int seconds, Stopped stop, Frame 
     return S_OK;
 }
 
-inline HRESULT read(HWND window, Pattern pattern, int seconds, Stopped stop, Frame report, Stats& stats, double* begin=nullptr) {
+inline HRESULT read(HWND window, Pattern pattern, int seconds, Stopped stop, Frame report, Stats& stats, double* begin=nullptr, const int* draw=nullptr) {
     auto [W,H,S,X,Y]=pattern;
     RECT r{};
     if(!GetClientRect(window,&r) || r.right<=0 || r.bottom<=0 || W<=0 || H<=0) return E_INVALIDARG;
-    auto sx=[&](int x){ return MulDiv(x,r.right,W); };
-    auto sy=[&](int y){ return MulDiv(y,r.bottom,H); };
+    auto sx=[&](int x){ return draw ? draw[0]+MulDiv(x,draw[2],W) : MulDiv(x,r.right,W); };
+    auto sy=[&](int y){ return draw ? draw[1]+MulDiv(y,draw[3],H) : MulDiv(y,r.bottom,H); };
     int left=sx(X), top=sy(Y), width=sx(X+(N+4)*S)-left, height=sy(Y+2*S)-top;
     if(width<3*(N+4) || height<6) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
     HWND root=GetAncestor(window,GA_ROOT);

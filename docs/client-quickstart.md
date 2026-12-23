@@ -2,6 +2,8 @@
 
 **English** · [简体中文](client-quickstart.zh-CN.md) · [README](../README.md) · [Worker Interface](executor-interface.md) · [Input & IME](input.md) · [Agent Runbook](../SKILL.md)
 
+The .NET pointer helpers accept `button: "x1"` or `"x2"`. `ScrollAsync` takes `horizontal: true`. `MoveRelativeAsync` accepts an explicit transport. Python bridge helpers `click` and `scroll` accept the same button names and axis. Invoke `SetRelativeMouseAsync` or Python `set_relative_mouse` only for requested human control.
+
 `AlongDesk.Client` is a standalone .NET 10 Windows class library under the `AlongDesk` namespace. You can reference the source project or the packaged `sdk/AlongDesk.Client.dll` directly without copying Host, Worker, or named-pipe code. (Not published to NuGet.org.)
 
 In .NET use `await client.StartHostAsync(route: "full", connect: true, waitReady: true)` or `await client.ConnectAsync(route: "full")` on a running Host. Read `SessionStatus.SessionRoute` and `SessionGeneration`. The Python wrapper provides `start_host(route="full", connect=True, waitReady=True)`, `connect(route="full")` and `open_computer("job-1", route="full")`.

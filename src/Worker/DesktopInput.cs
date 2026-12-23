@@ -8,8 +8,9 @@ internal sealed partial class DesktopActions
 {
     internal Guid? SessionGeneration { get; init; }
     internal string SessionRoute { get; init; } = "rdp";
+    private static readonly string[] Buttons = ["left", "right", "middle", "x1", "x2"];
     private SeatReceipt? _receipt;
-    private bool _seatUnconfirmed;
+    private bool _seatUnconfirmed, _extendedMouse;
     private bool SeatReleased => !_seatUnconfirmed && _receipt?.InputReleased != false;
     private InputSession? _inputs;
     private InputSession Inputs => _inputs ??= options.ManagedComputer
@@ -46,7 +47,12 @@ internal sealed partial class DesktopActions
         DispatchEvidence? dispatch)
     {
         cancellation.ThrowIfCancellationRequested();
-        if (transport == "sendInput")
+        // On RDP the registered Worker is already in the child session. Leave the
+        // three COM buttons alone and inject only unsupported mouse events locally.
+        bool extended = SessionRoute == "rdp" && events.Length == 1 && events[0].Type == 0 &&
+            events[0].Data.Mouse.Flags is 1 or 128 or 256 or 4096;
+        _extendedMouse |= extended;
+        if (transport == "sendInput" || extended)
         {
             if (dispatch is null) Send(events);
             else SendTracked(events, dispatch);
@@ -69,24 +75,29 @@ internal sealed partial class DesktopActions
             var mouse = e.Data.Mouse;
             if ((mouse.Flags & 1) != 0)
             {
-                if ((mouse.Flags & 0x8000) == 0) throw new ApiException("input_transport_unsupported", "RDP does not provide relative mouse motion through this interface.");
+                if ((mouse.Flags & 0x8000) == 0)
+                {
+                    forwarded.Add(new { kind = "relative", dx = mouse.X, dy = mouse.Y });
+                    _rdpMouse = null;
+                    continue;
+                }
                 Rectangle desktop = SystemInformation.VirtualScreen;
                 _rdpMouse = ((int)Math.Round(mouse.X * (desktop.Width - 1) / 65535.0),
                     (int)Math.Round(mouse.Y * (desktop.Height - 1) / 65535.0));
                 forwarded.Add(new { kind = "move", x = _rdpMouse.Value.X, y = _rdpMouse.Value.Y });
             }
-            if ((mouse.Flags & 0x1000) != 0) throw new ApiException("input_transport_unsupported", "RDP horizontal wheel is not exposed by this interface.");
-            if ((mouse.Flags & 0x800) != 0) forwarded.Add(new { kind = "wheel", delta = unchecked((int)mouse.Data) });
-            foreach (var button in new[] { (Name: "left", Down: 2u, Up: 4u), (Name: "right", Down: 8u, Up: 16u), (Name: "middle", Down: 32u, Up: 64u) })
+            if ((mouse.Flags & 0x1800) != 0) forwarded.Add(new { kind = "wheel", delta = unchecked((int)mouse.Data), horizontal = (mouse.Flags & 4096) != 0 });
+            foreach (string name in Buttons)
             {
-                if ((mouse.Flags & (button.Down | button.Up)) == 0) continue;
+                var button = InputSession.Button(name);
+                if ((mouse.Flags & (button.Down | button.Up)) == 0 || button.Data != mouse.Data) continue;
                 if (_rdpMouse is null)
                 {
                     if (!GetCursorPos(out var cursor)) throw new ApiException("input_unavailable", "Cannot read child cursor position.");
                     Rectangle desktop = SystemInformation.VirtualScreen;
                     _rdpMouse = (cursor.X - desktop.Left, cursor.Y - desktop.Top);
                 }
-                forwarded.Add(new { kind = "button", button = button.Name, up = (mouse.Flags & button.Up) != 0,
+                forwarded.Add(new { kind = "button", button = name, up = (mouse.Flags & button.Up) != 0,
                     x = _rdpMouse.Value.X, y = _rdpMouse.Value.Y });
             }
         }
@@ -122,10 +133,10 @@ internal sealed partial class DesktopActions
     private object InputResult(string transport, JsonElement? keyboard = null) =>
         options.ManagedComputer && _keyboardAction && _receiver.Summary() is { } receiver
             ? new { inserted = true, transport, sessionRoute = SessionRoute,
-                effectiveTransport = SessionRoute == "full" ? "sendInput" : transport,
+                effectiveTransport = SessionRoute == "full" || _extendedMouse ? "sendInput" : transport,
                 receipt = transport == "rdp" ? _receipt : null, inputReleased = InputReleased, input = InputStatus, keyboard, receiver, applicationResult = "observe_again" }
             : new { inserted = true, transport, sessionRoute = SessionRoute,
-                effectiveTransport = SessionRoute == "full" ? "sendInput" : transport,
+                effectiveTransport = SessionRoute == "full" || _extendedMouse ? "sendInput" : transport,
                 receipt = transport == "rdp" ? _receipt : null, inputReleased = InputReleased, input = InputStatus, keyboard, applicationResult = "observe_again" };
 
     private async Task<JsonElement> PrepareRdpKeyboardAsync(JsonElement p, WindowRef targetWindow, bool verifyCapture, CancellationToken cancellation)
@@ -152,6 +163,7 @@ internal sealed partial class DesktopActions
     private async Task<object> InputCoreAsync(string method, JsonElement p, CancellationToken cancellation)
     {
         // Releases do not need a screenshot or focus: the target may have closed while a key was held.
+        _extendedMouse = false;
         if (method == "input.keyUp")
         {
             InputKey key = InputSession.Resolve(p);
@@ -162,7 +174,7 @@ internal sealed partial class DesktopActions
             if (!(p.TryGetProperty("keepCapture", out JsonElement keepUp) && keepUp.GetBoolean())) _capture = null;
             if (options.ManagedComputer && !released) return new { released, inputReleased = InputReleased, input = InputStatus, dispatch = "not_sent" };
             return new { released, transport = heldTransport, sessionRoute = SessionRoute,
-                effectiveTransport = SessionRoute == "full" ? "sendInput" : heldTransport,
+                effectiveTransport = SessionRoute == "full" || _extendedMouse ? "sendInput" : heldTransport,
                 receipt = heldTransport == "rdp" ? _receipt : null, inputReleased = InputReleased, input = InputStatus };
         }
         if (method == "input.mouseUp")
@@ -175,7 +187,7 @@ internal sealed partial class DesktopActions
             if (!(p.TryGetProperty("keepCapture", out JsonElement keepMouseUp) && keepMouseUp.GetBoolean())) _capture = null;
             if (options.ManagedComputer && !released) return new { released, inputReleased = InputReleased, input = InputStatus, dispatch = "not_sent" };
             return new { released, transport = heldTransport, sessionRoute = SessionRoute,
-                effectiveTransport = SessionRoute == "full" ? "sendInput" : heldTransport,
+                effectiveTransport = SessionRoute == "full" || _extendedMouse ? "sendInput" : heldTransport,
                 receipt = heldTransport == "rdp" ? _receipt : null, inputReleased = InputReleased, input = InputStatus };
         }
         int? holdMs = null;
@@ -195,12 +207,11 @@ internal sealed partial class DesktopActions
         }
         string transport = InputSession.Transport(p, options.DefaultTransport);
         if (method is "input.move" or "input.hover" or "input.scroll")
-            foreach (string button in new[] { "left", "right", "middle" })
+            foreach (string button in Buttons)
                 if (Inputs.TransportFor("mouse:" + button) is { } heldTransport && heldTransport != transport)
                     throw new ApiException("input_transport_conflict", "Continue a held mouse gesture using its original transport.");
-        if (transport == "rdp" && (method == "input.type" || method == "input.move" && OptionalText(p, "mode") == "relative" ||
-            method == "input.scroll" && p.TryGetProperty("horizontal", out var horizontalValue) && horizontalValue.GetBoolean()))
-            throw new ApiException("input_transport_unsupported", "This RDP input interface supports scan-code keys, absolute mouse motion and vertical wheel.");
+        if (transport == "rdp" && method == "input.type")
+            throw new ApiException("input_transport_unsupported", "Unicode text requires sendInput.");
         bool hasCapture = p.TryGetProperty("captureId", out JsonElement captureIdField) && captureIdField.ValueKind != JsonValueKind.Null;
         bool keepCapture = p.TryGetProperty("keepCapture", out JsonElement keepField) && keepField.GetBoolean();
         if (!hasCapture && method is not ("input.keyDown" or "input.press" or "input.type"))

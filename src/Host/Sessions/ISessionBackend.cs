@@ -16,5 +16,7 @@ internal interface IViewerInput
     void MouseButton(int button, bool up);
     void Move(uint x, uint y);
     void Wheel(int delta);
+    void HorizontalWheel(int delta);
+    void Relative(int dx, int dy);
     bool ReleaseAll();
 }

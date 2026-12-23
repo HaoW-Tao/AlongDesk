@@ -10,7 +10,7 @@ internal sealed partial class MainForm
     private CancellationTokenSource? _comparison;
     private string? _trialMode;
     private bool EffectiveViewOnly => _settings.ViewOnly || _comparison != null;
-    private static readonly string[] AllModes = ["rdp", .. HostSettings.PreviewModes];
+    private string[] AllModes => PreviewNegotiation.Modes(Full);
 
     [DllImport("kernel32.dll")]
     private static extern uint SetThreadExecutionState(uint state);
@@ -30,9 +30,8 @@ internal sealed partial class MainForm
         RequireReady();
         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "AlongDesk.Preview.dll")))
             throw new ApiException("benchmark_unavailable", UiText.Choose("此版本未包含画面对比组件。", "This build lacks the preview benchmark module."));
-        if (fps is not (60 or 120 or 144 or 240) || modes.Length == 0 ||
-            modes.Distinct().Count() != modes.Length || modes.Except(AllModes).Any())
-            throw new ArgumentException("Use 60/120/144/240 fps and distinct modes: rdp, wgc, dxgi, dxgiSync, eco.");
+        if (!PreviewNegotiation.Rates.Contains(fps)) throw new ArgumentException("Use 60/120/144/240/333 fps.");
+        modes = PreviewNegotiation.Modes(Full, modes);
         if (_comparison != null || _manualTakeoverActive || _worker.Current != null || _computers.State != null)
             throw new ApiException("benchmark_busy", UiText.Choose("请先结束接管、自动化或当前测试。", "End takeover, automation or the current test first."));
         if (!Visible || WindowState == FormWindowState.Minimized || _viewerCrop.HasValue || !_smartSizing ||
@@ -53,25 +52,20 @@ internal sealed partial class MainForm
         {
             _trialMode = "rdp";
             StopGpu();
+            await _gpuClosed;
             UpdateButtons();
             var size = _viewport.ClientSize;
             string channel = Guid.NewGuid().ToString("N");
             using var pipe = PipeApiServer.CreateSameUserPipe("AlongDesk-Preview-" + channel);
             string worker = ManagedWorkerPath();
-            ChildSessionProcessLauncher.Launch(Target(), worker, $"--rdp-preview {_parentSessionId} {child} {channel}",
-                Path.GetDirectoryName(worker)!);
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(token);
             startup.CancelAfter(TimeSpan.FromSeconds(8));
-            await pipe.WaitForConnectionAsync(startup.Token);
+            await ChildSessionProcessLauncher.ConnectAsync(Target(), worker, $"--rdp-preview {_parentSessionId} {child} {channel}",
+                Path.GetDirectoryName(worker)!, false, pipe, SeatCommand.Benchmark, Guid.ParseExact(channel, "N"), startup.Token);
             if (!PipeApiServer.GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session) || session != child)
                 throw new InvalidOperationException("Unexpected benchmark session.");
-            byte[] request = new byte[9];
-            BitConverter.TryWriteBytes(request, (long)fps);
-            request[8] = 2;
-            await pipe.WriteAsync(request, startup.Token);
-            var info = new byte[4];
-            await pipe.ReadExactlyAsync(info, startup.Token);
-            int hz = BitConverter.ToInt32(info);
+            await PreviewNegotiation.WriteAsync(pipe, new PreviewRequest("benchmark", fps), startup.Token);
+            int hz = (await PreviewNegotiation.ReadAsync<PreviewOffer>(pipe, startup.Token)).Hz;
             List<FrameSample> samples = [];
             foreach (string mode in modes)
             {
@@ -87,7 +81,9 @@ internal sealed partial class MainForm
                 bool Matches() => mode == "rdp" ? _gpu == null : _gpu?.Active == true && _gpu.Mode == mode;
                 if (!Matches()) { sample.Error = _gpuError ?? "unavailable"; continue; }
                 if (_viewport.ClientSize != size) throw new ApiException("viewer_changed", "Viewer size changed.");
-                await Task.Run(() => sample.Read(handle, desktop, token), token);
+                Rectangle draw = mode == "rdp" ? new(Point.Empty, size) : ViewportTransform.Create(desktop, size, null, true).Draw;
+                bool full = Full;
+                await Task.Run(() => sample.Read(handle, desktop, draw, full, token), token);
                 if (!Matches()) sample.Error = "fallback";
             }
             await pipe.WriteAsync(new byte[] { 1 }, token);
@@ -101,7 +97,7 @@ internal sealed partial class MainForm
             double[] source = new double[count];
             Buffer.BlockCopy(data, 0, source, 0, data.Length);
             var scores = samples.Select(s => s.Score(source)).ToArray();
-            return new(fps, hz, _refresh.Requested, FrameBuffer, desktop.Width, desktop.Height, size.Width, size.Height,
+            return new(fps, hz, Full ? null : _refresh.Requested, FrameBuffer, desktop.Width, desktop.Height, size.Width, size.Height,
                 scores);
         }
         finally
@@ -132,14 +128,14 @@ internal sealed partial class MainForm
         Comparison? result = null;
         while (Visible && _ready)
         {
-            using var dialog = new ComparisonForm(result);
+            using var dialog = new ComparisonForm(result, Full);
             switch (dialog.ShowDialog(this))
             {
                 case DialogResult.Retry:
                     result = await CompareAsync(dialog.Rate, AllModes, CancellationToken.None);
                     break;
                 case DialogResult.OK when dialog.SelectedMode is string mode:
-                    ApplySettings(_settings with {
+                    await ApplySettingsAsync(Full ? _settings with { FullCaptureMode = mode } : _settings with {
                         GpuPreview = mode != "rdp", GpuPreviewMode = mode == "rdp" ? _settings.GpuPreviewMode : mode,
                         ViewOnly = mode == "eco" || _settings.ViewOnly
                     });

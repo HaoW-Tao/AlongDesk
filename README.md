@@ -2,6 +2,8 @@
 
 **English** · [简体中文](README.zh-CN.md) · [Usage guide](docs/usage.md) · [Session routes and upgrades](docs/session-routes.md)
 
+Both routes share GPU preview with aspect fitting, cropping and five-button input. Full can change resolution and refresh rate while connected. See [viewer controls](docs/usage.md) for horizontal scrolling and optional Ctrl+Alt+M mouse capture.
+
 AlongDesk 0.9.1 offers two ways to open a second desktop. **Connect desktop** uses the RDP child session by default, retaining 0.9.0 preferences, credentials and automation. Existing integrations can keep using `alongdeskctl.exe`, the SDK or MCP.
 
 `AlongDesk.exe --full` selects [Full](HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full shares the Windows password store, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
@@ -14,9 +16,9 @@ On the next routed Full connection, AlongDesk moves its effect to the current de
 
 **Settings → RDP frame buffer redirection (FBR)** offers **System default**, **On** and **Off**. The default leaves the optional property untouched. Changes apply on the next connection. The status bar and [Host API](docs/interfaces.md) report control readback and fallback.
 
-**Toolbar → [Compare previews](docs/usage.md#compare-previews)** runs native RDP, WGC, both DXGI modes and view-only eco on your current child desktop. In about 20 seconds it marks the highest visible FPS and lowest P95 latency. Choose any valid result to apply.
+**Toolbar → [Compare previews](docs/usage.md#compare-previews)** compares WGC and both DXGI modes on Full. On RDP it also tests the native viewer and view-only eco. In about 20 seconds it marks the highest visible FPS and lowest P95 latency. Choose any valid result to apply.
 
-**GPU shared texture preview** defaults off. Choose WGC, low-latency DXGI, synchronized DXGI or view-only WGC power saving. Power saving requests a pause in native graphics during unattended viewing without a Worker. Manual input stays on RDP. A custom connection interval temporarily affects concurrent remote logins on the machine. See [measurements and limits](docs/rdp-child-session.md).
+**RDP GPU shared texture preview** defaults off. Full uses GPU preview automatically. Choose WGC, low-latency DXGI, synchronized DXGI or view-only WGC power saving. Power saving requests a pause in native graphics during unattended viewing without a Worker. On RDP a child helper handles side buttons, horizontal scrolling and relative motion on demand. A custom connection interval temporarily affects concurrent remote logins on the machine. See [measurements and limits](docs/rdp-child-session.md).
 
 Run `AlongDesk.exe --portable` to keep preferences separate and skip installation and on-demand task registration. `--preview-test` uses temporary test preferences. Builds share the single-instance lock and pipe. Check the active Host before switching builds.
 
