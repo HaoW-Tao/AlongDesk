@@ -15,6 +15,19 @@ AlongDesk 是运行在同一台 Windows 电脑上的伴随桌面，也是通用�
 
 Full 在核显与独显之间自动协商适配器。默认的[跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md)为两个桌面分别提供混音器条目，Full 初始静音。确认注销后，Host 复查主桌面播放状态，持续静音时可自动恢复。切换耳机或音箱后，插件在下次启用路由连接时自动迁移并保留第三方音效。安装、迁移和恢复可能短暂中断播放与录音。选择 `fullAudioMode:"native"` 可跳过路由。
 
+## 相比前代版本（v0.9.0）的演进
+
+0.9.0 基线（`928e6e6`）使用 RDP 子桌面。0.9.1 在同一宿主中加入 Full。两条路线共用设置、DPAPI 凭据、GPU 预览、Worker、CLI、SDK、MCP 和 Computer Use 接口。
+
+| 领域 | 0.9.1 的变化 |
+| --- | --- |
+| 预览 | `AlongDesk.Preview.dll` 提供 WGC、DXGI 和 DXGI 同步显示。子端上报显示器的 `AdapterLUID`，两端协商共同可用的显卡，共享失败时逐级回退。用 `viewer.benchmark` 实测帧率与延迟。RDP 新增省电模式和 FBR 控制，Full 可在线请求分辨率和 60～333 Hz 刷新率。部分驱动每次登录只提供一种模式，切换后请核对 `display.modeMatched` 和实际读数。 |
+| 音频 | Full 提供独立混音器条目，初始静音，确认注销后复查并按需恢复主桌面声音。切换默认设备后，下次启用路由时自动迁移插件，音频服务只需重启一次。用 `audioPlugin.*` 检查、重置或卸载。 |
+| 输入 | `ViewportTransform` 将点击位置对齐等比居中画面或裁切区域。两条路线均支持五键（`left/right/middle/x1/x2`）和横向滚轮，覆盖宿主转发。按 Ctrl+Alt+M 切换 3D 视角相对鼠标，Esc 释放。 |
+| 连接恢复 | Host 按需创建 ActiveX，隔离运行期异常，冷启动遇到 516 时自动重试一次。看守进程保护临时 LSA 策略变更。可用双语非模态诊断面板、`diagnostic.check`、`diagnostic.repair`、`diagnostic.restore` 或随包的 `AlongDesk-环境诊断与修复.cmd` 排障。 |
+
+既有客户端可省略 `route`，默认仍为 RDP。协议保持 `protocolVersion: "0.9"`、`computerProtocol: 1` 和 `ADFRM001` v1。MCP 保留原有 agent 6 个和 all 27 个工具。
+
 ## Windows 会话在哪里分叉
 
 ```text

@@ -910,7 +910,9 @@ internal sealed partial class MainForm : Form
             ready = _ready && IsConnected(),
             connected = IsConnected(), visible = Visible, pipeName = Protocol.PipeName(_parentSessionId),
             display = new { width = _width, height = _height, actualWidth = _actualWidth, actualHeight = _actualHeight, refreshHz = Full ? _settings.FullRefreshHz : (int?)null,
-                actualRefreshHz = Full && _full.Current != null ? _full.Display.RefreshHz : (int?)null, smartSizing = _smartSizing },
+                actualRefreshHz = Full && _full.Current != null ? _full.Display.RefreshHz : (int?)null,
+                modeMatched = Full && _full.Current != null ? _full.Display.Matches(_width, _height, _settings.FullRefreshHz) : (bool?)null,
+                smartSizing = _smartSizing },
             viewer = ViewerSnapshot(),
             auth = _account.ToPublicStatus(),
             startupPolicy = _settings.StartupPolicy, appliedStartupPolicy = _appliedStartupPolicy,
@@ -1327,6 +1329,7 @@ internal sealed partial class MainForm : Form
         _settings = _settings with { DesktopWidth = width, DesktopHeight = height, SmartSizing = smart, FullRefreshHz = hz };
         if (resized && (!Full || live) && !_fullScreen && !_viewerCrop.HasValue && !_customViewerBounds && _viewerMode != "pip")
             FitViewerToDesktop(desktopWidth: Full ? _actualWidth ?? width : width, desktopHeight: Full ? _actualHeight ?? height : height);
+        if (Full) UpdateButtons();
         AddEvent("display.requested", new { width, height, smartSizing = smart, refreshHz = hz, live });
     }
 
@@ -1596,6 +1599,7 @@ internal sealed partial class MainForm : Form
         path = _gpu?.Active == true ? "gpu" : Full ? "none" : "rdp",
         starting = _gpu is { Active: false },
         fallback = _gpuError,
+        outputLuid = _gpu?.OutputLuid, captureLuid = _gpu?.CaptureLuid, viewerLuid = _gpu?.ViewerLuid,
         presentedFrames = _gpu?.Frames ?? 0,
         refreshHz = _gpu?.RefreshHz,
         rdpFrameIntervalMs = _settings.RdpFrameIntervalMs,
@@ -1974,7 +1978,13 @@ internal sealed partial class MainForm : Form
         if (!Full && IsConnected() && _appliedRedirectAudio != _settings.RedirectAudio && !(_settings.EnableAudioTap && _audioRedirectionActive))
             _status.Text += UiText.Choose("（声音设置待重连）", " (reconnect to apply audio)");
         _status.Text = (Full ? "Full · " : "RDP · ") + _status.Text;
-        if (Full && _full.Current != null) _status.Text += $" · {_full.Display.Width}×{_full.Display.Height} @ {_full.Display.RefreshHz} Hz";
+        if (Full && _full.Current != null)
+        {
+            var mode = _full.Display;
+            _status.Text += $" · {mode.Width}×{mode.Height} @ {mode.RefreshHz} Hz";
+            if (!_pendingFullDisplay && !mode.Matches(_width, _height, _settings.FullRefreshHz))
+                _status.Text += UiText.Choose("（系统未采用请求模式）", " (requested mode not applied)");
+        }
         if (Full && _lastAudioStatus != null) _status.Text += UiText.Choose(" · 主桌面声音 ", " · Console audio ") + _lastAudioStatus;
         if (!Full) _status.Text += UiText.FrameBufferStatusText(FrameBuffer);
         if (_gpu?.Active == true) _status.Text += $" · {(_gpu.Cpu ? "CPU" : "GPU")} · {_gpu.Mode} · {_gpu.RefreshHz} Hz";

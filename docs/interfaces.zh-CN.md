@@ -8,6 +8,10 @@ Full 的 `display.set` 接受 `width` 640–8192、`height` 480–8192 和 `refr
 
 GPU 预览将桌面或裁切区域等比居中并留黑边，`smartSizing:false` 时按原始像素显示。子端识别本会话显示器，Host 优先使用同一硬件 LUID，随后尝试双方可用显卡上的 WGC。共享纹理均不可用时 Full 可用限帧的 WGC 内存传输，显式指定 Full DXGI 档则直接报错。RDP 可回退 ActiveX。检查 `preview.previewGeneration`、`cpuFallback`、`fallback` 和 `path`，Full 无画面时为 `none`。内部握手与 `ADFRM001` 独立。
 
+Full 登录存活时，`session.status.display.modeMatched` 比较请求的宽、高和刷新率与 Windows 回读值，其他情况为 null。即使 `display.set` 调用成功，该字段仍可能为 false。部分系统在一次登录期间只提供一种显示模式，应继续使用实际尺寸。可先保存偏好，在下次新登录时尝试其他模式。断开后重新附着会沿用原登录。
+
+GPU 首帧后，`preview.outputLuid`、`captureLuid` 和 `viewerLuid` 分别标识显示器所属、采集和渲染适配器，值为 16 位十六进制字符串，不可用时为 null。仅在同一次系统启动内比较。核对 `path:"gpu"`、非空的 `activeMode` 和大于零的 `presentedFrames`。`session.full_exit` 事件在收到 Broker 结果时通过 `data.result.confirmed` 标明注销是否确认，`data.audio` 为主桌面声音检查结果。
+
 `viewer.set {"relativeMouse":true}` 要求可交互的 GPU 预览已聚焦并显示首帧。`viewer.get.relativeMouse` 默认 false。按 Esc 或 Ctrl+Alt+M 释放光标。见[人工操作](usage.zh-CN.md)。
 
 适用 AlongDesk 0.9.1（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。

@@ -8,6 +8,10 @@ Full accepts `display.set` with `width` 640–8192, `height` 480–8192 and `ref
 
 The GPU viewer fits the desktop or crop with black bars, or uses 1:1 pixels when `smartSizing:false`. The child identifies its monitor. Host prefers the same hardware LUID, then tries WGC on shared adapters. With no usable shared texture Full can use a limited-rate WGC memory copy. Explicit Full DXGI modes report failure instead. RDP can return to ActiveX. Inspect `preview.previewGeneration`, `cpuFallback`, `fallback` and `path` (`none` while Full has no picture). The private handshake is separate from `ADFRM001`.
 
+For an active Full login, `session.status.display.modeMatched` compares the requested width, height and Hz with Windows readback. It is null outside that login. A successful `display.set` can still return false here. Some systems expose just one mode during a login. Keep using the actual dimensions. To try another mode at the next login, save the preference first. Disconnecting and reattaching preserves the same login.
+
+After a GPU frame, `preview.outputLuid`, `captureLuid` and `viewerLuid` identify the monitor, capture and rendering adapters as 16-digit hexadecimal strings (null when unavailable). Compare them within the same boot. Look for `path:"gpu"`, a non-null `activeMode` and positive `presentedFrames`. The `session.full_exit` event reports `data.result.confirmed` on a Broker result and `data.audio` for the console audio check.
+
 `viewer.set {"relativeMouse":true}` requires a focused, interactive GPU frame. `viewer.get.relativeMouse` defaults to false. Esc or Ctrl+Alt+M releases the cursor. See [manual controls](usage.md).
 
 Applies to AlongDesk 0.9.1 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, and Client SDK binaries must come from the same build. This document covers Host JSON RPC and `alongdeskctl`; for Worker methods see [Worker Interface](executor-interface.md), and for method naming rules see [Naming Conventions](interface-naming.md).

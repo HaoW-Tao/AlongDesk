@@ -101,8 +101,7 @@ internal sealed partial class MainForm
             await ApplyInputPolicyAsync(token);
             if (token.IsCancellationRequested) return;
         }
-        if (_pendingFullDisplay && (_width != _full.Display.Width || _height != _full.Display.Height ||
-            _settings.FullRefreshHz != _full.Display.RefreshHz))
+        if (_pendingFullDisplay && !_full.Display.Matches(_width, _height, _settings.FullRefreshHz))
         {
             await _full.ResizeAsync(new(_width, _height, _settings.FullRefreshHz));
             if (token.IsCancellationRequested) return;

@@ -9,7 +9,7 @@ namespace AlongDesk;
 internal sealed record BrokerResult(bool Created, uint SessionId, long LogonTime, int Win32Error, bool SignedOut, int ExitCode)
 {
     internal bool CredentialRejected => ExitCode == 32 && Win32Error is 1326 or 1315;
-    internal bool Confirmed => Created && SignedOut && LogonTime > 0 && ExitCode is not (>= 33 and <= 36);
+    public bool Confirmed => Created && SignedOut && LogonTime > 0 && ExitCode is not (>= 33 and <= 36);
     internal bool AllowRecovery(bool requested) => requested && Confirmed;
     internal static BrokerResult Read(string root, int fallback)
     {

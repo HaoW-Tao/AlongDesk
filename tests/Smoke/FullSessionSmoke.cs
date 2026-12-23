@@ -77,6 +77,12 @@ internal static class FullSessionSmoke
         coordinator.Select("rdp",false);
         Check(!full.Active && !coordinator.IsFull, "signout");
         var result = new BrokerResult(true,7,123,0,true,0);
+        Check(JsonSerializer.SerializeToElement(result, Protocol.Json).GetProperty("confirmed").GetBoolean() &&
+            !JsonSerializer.SerializeToElement(result with { ExitCode = 33 }, Protocol.Json).GetProperty("confirmed").GetBoolean(),
+            "Full exit confirmation on the wire");
+        var actualDisplay = new FullDisplay(1920, 1080, 144, 0, 0, 0);
+        Check(actualDisplay.Matches(1920, 1080, 144) && !actualDisplay.Matches(1920, 1080, 120) && !actualDisplay.Matches(2560, 1440, 144),
+            "actual display mode vs requested size and refresh");
         Check(result.AllowRecovery(true) && !result.AllowRecovery(false), "confirmed only");
         foreach (int code in new[]{33,34,35,36})
             Check(!(result with { ExitCode=code }).AllowRecovery(true), "uncertain logoff");

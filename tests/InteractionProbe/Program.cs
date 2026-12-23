@@ -124,10 +124,11 @@ internal sealed class Probe : Form
 
     private void WriteState()
     {
-        int[] held = new[] { 1, 2, 4, 16, 17, 18, 91, 92 }.Where(k => GetAsyncKeyState(k) < 0).ToArray();
+        int[] held = new[] { 1, 2, 4, 5, 6, 16, 17, 18, 91, 92 }.Where(k => GetAsyncKeyState(k) < 0).ToArray();
         string json = JsonSerializer.Serialize(new { processId = Environment.ProcessId,
             sessionId = Process.GetCurrentProcess().SessionId, text = _text.Text, enabled = _enabled.Checked,
             saves = _saves, menus = _menus, lastKey = _lastKey, wheel = _pad.Wheel, horizontalWheel = _pad.HorizontalWheel, down = _pad.Down, up = _pad.Up, moves = _pad.Moves,
+            lastDown = _pad.LastDown.ToString(), lastUp = _pad.LastUp.ToString(),
             lastPoint = new { _pad.LastPoint.X, _pad.LastPoint.Y }, heldKeys = held,
             selectedText = _text.SelectedText, imeText = _ime.Text,
             foreground = Form.ActiveForm == this, cursor = new { Cursor.Position.X, Cursor.Position.Y },
@@ -145,6 +146,8 @@ internal sealed class Probe : Form
 internal sealed class Pad : Control
 {
     internal int Wheel, HorizontalWheel, Down, Up, Moves;
+    internal MouseButtons LastDown { get; private set; }
+    internal MouseButtons LastUp { get; private set; }
     internal Point LastPoint { get; private set; }
     internal Pad() { SetStyle(ControlStyles.Selectable | ControlStyles.OptimizedDoubleBuffer, true); TabStop = true; BackColor = Color.AliceBlue; }
     protected override void OnPaint(PaintEventArgs e)
@@ -154,8 +157,8 @@ internal sealed class Pad : Control
         e.Graphics.DrawString("Scroll here; drag from left to right", Font, Brushes.Navy, 15, 15);
         if (Down > 0) e.Graphics.FillEllipse(Brushes.SteelBlue, LastPoint.X - 6, LastPoint.Y - 6, 12, 12);
     }
-    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); Capture = true; Down++; LastPoint = e.Location; Invalidate(); }
-    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Capture = false; Up++; LastPoint = e.Location; Invalidate(); }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); Capture = true; Down++; LastDown = e.Button; LastPoint = e.Location; Invalidate(); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Capture = false; Up++; LastUp = e.Button; LastPoint = e.Location; Invalidate(); }
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (e.Button != MouseButtons.None) { Moves++; LastPoint = e.Location; Invalidate(); } }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Wheel += e.Delta; Invalidate(); }
     protected override void WndProc(ref Message m)

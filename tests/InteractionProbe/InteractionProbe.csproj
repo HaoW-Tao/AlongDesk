@@ -11,10 +11,10 @@
     <Compile Include="..\..\src\Host\HostOptions.cs" Link="HostOptions.cs" />
     <Compile Include="..\..\src\Host\UiText.cs" Link="UiText.cs" />
     <Compile Include="..\..\src\Host\SessionAuth.cs" Link="SessionAuth.cs" />
-    <Compile Include="..\..\src\Shared\InteractiveDesktopLauncher.cs" Link="InteractiveDesktopLauncher.cs" />
-    <Compile Include="..\..\src\Shared\ComputerFiles.cs" Link="ComputerFiles.cs" />
-    <Compile Include="..\..\src\Shared\Capabilities.cs" Link="Capabilities.cs" />
-    <Compile Include="..\..\src\Shared\PipeClient.cs" Link="PipeClient.cs" />
-    <Compile Include="..\..\src\Shared\Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="..\..\src\Shared\Audio*.cs;..\..\src\Shared\DesktopAudioInstaller.cs;..\..\src\Shared\WindowsAudioMachine.cs" Link="Shared\%(Filename)%(Extension)" />
   </ItemGroup>
+  <PropertyGroup>
+    <AlongDeskSharedRole>Client</AlongDeskSharedRole>
+  </PropertyGroup>
+  <Import Project="..\..\src\Shared\AlongDesk.Shared.props" />
 </Project>

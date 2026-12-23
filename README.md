@@ -15,6 +15,19 @@ AlongDesk gives you a companion desktop on the same Windows PC and a general-pur
 
 Full negotiates the display adapter across integrated and discrete GPUs. Its default [audio relay](HeadlessSession/docs/audio-relay.md) gives each desktop a mixer entry. Full starts muted. After confirmed sign-out, the Host checks console playback and can recover persistent silence. Switching headphones or speakers triggers automatic plugin migration on the next routed connection, preserving third-party effects. Installation, migration and recovery can briefly interrupt playback and recording. Choose `fullAudioMode:"native"` to skip the relay.
 
+## What changed since v0.9.0
+
+The 0.9.0 baseline (`928e6e6`) used an RDP child desktop. In 0.9.1 the same Host also runs Full. Both routes share the settings, DPAPI credentials, GPU viewer, Worker, CLI, SDK, MCP and Computer Use APIs.
+
+| Area | Changes in 0.9.1 |
+| --- | --- |
+| Preview | `AlongDesk.Preview.dll` adds WGC, DXGI and synchronized DXGI. The child reports its monitor's `AdapterLUID` so both ends can select a common GPU and fall back when sharing fails. Compare frame rate and latency with `viewer.benchmark`. RDP adds eco mode and FBR control. Full accepts live size and 60–333 Hz requests. Some drivers expose one mode per login. Check `display.modeMatched` and the actual mode before relying on a change. |
+| Audio | Full adds independent mixer entries, a muted start and a console audio check with recovery after confirmed sign-out. Changing the default device migrates the plugin on the next relay connection with one service restart. Use `audioPlugin.*` to check, reset or uninstall it. |
+| Input | `ViewportTransform` aligns clicks with the centered image or crop. Both routes support five buttons (`left/right/middle/x1/x2`) and horizontal scrolling, including forwarded input. Ctrl+Alt+M toggles relative mouse control for 3D views. Esc releases it. |
+| Recovery | The Host creates ActiveX on demand, isolates runtime errors and retries a cold 516 once. A policy watcher protects temporary LSA changes. Use the nonmodal bilingual diagnostics panel, `diagnostic.check`, `diagnostic.repair`, `diagnostic.restore` or the bundled `AlongDesk-环境诊断与修复.cmd`. |
+
+Existing clients can omit `route`. RDP remains the default. The wire formats stay at `protocolVersion: "0.9"`, `computerProtocol: 1` and `ADFRM001` v1. MCP retains the same 6 agent tools and 27 all-mode tools.
+
 ## Where Windows isolates input
 
 ```text

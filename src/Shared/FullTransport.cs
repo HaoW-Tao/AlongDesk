@@ -19,7 +19,10 @@ internal sealed record SeatReceipt(int Sequence, int Executed, int[] HeldKeys, i
     };
 }
 
-internal readonly record struct FullDisplay(int Width, int Height, int RefreshHz, int OriginX, int OriginY, int Orientation);
+internal readonly record struct FullDisplay(int Width, int Height, int RefreshHz, int OriginX, int OriginY, int Orientation)
+{
+    internal bool Matches(int width, int height, int hz) => Width == width && Height == height && RefreshHz == hz;
+}
 
 internal static class FullTransport
 {

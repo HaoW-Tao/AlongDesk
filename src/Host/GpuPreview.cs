@@ -10,6 +10,12 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, Rectangle sou
     private string? _mode;
     public string Mode => _mode ?? requested;
     public bool Cpu { get; private set; }
+    public string? OutputLuid { get; private set; }
+    public string? CaptureLuid { get; private set; }
+    public string? ViewerLuid { get; private set; }
+
+    private static string? AdapterId(long? luid) => luid == long.MinValue ? null : luid?.ToString("X16");
+
     public string? Fallback { get; private set; }
     internal string? DxgiError { get; private set; }
     public Rectangle Source => source;
@@ -114,6 +120,9 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, Rectangle sou
                                     if (!path.Dxgi && requested is "dxgi" or "dxgiSync") DxgiError ??= bypass;
                                     _mode = path.Mode;
                                     Cpu = path.Cpu;
+                                    OutputLuid = AdapterId(child.Output);
+                                    CaptureLuid = AdapterId(path.Capture);
+                                    ViewerLuid = AdapterId(path.Viewer);
                                     Active = true;
                                     firstFrame();
                                 });
@@ -127,6 +136,7 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, Rectangle sou
                 {
                     _ticket = null;
                     Active = false;
+                    OutputLuid = CaptureLuid = ViewerLuid = null;
                     lost();
                     input.ReleaseAll();
                     string reason = error is OperationCanceledException ? "first_frame_timeout" : $"viewer_0x{error.HResult:X8}";
