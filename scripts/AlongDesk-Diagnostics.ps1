@@ -555,11 +555,14 @@ function Invoke-DeskRpc([string]$Cli,[string]$Method,[hashtable]$Body=@{}) {
 
 function Invoke-OneConnection($Before,[bool]$Manual,[int]$Timeout) {
     $timer=[Diagnostics.Stopwatch]::StartNew()
-    $requested=Invoke-DeskRpc $cli session.connect @{prompt=$false;remember=$false}
-    if (!$requested.connectionStartedAt -or $requested.instanceId -ne $Before.Instance) {return 'failed'}
+    $check=Read-DeskStatus $cli
+    if ($check.Instance -ne $Before.Instance -or $check.BlockedRoute -or $check.Connected -or $check.ChildPresent -or
+        $check.Recovering -or $check.State -notin 'disconnected','error') {return 'failed'}
+    $requested=Invoke-DeskRpc $cli session.connect @{route='rdp';prompt=$false;remember=$false;expectedInstance=$Before.Instance}
+    if ($requested.sessionRoute -eq 'full' -or !$requested.connectionStartedAt -or $requested.instanceId -ne $Before.Instance) {return 'failed'}
     while ($timer.ElapsedMilliseconds -lt $Timeout) {
         $s=Read-DeskStatus $cli
-        if ($s.Instance -ne $Before.Instance -or $s.Started -ne $requested.connectionStartedAt -or $s.State -in 'disconnected','error') {return 'failed'}
+        if ($s.BlockedRoute -or $s.Instance -ne $Before.Instance -or $s.Started -ne $requested.connectionStartedAt -or $s.State -in 'disconnected','error') {return 'failed'}
         if ($s.Live) {
             $history=Read-DeskEvents $cli $Before.Cursor $Before.Instance
             if ($history.truncated -or ($history.events.type -contains 'host.error')) {return 'failed'}
@@ -907,9 +910,12 @@ function Read-DeskStatus([string]$Cli) {
         [uint32]$id=0
         if (![AlongDeskDiagnostics.Wts]::WTSGetChildSessionId([ref]$id)) { throw 'wts unavailable' }
     }
+    $blocked=$s.sessionRoute -eq 'full' -or $s.fullSessionActive -or $s.fullSignOutUncertain
     $same=($id -gt 0 -and $id -eq $s.childSessionId -and $id -ne $s.hostSessionId)
     $shell=$same -and [bool](Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $id)
     [pscustomobject]@{
+        SessionRoute=$s.sessionRoute; FullSessionActive=[bool]$s.fullSessionActive; FullSignOutUncertain=[bool]$s.fullSignOutUncertain
+        BlockedRoute=$blocked
         Started=$s.connectionStartedAt; Instance=$s.instanceId; PID=$s.hostProcessId; Parent=$s.hostSessionId; State=$s.state
         Connected=[bool]$s.connected; Ready=[bool]$s.ready; ChildPresent=[bool]($id -or $s.childSessionId)
         SameChild=$same; ShellReady=$shell; Width=$s.display.actualWidth; Height=$s.display.actualHeight
@@ -917,7 +923,7 @@ function Read-DeskStatus([string]$Cli) {
         Interactive=[bool]$s.hostDesktopInteractive; SavedCredential=[bool]$s.auth.savedCredential
         Blank=$s.auth.blankPassword; Kind=$s.auth.accountKind; Restricted=[bool]$s.auth.passwordlessRestricted
         Recovering=[bool]($s.recoveryError -or $s.startupSettling); Cursor=$s.latestEvent
-        Live=[bool]($s.connected -and $s.ready -and $same -and $shell -and
+        Live=[bool](!$blocked -and $s.connected -and $s.ready -and $same -and $shell -and
             $s.display.actualWidth -gt 0 -and $s.display.actualHeight -gt 0)
     }
 }
@@ -1099,6 +1105,7 @@ function Assert-DeskTrial($Expected) {
 }
 
 function Invoke-DeskPolicyTrial($Before,[bool]$Manual,[string]$Mode,$Saved,$Guard,$Expired,$Done,$Timer) {
+    if ($Before.BlockedRoute) {throw 'Full session prevents Classic trial'}
     if ($Mode -notin 'Permanent','Temporary') {throw 'Invalid repair mode'}
     $commit=$false
     $begun=$false
@@ -1118,7 +1125,7 @@ function Invoke-DeskPolicyTrial($Before,[bool]$Manual,[string]$Mode,$Saved,$Guar
         $outcome=Invoke-OneConnection $Before $Manual 75000
         if ($Mode -eq 'Permanent' -and $outcome -eq 'child_ready') {
             $final=Read-DeskStatus $cli
-            $commit=($final.Instance -eq $Before.Instance -and $final.Ready -and $final.Live -and
+            $commit=(!$final.BlockedRoute -and $final.Instance -eq $Before.Instance -and $final.Ready -and $final.Live -and
                 $Timer.Elapsed.TotalSeconds -lt 108 -and !$Guard.HasExited -and !$Expired.WaitOne(0))
         }
     } finally {
@@ -1169,6 +1176,10 @@ function Invoke-DeskAssessment {
     }
     $before=$null
     try {$before=Read-DeskStatus $cli} catch {}
+    if ($before.BlockedRoute) {
+        Write-Record '【注意】Full 路线已选用、会话存活或注销未确认，跳过 RDP 经典认证试连。' -Show
+        return
+    }
     $facts=(Read-DeskHistory $started.AddMinutes(-$Minutes) ([int]$before.PID)).Facts
     $facts.ForceGuest=$current.ForceGuest
     $facts.LocalAccount=$before.Kind -in 'local','microsoft'
@@ -1192,7 +1203,7 @@ function Invoke-DeskAssessment {
     if ($mode -eq 'Cancel' -or !(Confirm-Action '确认修改并用已保存凭据复测一次？')) {return}
     Assert-LocalPolicy
     $now=Read-DeskStatus $cli
-    if ($now.Instance -ne $before.Instance -or $now.Connected -or $now.ChildPresent -or $now.State -notin 'disconnected','error') {return}
+    if ($now.BlockedRoute -or $now.Instance -ne $before.Instance -or $now.Connected -or $now.ChildPresent -or $now.State -notin 'disconnected','error') {return}
     $runId=[guid]::NewGuid().ToString()
     $ready=[Threading.EventWaitHandle]::new($false,'ManualReset',"Local\AlongDesk-$runId-ready")
     $done=[Threading.EventWaitHandle]::new($false,'ManualReset',"Local\AlongDesk-$runId-done")
@@ -1207,12 +1218,106 @@ function Invoke-DeskAssessment {
     } finally { $ready.Dispose(); $done.Dispose(); $expired.Dispose() }
 }
 
+function Get-FullRunTrust {
+    $root=Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'AlongDesk'
+    $trusted='S-1-5-18','S-1-5-32-544'
+    $sid=[Security.Principal.SecurityIdentifier]
+    $read=[int][Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [int][Security.AccessControl.FileSystemRights]::Synchronize
+    foreach ($dir in $root,(Join-Path $root 'FullRuns')) {
+        try { $item=Get-Item -LiteralPath $dir -Force }
+        catch [Management.Automation.ItemNotFoundException] {return '尚未创建'}
+        if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {return '不可信'}
+        $acl=Get-Acl -LiteralPath $dir
+        $descriptor=[Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
+        if ($acl.GetOwner($sid).Value -notin $trusted -or $null -eq $descriptor.DiscretionaryAcl) {return '不可信'}
+        foreach ($rule in $acl.GetAccessRules($true,$true,$sid)) {
+            if ($rule.IdentityReference.Value -in $trusted) {continue}
+            if ($rule.IdentityReference.Value -eq 'S-1-3-4' -and $rule.FileSystemRights -eq 'ReadPermissions') {continue}
+            if ($rule.AccessControlType -ne 'Allow' -or ([int]$rule.FileSystemRights -band (-bnot $read))) {return '不可信'}
+        }
+    }
+    '通过'
+}
+
+function Invoke-BundleProbe($Exe,$Argument) {
+    $start=[Diagnostics.ProcessStartInfo]::new($Exe,$Argument)
+    $start.WorkingDirectory=Split-Path -LiteralPath $Exe
+    $start.UseShellExecute=$false
+    $start.CreateNoWindow=$true
+    $start.RedirectStandardOutput=$start.RedirectStandardError=$true
+    $p=[Diagnostics.Process]::Start($start)
+    try {
+        $output=$p.StandardOutput.ReadToEndAsync()
+        $errors=$p.StandardError.ReadToEndAsync()
+        if (!$p.WaitForExit(5000)) { $p.Kill(); throw 'Probe timeout' }
+        [pscustomobject]@{Exit=$p.ExitCode; Text=$output.Result}
+    } finally { $p.Dispose() }
+}
+
+function Write-RouteChecks {
+    Write-Section '跨路线只读检查'
+    $device=Get-NumberSetting 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device' 'DevicePasswordLessBuildVersion'
+    Write-Record "Microsoft 账户登录限制 DevicePasswordLessBuildVersion = $device" -Show
+    if ($device -eq 2) {
+        Write-Record '【注意】仅允许 Windows Hello 可能影响 Microsoft 账户登录。请检查“账户 → 登录选项”或在诊断中心确认修改。本脚本不会改写此值。' -Show
+    }
+    try {
+        $owner=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $count=0
+        foreach ($key in 'SOFTWARE\AlongDesk\StartupRecovery','SOFTWARE\AlongDeskLab\HeadlessSession\StartupRecovery') {
+            $journal=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($key)
+            if ($journal) {
+                try { if ($journal.GetValueNames() -contains $owner) { $count++ } }
+                finally { $journal.Dispose() }
+            }
+        }
+        Write-Record "当前账户启动项暂存记录 $count 项。登录期间可能正常，请在诊断中心核对所属进程。" -Show
+    } catch { Write-Record '【读取失败】启动项暂存记录状态未知。' -Show }
+    try { Write-Record "FullRuns 目录信任检查 $(Get-FullRunTrust)" -Show }
+    catch { Write-Record '【读取失败】无法确认 FullRuns 权限。请勿放宽写权限。' -Show }
+
+    # When embedded in the CMD, PSScriptRoot is empty. Never execute a probe from a caller-selected report folder.
+    $dir=if ($PSScriptRoot) { $PSScriptRoot } elseif ($env:AD_DIAGNOSTIC_FILE) { Split-Path -LiteralPath $env:AD_DIAGNOSTIC_FILE }
+    foreach ($program in 'alongdesk-worker.exe','alongdeskctl.exe') {
+        $full=$program -eq 'alongdesk-worker.exe'
+        $label=if ($full) {'Full 控制台与系统入口'} else {'WinPcmFork 音频插件'}
+        if (!$dir -or !(Test-Path -LiteralPath (Join-Path $dir $program) -PathType Leaf)) {
+            Write-Record "$label 未包含完整运行组件，跳过该项。" -Show
+            continue
+        }
+        try {
+            $exe=Join-Path $dir $program
+            if ($full) {
+                $probe=Invoke-BundleProbe $exe '--check-full-support'
+                $note=switch ($probe.Exit) {
+                    0 {'通过'} 30 {'缺少创建入口'} 31 {'缺少注销入口'} 60 {'需要从主控制台运行'}
+                    70 {'无法加载 Full 组件'} 71 {'组件版本不兼容'} default {'无法确认支持情况'}
+                }
+                Write-Record "$label $note ($($probe.Exit))" -Show
+            } else {
+                $probe=Invoke-BundleProbe $exe 'audioPlugin.status'
+                $reply=$probe.Text | ConvertFrom-Json
+                if ($probe.Exit -ne 0 -or !$reply.ok -or !$reply.result) {throw 'Audio probe failed'}
+                $a=$reply.result
+                $fields=foreach ($name in 'installed','ready','busy','legacyInstalled','enhancementsEnabled','defaultMatches','attached','registered','hashesMatch') {
+                    if ($a.$name -is [bool]) { "$name=$($a.$name)" }
+                }
+                Write-Record "$label $($fields -join '  ')" -Show
+                if ($a.legacyInstalled) {Write-Record '【注意】存在旧版音效，重置或卸载可能中断播放和录音。' -Show}
+                if ($false -eq $a.enhancementsEnabled) {Write-Record '【注意】请检查默认输出的音频增强。' -Show}
+                if ($false -eq $a.defaultMatches) {Write-Record '【注意】输出设备已变化。保存工作并注销 Full 后再新建路由登录。' -Show}
+            }
+        } catch { Write-Record "【读取失败】$label 状态未知。" -Show }
+    }
+}
+
 function Start-Assessment {
     Write-Record 'AlongDesk  环境诊断与修复' -Show
     Write-Record ("{0:yyyy-MM-dd HH:mm:ss zzz}   PowerShell {1}   管理员={2}" -f $started,$PSVersionTable.PSVersion,$admin)
     $initial = Get-EnvironmentState
     Write-Record "系统：$($initial.Windows)" -Show
     Write-Assessment $initial
+    Write-RouteChecks
     Write-Timeline $started.AddMinutes(-$Minutes) $started
     Write-Snapshot $initial
     Write-ComponentFingerprints

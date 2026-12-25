@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -26,11 +27,15 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, Rectangle sou
     [DllImport(Library, CharSet = CharSet.Unicode, ExactSpelling = true), DefaultDllImportSearchPaths(Search)]
     private static extern int OpenViewerOnAdapter(IntPtr window, string name, string sid, long luid, int[] spec, out IntPtr viewer);
     [DllImport(Library), DefaultDllImportSearchPaths(Search)] private static extern int PresentNext(IntPtr viewer);
+    [DllImport(Library, ExactSpelling = true), DefaultDllImportSearchPaths(Search)] private static extern int ViewerRefreshHz(IntPtr window);
+    [DllImport(Library, ExactSpelling = true), DefaultDllImportSearchPaths(Search)] private static extern int PresentWgc(IntPtr viewer, bool synchronized, out long ready);
     [DllImport(Library), DefaultDllImportSearchPaths(Search)] private static extern int SyncViewer(IntPtr viewer);
     [DllImport(Library), DefaultDllImportSearchPaths(Search)] private static extern int CloseViewer(IntPtr viewer);
 
     private readonly PreviewLifetime _life = new();
     private int _frames, _hz;
+    private volatile PreviewPacingStatus? _pacing;
+    public PreviewPacingStatus? Pacing => Active ? _pacing : null;
     public int Frames => Volatile.Read(ref _frames);
     public int RefreshHz => Volatile.Read(ref _hz);
     public bool Active { get; private set; }
@@ -97,6 +102,9 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, Rectangle sou
                             await PreviewNegotiation.WriteAsync(pipe, new PreviewStart(path, texture), start.Token);
                             byte[] result = new byte[4];
                             var ended = pipe.ReadExactlyAsync(result, token).AsTask();
+                            var pacing = PreviewPacing.Applies(path, target.Full != null, layered)
+                                ? new PreviewPacing(child.Hz, Stopwatch.Frequency) : null;
+                            long nextProbe = 0;
                             bool first = true;
                             while (!token.IsCancellationRequested)
                             {
@@ -107,7 +115,20 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, Rectangle sou
                                     throw new IOException("Capture ended.");
                                 }
                                 if (first) start.Token.ThrowIfCancellationRequested();
-                                int hr = PresentNext(viewer);
+                                int hr;
+                                if (pacing == null) hr = PresentNext(viewer);
+                                else
+                                {
+                                    long now = Stopwatch.GetTimestamp();
+                                    if (now >= nextProbe)
+                                    {
+                                        pacing.SetMonitor(ViewerRefreshHz(window), now);
+                                        nextProbe = now + Stopwatch.Frequency;
+                                    }
+                                    hr = PresentWgc(viewer, pacing.Synchronized, out long ready);
+                                    pacing.Observe(Stopwatch.GetTimestamp(), hr == 0 ? ready : null);
+                                    _pacing = pacing.Status;
+                                }
                                 Marshal.ThrowExceptionForHR(hr);
                                 if (hr != 0) continue;
                                 Interlocked.Increment(ref _frames);
@@ -136,6 +157,7 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, Rectangle sou
                 {
                     _ticket = null;
                     Active = false;
+                    _pacing = null;
                     OutputLuid = CaptureLuid = ViewerLuid = null;
                     lost();
                     input.ReleaseAll();

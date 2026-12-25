@@ -12,6 +12,7 @@ internal static class ViewportAndPreviewSmoke
 
     public static async Task RunAsync()
     {
+        CheckPacing();
         foreach (Size desktop in new Size[] { new(1280,720), new(1920,1080), new(2560,1440), new(3840,2160),
                      new(3440,1440), new(1371,769), new(8192,480), new(640,8192) })
         foreach (int dpi in new[] { 96,120,144,192 })
@@ -107,6 +108,76 @@ internal static class ViewportAndPreviewSmoke
             Check(McpTools.SelectToolset("all").Single(t=>t.Name==tool).InputSchema.GetProperty("properties")
                 .GetProperty("button").GetProperty("enum").Deserialize<string[]>()!.SequenceEqual(names), "button schema");
         Relative();
+    }
+
+    private static void CheckPacing()
+    {
+        var wgc = new PreviewPath("wgc", 3, 3);
+        Check(PreviewPacing.Applies(wgc, false, false) &&
+            !PreviewPacing.Applies(wgc, true, false) && !PreviewPacing.Applies(wgc, false, true) &&
+            !PreviewPacing.Applies(wgc with { Cpu = true }, false, false), "pacing scope");
+        foreach (var mode in new[] { "dxgi", "dxgiSync", "eco" })
+            Check(!PreviewPacing.Applies(wgc with { Mode = mode }, false, false), "explicit " + mode);
+
+        const long frequency = 10_000_000;
+        foreach (int hz in new[] { 24, 50, 59, 60, 75, 90, 120, 144, 165, 180, 240, 333, 360, 500 })
+        {
+            var equal = new PreviewPacing(hz, frequency);
+            equal.SetMonitor(hz, 0);
+            Check(equal.Synchronized, $"matched {hz} Hz");
+            for (int i = 1; i <= hz; i++)
+            {
+                long t = i * frequency / hz;
+                equal.Observe(t, t - frequency / hz);
+            }
+            Check(equal.Synchronized && equal.Status.MonitorHz == hz &&
+                Math.Abs(equal.Status.SubmittedFps!.Value - hz) < .1, "one refresh of normal vsync");
+        }
+
+        var policy = new PreviewPacing(144, frequency);
+        long now = 0;
+        void Sample(int frames, int stalls = 0)
+        {
+            long start = now;
+            long stall = frequency / 125; // 8 ms, nearly two refreshes at 240 Hz
+            long rest = frequency / 2 - stalls * stall;
+            for (int i = 1; i <= frames; i++)
+            {
+                now = i <= stalls ? now + stall :
+                    start + stalls * stall + (i - stalls) * rest / (frames - stalls);
+                policy.Observe(now, now - (i <= stalls ? stall : frequency / 1000));
+            }
+        }
+        policy.SetMonitor(60, now);
+        Check(policy.Synchronized, "fast producer");
+        policy.SetMonitor(240, now);
+        Check(!policy.Synchronized && policy.Status.SubmittedFps == null, "move to faster monitor");
+        Sample(72);
+        Check(!policy.Synchronized && policy.Status.SubmittedFps == 144, "slow producer");
+        Sample(120);
+        Check(policy.Synchronized, "observed rate overrides negotiated rate");
+        Sample(110, 1);
+        Check(policy.Synchronized, "ignore small rate changes and isolated stalls");
+        Sample(80);
+        Sample(110);
+        Check(!policy.Synchronized, "do not oscillate near threshold");
+        Sample(120);
+        Check(policy.Synchronized, "resume synchronized");
+        Sample(110, 25);
+        Sample(120);
+        Check(!policy.Synchronized, "sustained stalls back off");
+        Sample(120); Sample(120); Sample(120);
+        Check(policy.Synchronized, "recover after steady delivery");
+        policy.Observe(now += frequency, null);
+        Check(!policy.Synchronized && policy.Status.SubmittedFps == 0, "idle timeout is not a submission");
+        policy.SetMonitor(144, now);
+        policy.SetMonitor(1, now);
+        Sample(72);
+        Check(!policy.Synchronized && policy.Status.MonitorHz == null, "unknown output");
+        var unknown = new PreviewPacing(0, frequency);
+        unknown.SetMonitor(60, 0);
+        for (int i = 1; i <= 30; i++) unknown.Observe(i * frequency / 60, i * frequency / 60);
+        Check(unknown.Synchronized, "unknown child rate learns from submissions");
     }
 
     private sealed class Lease : IDisposable

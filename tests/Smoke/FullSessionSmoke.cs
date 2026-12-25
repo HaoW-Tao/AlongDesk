@@ -34,10 +34,11 @@ internal static class FullSessionSmoke
         Check(HostOptions.Parse(["--full"]) is { Route: "full", Connect: false } &&
             HostOptions.Parse(["--route","rdp"]).Route == "rdp" &&
             HostOptions.Parse(["--route","full","--connect"]).Connect, "route aliases");
-        foreach (var hz in new[] { 60,120,144,240,333 })
+        foreach (var hz in new[] { 30,60,120,144,165,173,240,333,360,480 })
         foreach (var mode in HostSettings.FullModes)
             (old with { SessionRoute = "full", FullRefreshHz = hz, FullCaptureMode = mode }).Validate();
-        foreach (var args in new[] { new[]{"--route","test"}, new[]{"--full-hz","165"}, new[]{"--full-capture","eco"} })
+        Check(HostOptions.Parse(["--full-hz","173"]).FullHz == 173, "custom Full rate");
+        foreach (var args in new[] { new[]{"--route","test"}, new[]{"--full-hz","0"}, new[]{"--full-capture","eco"} })
         {
             try { HostOptions.Parse(args); throw new Exception("invalid options"); } catch (ArgumentException) { }
         }

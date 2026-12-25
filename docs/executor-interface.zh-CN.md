@@ -8,7 +8,7 @@
 
 按钮支持 `left/right/middle/x1/x2`，横滚用 `horizontal:true`。坐标以截图为准，查看器等比黑边与裁切不改变 Worker 坐标。`viewer.set {"relativeMouse":true}` 供人工接管使用（Ctrl+Alt+M 开启，Esc 退出）。Worker 相对移动用 `input.move` 和 `mode:"relative"`。
 
-适用 AlongDesk 0.9.1（协议 `0.9`）。Host、Worker、客户端 SDK、CLI 桥接和内置 `alongdesk-mcp.exe` 均属底座组件。完整键鼠参数与 RDP 通道见[输入接口](input.zh-CN.md)，通用 Agent 生命周期见 [SKILL.md](../SKILL.md) 与[通用 Agent 接入](computer-agent.zh-CN.md)。
+适用 AlongDesk 1.0.0（协议 `0.9`）。Host、Worker、客户端 SDK、CLI 桥接和内置 `alongdesk-mcp.exe` 均属底座组件。完整键鼠参数与 RDP 通道见[输入接口](input.zh-CN.md)，通用 Agent 生命周期见 [SKILL.md](../SKILL.md) 与[通用 Agent 接入](computer-agent.zh-CN.md)。
 
 两条路线共用 Worker 方法。`worker.status` 返回 `sessionRoute` 和 `inputTransports.effectiveRdp`。在 Full 下，`transport:"rdp"` 与 `defaultTransport:"rdp"` 通过可信 Seat 执行，返回 `effectiveTransport:"sendInput"`。隐藏预览时自动化继续运行，断开连接会结束 Worker 连接。
 

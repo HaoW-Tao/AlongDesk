@@ -8,6 +8,10 @@
 
 `diagnostic.check` 和 `audioPlugin.status` 只读检查本机。在管理员 CLI 传 `confirm:true` 或在 `AlongDesk-环境诊断与修复.cmd` 批准修复前，请核对变更。RDP 空密码租约与经典模式试连共用机器级互斥锁、`HKLM\SOFTWARE\AlongDesk\ConnectionRecovery` 和 `--watch-policy` 看守进程。回滚前检查外部修改。永久模式通过验证后持续生效，直到显式还原。Full 需要 Windows 密码，不使用空密码租约。音频插件变更可能中断录音或播放。见[诊断](docs/diagnostics.zh-CN.md)和[发行包结构](docs/release.zh-CN.md)。
 
+两条路线都不会静默改写 `DevicePasswordLessBuildVersion`。仅允许 Windows Hello 的设备可在「账户 → 登录选项」检查限制。确认执行本机 `diagnostic.repair` 的 `action:"passwordless"` 后，先把原 DWORD 值 2 备份到 `HKLM\SOFTWARE\AlongDesk\ConnectionRecovery`，再写入 0 并回读核验。此电脑将允许使用 Microsoft 账户密码登录，日常 PIN 解锁仍可用。单独还原该设置需调用 `diagnostic.restore` 并传 `{"action":"passwordless","confirm":true}`。遇到冲突值会停止还原。省略 `action` 针对经典认证策略。
+
+诊断检查不试验密码、不解密保存的凭据，只从同会话已运行的 Host 读取运行期证据。回退试连要求空闲桌面，可能产生真实登录。`startupRestore` 跳过存活或状态不明的进程并保留外部修改。切勿通过诊断命令传递凭据。
+
 AlongDesk 是本机 Windows 子会话与自动化运行环境，**并非虚拟机或安全沙箱**。
 
 ## 可选会话功能

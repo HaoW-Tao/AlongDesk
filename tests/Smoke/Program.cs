@@ -59,6 +59,7 @@ static Process Start(string executable, params string[] arguments)
     ("FullSession", () => FullSessionSmoke.RunAsync(root, temporary)),
     ("AudioInstaller", AudioInstallerSmoke.RunAsync),
     ("Connection", () => ConnectionSmoke.RunAsync(root)),
+    ("Diagnosis", () => DiagnosisSmoke.RunAsync(uiPreview)),
     ("ConnectionPolicy", ConnectionPolicySmoke.RunAsync),
     ("HostShutdown", HostShutdownSmoke.RunAsync),
     ("InputSession & RdpInput", InputSmoke.RunAsync),

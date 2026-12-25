@@ -60,7 +60,7 @@ internal sealed record HostOptions(bool Connect, bool Hidden, bool? SuppressStar
             width ??= demand.Width;
             height ??= demand.Height;
         }
-        if (route is not (null or "rdp" or "full") || hz.HasValue && !HostSettings.FullRates.Contains(hz.Value) ||
+        if (route is not (null or "rdp" or "full") || hz <= 0 ||
             capture != null && !HostSettings.FullModes.Contains(capture)) throw new ArgumentException("Invalid route or Full settings.");
         ValidateSize(width ?? 1920, height ?? 1080);
         if (connectTimeout is < 5 or > 300) throw new ArgumentException(UiText.Choose("连接等待时间范围为 5～300 秒。", "The connection reminder must be between 5 and 300 seconds."));

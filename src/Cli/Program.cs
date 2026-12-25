@@ -21,14 +21,14 @@ if (args.Length == 0 || args.Contains("--help"))
         computer.open / status / observe / act / control / close  主会话跨进程操作子桌面，见 docs/computer-agent.md
         audioPlugin.status   跨会话音频插件状态 / Local audio plugin status
         audioPlugin.reset / audioPlugin.uninstall  重置或卸载 / Local admin, confirm:true
-        diagnostic.check     本地只读连接诊断 / Local connection diagnostics
+        diagnostic.check     只读诊断 / Read only: route, language, includeRuntime (default true)
         diagnostic.repair    管理员修复 / Local admin, action + confirm:true, classic needs mode
-        diagnostic.restore   还原策略 / Local admin, confirm:true
+        diagnostic.restore   还原策略 / Local admin, confirm:true, action:passwordless for sign-in only
         diagnostic.export    导出脱敏诊断 ZIP（本机；params.outputPath 必填，不覆盖）
         host.start           确保宿主运行在当前账户交互 Default 桌面（支持隔离桌面逃逸）
         host.capabilities    接口版本、能力、限制和当前会话状态
         session.status       会话、连接、窗口与启动状态
-        session.connect      创建或重新连接子会话（异步，随后查询状态）
+        session.connect      创建或重新连接子会话（Full 单次音频覆盖 fullAudioMode: relay/native）
         session.wait         等待子会话就绪；超时只停止等待，不改会话
         settings.get         读取持久配置及当前连接的 frameBufferRedirection 状态
         settings.set         保存语言、分辨率、缩放、输入法策略、查看窗口模式等配置
@@ -115,7 +115,7 @@ try
     bool audioPlugin = method is "audioPlugin.status" or "audioPlugin.reset" or "audioPlugin.uninstall";
     bool local = audioPlugin || diagnostic || method is "system.inspect" or "diagnostic.export";
     int timeout = requestedTimeout ?? (method switch { "process.launch" => Protocol.LaunchRpcTimeoutSeconds,
-        "session.connect" or "session.logoff" => 185, "diagnostic.repair" => 120, "host.start" => 60, "computer.open" => 195, "computer.act" or "computer.observe" => 140, _ => 30 });
+        "session.connect" or "session.logoff" => 185, "diagnostic.repair" => 195, "host.start" => 60, "computer.open" => 195, "computer.act" or "computer.observe" => 140, _ => 30 });
     if (string.IsNullOrWhiteSpace(method) || (hostSessionId == 0 && !local) || timeout is < 1 or > 300)
         throw new ArgumentException("需要方法名、交互会话编号，超时范围为 1～300 秒。");
     using JsonDocument document = JsonDocument.Parse(parameters ?? "{}");
@@ -142,7 +142,9 @@ try
 }
 catch (Exception error)
 {
-    DiagnosticLog.Cli.Write("reply", requestId, method, elapsed.Elapsed.TotalMilliseconds, Protocol.ErrorCode(error));
+    var failure = error as ApiException;
+    DiagnosticLog.Cli.Write(failure?.DiagnosticStage ?? "reply", requestId, method, elapsed.Elapsed.TotalMilliseconds,
+        failure?.DiagnosticCode ?? Protocol.ErrorCode(error));
     Console.WriteLine(JsonSerializer.Serialize(Protocol.Failure(requestId, error), Protocol.Json));
     return 1;
 }

@@ -14,7 +14,7 @@ The .NET pointer helpers accept `button: "x1"` or `"x2"`. `ScrollAsync` takes `h
 
 ## 1. Run the Bundled QuickStart
 
-1. Extract `AlongDesk-0.9.1-win-x64.zip`, start `AlongDesk.exe` as administrator, click **Connect desktop**, and wait until the status is **Ready**.
+1. Extract `AlongDesk-1.0.0-win-x64.zip`, start `AlongDesk.exe` as administrator, click **Connect desktop**, and wait until the status is **Ready**.
 2. Open PowerShell under the same Windows account in the extracted directory and run:
 
 ```powershell
@@ -34,7 +34,7 @@ Source files: `examples/QuickStart/Program.cs` and `examples/DemoApp/DemoForm.cs
 
 ## 2. Custom-Painted Launcher and Second-Process Example
 
-With a ready **0.9.1 Host** child desktop and no other active Worker, run QuickStart in visual/RDP mode:
+With a ready **1.0.0 Host** child desktop and no other active Worker, run QuickStart in visual/RDP mode:
 
 ```powershell
 .\examples\QuickStart\AlongDesk.QuickStart.exe --visual .\alongdesk-worker.exe .\examples\DemoApp\AlongDesk.DemoApp.exe
@@ -46,6 +46,8 @@ With a ready **0.9.1 Host** child desktop and no other active Worker, run QuickS
 4. Type `pause` at the coordinate prompt to test manual takeover (`worker.pause`), interact in the viewer window, and type `resume` to re-acquire the window and capture.
 
 ## 3. Integrate into Your .NET 10 Project
+
+Use `ConnectFullAsync("native")` or `ConnectFullAsync("relay")` to override audio for a single Full login. Check `SessionStatus.AppliedFullAudioMode`, `FullAudioRouter`, `Display` and `ConnectionFailure`. `ApiException.DiagnosticCode` and `DiagnosticStage` can be null. Use the [local CLI](diagnostics.md) for confirmed repairs.
 
 Target `net10.0-windows` (`x64`) and add either a project reference or DLL reference:
 

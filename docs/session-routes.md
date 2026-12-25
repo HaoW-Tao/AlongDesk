@@ -26,13 +26,15 @@
 
 Both routes use `%LOCALAPPDATA%\AlongDesk\session-credential.dat`. If missing, the Host decrypts a usable legacy `HeadlessSession\Private\<SID>.dat` with current-user DPAPI, saves it in the shared format and deletes the old file after success. A new Full password is saved only when requested and after creation and the trusted Seat handshake. A Windows Hello PIN cannot substitute for the password.
 
+For a one-time Full login use `session.connect` with `{"route":"full","fullAudioMode":"native"}` or `"relay"`. Read `appliedFullAudioMode` to verify it. A live Full login retains its audio routing until sign-out. In [diagnostics](diagnostics.md), `retryNative` skips independent desktop mixing and `retryRdp` gives up the Full display. Both require an idle Host. Neither CLI retry persists preferences. The UI can save the selected default after verification. Neither route silently changes `DevicePasswordLessBuildVersion`. The confirmed `passwordless` action has its own restore target.
+
 `alongdesk-worker.exe`, CLI, .NET and Python SDKs and the six managed or 27 full MCP tools use the same operations. On Full, Seat executes legacy `transport:"rdp"` requests and returns `effectiveTransport:"sendInput"` with a batch receipt. See [input](input.md) and [managed automation](computer-agent.md).
 
 ## Compatibility launchers and display settings
 
 `HeadlessSession\Open.ps1` forwards options to the Host. `Open Desktop.cmd` selects Full, `Connect Directly.cmd` requests login and `View Only Test.cmd` sets view-only and suppresses startup items. `Play Audio.cmd` is a single-file playback utility. See the [Full guide](../HeadlessSession/README.md).
 
-For a live Full change, use `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true}`. Width ranges from 640 to 8192 and height from 480 to 8192. Choose 60, 120, 144, 240 or 333 Hz. Omit `live` to defer until the next connection. Read the actual size, rate, origin and orientation in `session.status.fullDisplay`.
+Both routes support preset and custom resolutions (`640–8192` × `480–8192`, including 5K and 8K presets) and refresh rates (`Hz`). On `rdp`, `rdpRefreshHz` (`0` for system default, or any positive `Hz`) applies on connect or reconnect. For a runtime Full request, use `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true}` with any positive `refreshHz` (omit `live` to defer until the next connection). Windows may retain the active mode during an existing Full login (`display.modeMatched: false`); read the actual size, rate, origin and orientation in `session.status.fullDisplay`.
 
 ## Audio and recovery
 
@@ -41,7 +43,7 @@ The mixer entries are **AlongDesk · 主桌面** and **AlongDesk · Full**. Full
 ## Upgrading from 0.9.0
 
 1. Finish automation, close the previous Host and replace the complete extracted directory. Keep the same location for existing paths. A running Host can still own the shared pipe. Verify `host.capabilities.hostVersion` and `session.status.sessionRoute` before starting work.
-2. Keep the CLI, Host, Worker and MCP from the same release. The wire protocol stays `0.9`, the computer protocol stays `1` and the frame header stays `ADFRM001` version 1. Existing .NET 10 and Python clients use the same public calls. Readers with strict schemas should allow the added status fields. Clients that pin a build number must accept 0.9.1. Refresh vendored copies separately.
+2. Keep the CLI, Host, Worker and MCP from the same release. The wire protocol stays `0.9`, the computer protocol stays `1` and the frame header stays `ADFRM001` version 1. Existing .NET 10 and Python clients use the same public calls. Readers with strict schemas should allow the added status fields. Clients that pin a build number must accept 1.0.0. Refresh vendored copies separately.
 3. `host.capabilities.fullSession.installed` checks the native payload and Worker. It cannot predict Windows login support. `automation` is true. For both routes the new fields and `viewer.benchmark` are documented in [Host interfaces](interfaces.md). GPU preview affects the viewer only. The Worker frame stream retains its separate 120 FPS ceiling. A comparison temporarily covers the child desktop and requires idle automation.
 
 4. Keep custom Workers paired with their matching builds. Port any private operations to the consuming application before switching. A .NET 8 project can call the CLI bridge, or retarget to .NET 10 to use the SDK. See [Client examples](client-quickstart.md).

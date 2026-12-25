@@ -260,6 +260,42 @@ internal sealed class ConnectionPolicy : IPolicyStore, IDisposable
         legacy.DeleteValue("Original");
     }
 
+    private const string SignInOriginal = "PasswordlessOriginal";
+    internal static bool HasSignInBackup()
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(Journal);
+        return key?.GetValue(SignInOriginal) != null;
+    }
+
+    internal static void ChangeSignIn(bool restore) => Locked(s =>
+    {
+        if (s.Pending != null) throw new ApiException("busy", "Policy recovery is pending.");
+        using var device = Registry.LocalMachine.OpenSubKey(SessionAuth.PasswordlessKeyPath, true)
+            ?? throw new ApiException("repair_unavailable", "Sign-in setting unavailable.");
+        const string name = SessionAuth.PasswordlessValueName;
+        int? original = Dword(s.journal, SignInOriginal);
+        int? current = Dword(device, name);
+        if (restore)
+        {
+            if (original != 2 || current is not (0 or 2))
+                throw new ApiException("policy_conflict", "Sign-in setting changed.");
+        }
+        else
+        {
+            if (original != null) throw new ApiException("policy_conflict", "Sign-in backup already exists.");
+            if (current != 2 || !SessionAuth.InspectSignInPolicy().IsInternetIdentity)
+                throw new ApiException("repair_unavailable", "Hello-only Microsoft account sign-in is not active.");
+            s.journal.SetValue(SignInOriginal, 2, RegistryValueKind.DWord);
+            s.journal.Flush();
+            if (Dword(s.journal, SignInOriginal) != 2) throw new IOException();
+        }
+        int target = restore ? 2 : 0;
+        if (Dword(device, name) != current) throw new ApiException("policy_conflict", "Sign-in setting changed.");
+        if (current != target) device.SetValue(name, target, RegistryValueKind.DWord);
+        if (Dword(device, name) != target) throw new IOException();
+        if (restore) s.Record(SignInOriginal, null);
+    });
+
     public static void Restore() => Locked(s =>
     {
         s.ImportLegacy();

@@ -9,7 +9,7 @@
 | Root | Host, CLI, Worker, MCP, `AlongDesk.Preview.dll` for both routes, `AlongDesk-环境诊断与修复.cmd` and notices |
 | `runtime/` and `sdk/` | Shared .NET 10 desktop runtime and public .NET client, respectively |
 | `HeadlessSession/` | Launchers, `out/FullBroker.exe`, `out/FullHost.dll`, `out/Audio/` and `licenses/WinPcmFork-MIT.txt` |
-| `docs/`, `skills/alongdesk/` and `examples/` | Bilingual references, mirrored Skill and sample clients |
+| `docs/`, `skills/alongdesk/` and `examples/` | Bilingual references, mirrored Skill (with `agents/openai.yaml` and `install-skill.ps1`), and sample clients |
 
 From a source checkout run `python tests/Check-Docs.py`. After packaging, repeat it with the staging path and the extracted ZIP path. Run `pwsh -File tests/Check-Package.ps1 -Package <directory>` on each. The export probe does not log in. Verify `computer.describe`, `system.inspect`, `diagnostic.check`, `audioPlugin.status` and MCP `tools/list` (agent 6, all 27).
 
@@ -29,7 +29,7 @@ dotnet build .\AlongDesk.sln -c Release
 .\scripts\package.ps1 -OutputDirectory .\artifacts\run-a
 ```
 
-`scripts/package.ps1` publishes the Host, CLI, Worker, and MCP Server, the public client DLL under `sdk/`, runnable examples with source, [SKILL.md](../SKILL.md) (mirrored under `skills/alongdesk/`), license files, and portable documentation into `AlongDesk-0.9.1-win-x64.zip`, retaining the staging folder for inspection. All bundled executables load the single private .NET 10 desktop runtime under `runtime/`.
+`scripts/package.ps1` publishes the Host, CLI, Worker, and MCP Server, the public client DLL under `sdk/`, runnable examples with source, [SKILL.md](../SKILL.md) (mirrored under `skills/alongdesk/`), license files, and portable documentation into `AlongDesk-1.0.0-win-x64.zip`, retaining the staging folder for inspection. All bundled executables load the single private .NET 10 desktop runtime under `runtime/`.
 
 ## Verification and Reproducibility
 
@@ -46,7 +46,7 @@ Run `dotnet build AlongDesk.sln -c Release`, `dotnet run --project tests/Smoke -
 
 Live child-session tests are opt-in local operations on a prepared interactive Windows machine:
 
-- `dotnet run --project tests/Live -c Release -- --run` (pass `--dist` after extracting a release ZIP into `dist/AlongDesk-0.9.1` to test packaged binaries).
+- `dotnet run --project tests/Live -c Release -- --run` (pass `--dist` after extracting a release ZIP into `dist/AlongDesk-1.0.0` to test packaged binaries).
 - `dotnet run --project tests/InputLive -c Release -- --run` exercises held keys, repeats, mouse paths, drag-and-drop, and both `sendInput` and `rdp` transports via `tests/InteractionProbe`.
 - `.\tests\Live\ComputerUse.ps1 -Package <extracted-path> -Run` exercises multi-process CLI `computer.*` operations against the bundled demo apps.
 

@@ -32,6 +32,13 @@ internal static class ComputerGateway
             return Json(new
             {
                 version = Capabilities.AssemblyVersion, computerFeatures = ComputerProtocol.AllFeatures, protocolVersion = Protocol.Version, computerProtocol = ComputerProtocol.Version, hostSessionId,
+                diagnostics = new { version = 1, check = "diagnostic.check", repair = "diagnostic.repair", restore = "diagnostic.restore",
+                    audioReset = "audioPlugin.reset", audioUninstall = "audioPlugin.uninstall", audioVerify = true,
+                    localOnly = true, confirmationRequired = true, includeRuntime = true,
+                    routes = new[] { "rdp", "full" }, languages = new[] { "zh-CN", "en" },
+                    repairActions = new[] { "TermService", "SessionEnv", "UmRdpService", "serviceDll", "enableChild",
+                        "activeX", "hosts", "classic", "startupRestore", "passwordless", "retryNative", "retryRdp" },
+                    restoreSignIn = new { action = "passwordless", confirm = false }, errorFields = new[] { "diagnosticCode", "diagnosticStage" } },
                 cli = Environment.ProcessPath, host = InteractiveDesktopLauncher.ResolveCompanionExecutable("AlongDesk.exe", "Host"),
                 mcp = new { name = "alongdesk", transport = "stdio",
                     command = InteractiveDesktopLauncher.ResolveCompanionExecutable("alongdesk-mcp.exe", "Mcp"),

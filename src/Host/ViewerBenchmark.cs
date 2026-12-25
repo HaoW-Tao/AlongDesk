@@ -38,6 +38,7 @@ internal sealed partial class MainForm
             _viewerMode == "ghost" || Opacity < .99)
             throw new ApiException("viewer_required", UiText.Choose("请打开无裁切、不透明且启用智能缩放的普通窗口或画中画。",
                 "Show an opaque normal or PiP viewer without cropping and enable smart sizing."));
+        CloseDiagnostics();
         uint child = _childSessionId!.Value;
         Size desktop = new(_actualWidth ?? _width, _actualHeight ?? _height);
         var handle = _viewport.Handle;

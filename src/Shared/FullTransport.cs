@@ -103,7 +103,15 @@ internal static class FullNative
     internal static extern int PrepareLogin(string password, out nint pending);
     [DllImport("FullHost.dll")] internal static extern int DiscardLogin(nint pending);
     [DllImport("FullHost.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    internal static extern int RunDesktopInDirectory(nint pending, string root);
+    private static extern int RunDesktopInDirectory(nint pending, string root);
+    [DllImport("FullHost.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int RunDesktopInDirectoryEx(nint pending, string root, out int serviceError);
+
+    internal static int RunDesktop(nint pending, string root, out int serviceError)
+    {
+        try { return RunDesktopInDirectoryEx(pending, root, out serviceError); }
+        catch (EntryPointNotFoundException) { serviceError = 0; return RunDesktopInDirectory(pending, root); }
+    }
     internal static int WaitForDisplay(int session, int width, int height, int hz, out FullDisplay display) =>
         WaitForDisplayMode(session, width, height, hz, out display);
     [DllImport("FullHost.dll")] internal static extern int ApplyDisplayMode(int session, int width, int height, int hz, out FullDisplay display);

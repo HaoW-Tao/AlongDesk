@@ -8,7 +8,9 @@
     <Compile Include="../../src/Host/Sessions/*.cs" Exclude="../../src/Host/Sessions/RdpSessionBackend.cs" Link="Sessions/%(Filename)%(Extension)" />
     <Compile Include="../../src/Host/RelativeMouseCapture.cs" />
     <Compile Include="../../src/Host/ViewportTransform.cs" />
+    <Compile Include="../../src/Host/PreviewPacing.cs" />
     <Compile Include="../../src/Host/StartupSuppression.cs" />
+    <Compile Include="../../src/Host/DiagnosticCard.cs;../../src/Worker/FullSeat.cs" />
     <Compile Include="../../src/Worker/SessionInput.cs;../../src/Worker/SeatInputs.cs" />
     <Compile Include="..\..\src\Host\VirtualDesktopHelper.cs" Link="Host\VirtualDesktopHelper.cs" />
     <Compile Include="..\..\src\Host\Computer*.cs" Link="Host\%(Filename)%(Extension)" />

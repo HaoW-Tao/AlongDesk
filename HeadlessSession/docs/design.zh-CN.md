@@ -10,7 +10,7 @@ Host 和 Worker 从 `HeadlessSession/out/Audio` 加载 `WinPcmFork.dll`。AlongD
 
 `--route full` 与 `--full` 临时选择 Full，`--route rdp` 选择 RDP。已有 Host 时唤醒原窗口。需先注销当前桌面才能切换路线（`session_route_busy`）。`session.disconnect` 保留 Full 登录，`session.connect` 可重新附着。`viewer.hide`、`viewer.show`、画中画、穿透和裁切只影响预览。`session.logoff` 会关闭所有应用。Full 存活时 `host.quit` 返回 `full_session_active`。未确认注销（`full_logoff_unconfirmed`）时，请先检查 Windows 会话。
 
-通过 `settings.set` 保存 `sessionRoute`（`rdp` 或 `full`）、`fullRefreshHz`（60、120、144、240、333，默认 144）、`fullCaptureMode`（`auto`、`dxgi`、`dxgiSync`、`wgc`）、`fullAudioMode`（`relay` 或 `native`）、`fullKeepAudio`（默认 false）和 `fullRecoverAudioOnExit`（默认 true）。自动模式先尝试 DXGI，失败后使用 WGC。Full 在就绪时保存设置会立即应用 `desktopWidth`、`desktopHeight` 和 `fullRefreshHz`，未连接时用于下次登录。临时调整用 `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true}`，省略 `live` 则等下次连接。Windows 可能保留其他显示模式。`session.status.fullDisplay` 返回实际的 `width`、`height`、`refreshHz`、`originX`、`originY` 和 `orientation`。`fullAudioStatus` 返回上次退出时的测量状态。
+通过 `settings.set` 保存 `sessionRoute`（`rdp` 或 `full`）、`fullRefreshHz`（支持常用预设或自定义正整数 `Hz`，默认 `144`）、`fullCaptureMode`（`auto`、`dxgi`、`dxgiSync`、`wgc`）、`fullAudioMode`（`relay` 或 `native`）、`fullKeepAudio`（默认 false）和 `fullRecoverAudioOnExit`（默认 true）。自动模式先尝试 DXGI，失败后使用 WGC。Full 在未连接时将 `desktopWidth`、`desktopHeight` 和 `fullRefreshHz` 用于下次登录，已就绪时保存会向系统请求在线调整。运行期请求也可用 `display.set {"width":1920,"height":1080,"refreshHz":144,"live":true}`，省略 `live` 则等下次连接。部分系统在单次登录期内可能保留当前显示模式（`display.modeMatched: false`）。`session.status.fullDisplay` 返回实际的 `width`、`height`、`refreshHz`、`originX`、`originY` 和 `orientation`。`fullAudioStatus` 返回上次退出时的测量状态。
 
 ## 凭据和测试隔离
 
@@ -19,6 +19,8 @@ Full 需要 Windows 密码，空密码账户会收到 `full_password_required`�
 在仓库根目录运行 `dotnet build AlongDesk.sln -c Release`、`dotnet run --project tests/Smoke -c Release` 和 `pwsh -File tests/Check-Diagnostics.ps1`。`HeadlessSession\build.cmd` 编译原生组件。`alongdesk-worker.exe --check-full-support` 只检查控制台和实验性导出。显示、输入、音频和注销需另行实机验收。
 
 ## 证据和后续验收
+
+私有 Broker 记录可附带 `stage`、`hResult`、`seatExitCode`。退出码 130 区分 `comInitialize`、`audioDescriptor`、`audioReceiver`。清理失败时保留首次 Seat 证据。退出码 32 下仅 Win32 1326 判定为凭据被拒，1315 和 1327 分别表示账户名称无效、账户限制。Host 不静默改写 `DevicePasswordLessBuildVersion`，请通过[诊断中心](../../docs/diagnostics.zh-CN.md)确认修复或单独还原。
 
 以下均来自 Station 历史记录。本目录没有复制运行数据。原型 91、92 号记录覆盖双端独立焦点、按键和拖动。122 号用户反馈促成此次窗口改版。主桌面失声在 105 号登录后复现，[独立实机跟踪](testing.zh-CN.md#实机音频记录)已确认 Windows 登录时将主音频会话切换至 Full。[跨会话音频路由](audio-relay.zh-CN.md)由管理端控制。服务先准备会话 0 的播放流，创建并验证 Full 后写入受保护的 `full.id`。Full 通过现有管道上报音量和静音，管理端根据已验证的会话编号确定调节对象。确认注销后关闭路由并[自动检查主桌面声音](../README.zh-CN.md#主桌面声音)，仍失声才重启 Windows Audio 和原有依赖。
 

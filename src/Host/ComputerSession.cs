@@ -123,7 +123,7 @@ internal sealed partial class ComputerSession
     }
 
     private void Touch() => _lastActivity = Stopwatch.GetTimestamp();
-    private static JsonElement Error(Exception ex) => Json(new { code = Protocol.ErrorCode(ex), message = ex.GetBaseException().Message });
+    private static JsonElement Error(Exception ex) => Json(Protocol.Failure("", ex).Error!);
     private bool Reclaimable => _state == "ready" && !_held && !_takeover && !_controlling && _operation == null;
     internal JsonElement Snapshot(string? operationId = null)
     {

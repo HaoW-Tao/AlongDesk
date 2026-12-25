@@ -307,8 +307,7 @@ internal sealed class WorkerClient(uint hostSessionId, string workerExecutable, 
             if (!response.GetProperty("ok").GetBoolean())
             {
                 JsonElement error = response.GetProperty("error");
-                throw new ApiException(error.GetProperty("code").GetString()!, error.GetProperty("message").GetString()!)
-                    { Dispatch = error.TryGetProperty("dispatch", out var evidence) ? evidence.GetString() : null };
+                throw ApiException.Read(error);
             }
             JsonElement result = response.GetProperty("result").Clone();
             byte[]? image = null;

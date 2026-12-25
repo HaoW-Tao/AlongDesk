@@ -47,6 +47,32 @@ function Remove-DeskBackup { $script:backup=$false }
 function Set-VerifiedValue($Name,$Value) { $script:steps+="$Name=$Value" }
 function Restore-OriginalPolicy($Saved) { $script:steps+='restore' }
 function Test-ClassicApplied {return $true}
+# Exercise the real route guard and RPC request with a fixture, before replacing the trial for rollback cases.
+& {
+    foreach ($fn in [scriptblock]::Create($source).Ast.EndBlock.Statements) {
+        if ($fn -is [Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -in 'Read-DeskStatus','Invoke-OneConnection') {
+            . ([scriptblock]::Create($fn.Extent.Text))
+        }
+    }
+    function Test-ChildPresent { $false }
+    $fixture=@{sessionRoute='rdp';instanceId='first';state='error';fullSessionActive=$false;fullSignOutUncertain=$false}
+    $calls=[Collections.Generic.List[object]]::new()
+    function Invoke-DeskRpc($Cli,$Method,$Body) {
+        if ($Method -eq 'session.status') {return [pscustomobject]$fixture}
+        if ($Method -ne 'session.connect') { throw 'unexpected RPC' }
+        $calls.Add($Body)
+    }
+    foreach ($field in 'sessionRoute','fullSessionActive','fullSignOutUncertain') {
+        $original=$fixture[$field]
+        $fixture[$field]=if ($field -eq 'sessionRoute') {'full'} else {$true}
+        $before=Read-DeskStatus mock
+        $null=Invoke-OneConnection $before $false 10
+        Confirm-Case ($before.BlockedRoute -and !$calls.Count) "no Classic trial for $field"
+        $fixture[$field]=$original
+    }
+    $null=Invoke-OneConnection (Read-DeskStatus mock) $false 10
+    Confirm-Case ($calls.Count -eq 1 -and $calls[0].route -eq 'rdp' -and $calls[0].expectedInstance -eq 'first') 'explicit RDP trial'
+}
 function Invoke-OneConnection { if ($script:trial -eq 'throw') {throw 'lost handle'}; $script:trial }
 function Read-DeskStatus { [pscustomobject]@{Instance='first';Ready=$true;Live=$true} }
 $g=[pscustomobject]@{HasExited=$false}

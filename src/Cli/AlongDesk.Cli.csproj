@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Host\ChildSessionNative.cs" Link="Shared\ChildSessionNative.cs" />
+    <Compile Include="..\Host\StartupSuppression.cs" Link="Shared\StartupSuppression.cs" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
   </ItemGroup>
   <Import Project="..\Shared\AlongDesk.Shared.props" />

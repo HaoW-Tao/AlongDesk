@@ -36,7 +36,8 @@ internal static class LanguageSmoke
                             throw new Exception("FBR changed unrelated settings: " + language);
                     }
                     CheckBox gpu = (CheckBox)form.Controls.Find("gpuPreview", true).Single();
-                    ComboBox interval = (ComboBox)form.Controls.Find("rdpFrameIntervalMs", true).Single();
+                    ComboBox rdpRate = (ComboBox)form.Controls.Find("rdpRefreshHz", true).Single();
+                    ComboBox fullRate = (ComboBox)form.Controls.Find("fullRefreshHz", true).Single();
                     gpu.Checked = true;
                     ComboBox mode = (ComboBox)form.Controls.Find("gpuPreviewMode", true).Single();
                     for (int i = 0; i < HostSettings.PreviewModes.Length; i++)
@@ -46,14 +47,17 @@ internal static class LanguageSmoke
                             throw new Exception("Preview mode changed unrelated settings: " + language);
                     }
                     mode.SelectedIndex = 0;
-                    for (int i = 0; i < HostSettings.Intervals.Length; i++)
-                    {
-                        interval.SelectedIndex = i;
-                        if (form.Settings != (settings with { GpuPreview = true, RdpFrameIntervalMs = HostSettings.Intervals[i] }))
-                            throw new Exception("Preview changed unrelated settings: " + language);
-                    }
+                    rdpRate.SelectedItem = "480";
+                    fullRate.SelectedIndex = 0;
+                    ((NumericUpDown)form.Controls.Find("customFullHz", true).Single()).Value = 173;
+                    if (form.Settings != (settings with { GpuPreview = true, RdpRefreshHz = 480, FullRefreshHz = 173 }))
+                        throw new Exception("Refresh preset or custom rate did not roundtrip");
+                    rdpRate.SelectedIndex = 0;
+                    ((NumericUpDown)form.Controls.Find("customRdpHz", true).Single()).Value = 137;
+                    if (form.Settings.RdpRefreshHz != 137) throw new Exception("Custom RDP rate did not roundtrip");
                     gpu.Checked = false;
-                    interval.SelectedIndex = 0;
+                    rdpRate.SelectedIndex = 1;
+                    fullRate.Text = settings.FullRefreshHz.ToString();
                     CheckBox audio = (CheckBox)form.Controls.Find("redirectAudio", true).Single();
                     audio.Checked = !settings.RedirectAudio;
                     if (form.Settings != (settings with { RedirectAudio = !settings.RedirectAudio }))
@@ -71,7 +75,7 @@ internal static class LanguageSmoke
                     ComboBox resolution = (ComboBox)form.Controls.Find("resolution", true).Single();
                     NumericUpDown width = (NumericUpDown)form.Controls.Find("desktopWidth", true).Single();
                     NumericUpDown height = (NumericUpDown)form.Controls.Find("desktopHeight", true).Single();
-                    if (resolution.Items.Count != 6) throw new Exception("Missing resolution presets");
+                    if (!resolution.Items.Contains("7680 × 4320")) throw new Exception("Missing 8K preset");
                     resolution.SelectedIndex = 2;
                     if (form.Settings != (settings with { DesktopWidth = 1600, DesktopHeight = 900 }))
                         throw new Exception("Preset did not apply dimensions or changed unrelated settings");

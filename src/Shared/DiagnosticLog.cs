@@ -8,14 +8,20 @@ internal sealed record DiagnosticRecord(int Schema, DateTimeOffset Timestamp, st
     string? RequestId, string? Method, string Stage, double ElapsedMs, string? ErrorCode, string? EventName);
 
 // Metadata only. Never pass request parameters, result objects or exception messages here.
-internal sealed class DiagnosticLog(string component, string? directory = null, int maxBytes = DiagnosticLog.MaxBytes)
+internal sealed partial class DiagnosticLog(string component, string? directory = null, int maxBytes = DiagnosticLog.MaxBytes)
 {
     public const int MaxBytes = 2 * 1024 * 1024, Archives = 3;
     public static string DefaultDirectory => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "AlongDesk", "logs");
     public static readonly DiagnosticLog Host = new("host"), Worker = new("worker"), Cli = new("cli");
     internal static readonly string[] Components = ["host", "worker", "cli"];
-    private static readonly string[] Stages = ["accept", "read", "validate", "dispatch", "reply", "execute",
+    static DiagnosticLog() => RegisterConnectionErrors(Errors);
+    static partial void RegisterConnectionErrors(HashSet<string> errors);
+    internal static string SafeStage(string? stage) => stage != null && Stages.Contains(stage) ? stage : "event";
+    private static readonly string[] Stages = ["preflight", "staging", "prepareLogin", "serviceCreate", "serviceStart",
+        "serviceStatus", "broker", "sessionCreate", "sessionIdentity", "seatLaunch", "seatHandshake", "seat", "display",
+        "preview", "audioRouter", "audioStatus", "audioSetup", "audioDescriptor", "audioReceiver", "comInitialize",
+        "connect", "logon", "initialize", "fatal", "disconnected", "runtime", "recovery", "logoff", "cleanup", "accept", "read", "validate", "dispatch", "reply", "execute",
         "startup", "shutdown", "event", "export", "input-method-helper", "input-method-maintenance", "full.cleanup", "full.handshake", "full.audio_rebind_required"];
     private static readonly HashSet<string> Events = new(StringComparer.Ordinal)
     {
@@ -57,7 +63,7 @@ internal sealed class DiagnosticLog(string component, string? directory = null, 
         RequestId = Guid.TryParse(value.RequestId, out Guid id) ? id.ToString("N") : null,
         Method = Capabilities.HostMethods.Contains(value.Method) || Capabilities.WorkerMethods.Contains(value.Method) ||
             value.Method is "audioPlugin.status" or "audioPlugin.reset" or "audioPlugin.uninstall" or "diagnostic.check" or "diagnostic.repair" or "diagnostic.restore" or "system.inspect" or "diagnostic.export" or "session.wait" or "host.start" or "worker.bridge" or "computer.describe" ? value.Method : null,
-        Stage = Stages.Contains(value.Stage) ? value.Stage : "event",
+        Stage = SafeStage(value.Stage),
         ElapsedMs = double.IsFinite(value.ElapsedMs) ? Math.Round(Math.Clamp(value.ElapsedMs, 0, 86400000), 3) : 0,
         ErrorCode = value.ErrorCode is null ? null : Errors.Contains(value.ErrorCode) ? value.ErrorCode : "operation_failed",
         EventName = value.EventName is not null && Events.Contains(value.EventName) ? value.EventName : null

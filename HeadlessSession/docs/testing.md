@@ -74,6 +74,8 @@ Two original FFplay processes and two console streams sharing a mixer session al
 
 ## Offline checks
 
+The repository Smoke suite `--filter Diagnosis` covers the broker matrix, bilingual report redaction, one-shot retry gates, runtime warnings, pipe errors and a framed Benchmark command followed by Stop. It uses an offscreen viewer fixture and does not create a Windows login.
+
 Run `dotnet build AlongDesk.sln -c Release`, `dotnet run --project tests/Smoke -c Release` and `pwsh -File tests/Check-Diagnostics.ps1` from the repository root. `HeadlessSession\build.cmd` builds the native payload. `alongdesk-worker.exe --check-full-support` checks console eligibility and exports without starting a login. Live display, input, audio and sign-out require separate validation.
 
 ## Live view-only checks

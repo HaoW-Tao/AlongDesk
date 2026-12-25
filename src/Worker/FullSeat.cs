@@ -86,7 +86,6 @@ internal static class FullSeat
         bool routed = File.Exists(device), muted = !File.Exists(Path.Combine(root, "keep-full-audio"));
         nint monitor = !routed && muted ? FullNative.StartFullMute(id) : 0;
         var owners = new SeatInputs(e => SendInput(1, ref e, Marshal.SizeOf<SessionInput.Native>()) == 1, mode.Width, mode.Height);
-        var input = owners.Manual;
         object writeLock = new();
         void Send(byte[] packet) { lock (writeLock) pipe.Write(packet); }
         try
@@ -96,43 +95,50 @@ internal static class FullSeat
             using var mixer = routed ? new DesktopMixer(File.ReadAllText(device), "AlongDesk · Full", muted,
                 (gain, mute) => Send(FullTransport.Packet((int)SeatCommand.Volume, BitConverter.SingleToInt32Bits(gain), mute)),
                 _ => { }) : null;
-            while (true)
-            {
-                var p = await FullTransport.ReadAsync(pipe, 3);
-                int failures = input.Failed;
-                switch ((SeatCommand)p[0])
-                {
-                    case SeatCommand.Display:
-                        var change = await FullTransport.BodyAsync<DisplayRequest>(pipe, p[2]);
-                        int error = FullNative.ApplyDisplayMode(id, change.Width, change.Height, change.Hz, out var actual);
-                        if (error == 0) owners.Resize(actual.Width, actual.Height);
-                        Send(FullTransport.Frame(SeatCommand.DisplayResult, p[1], new DisplayReply(error, actual)));
-                        break;
-                    case SeatCommand.Relative: input.Relative(p[1], p[2]); break;
-                    case SeatCommand.Batch:
-                        var batch = await FullTransport.BodyAsync<SeatEvent[]>(pipe, p[2]);
-                        Send(FullTransport.Frame(SeatCommand.Receipt, p[1], owners.Execute(p[1], batch)));
-                        break;
-                    case SeatCommand.Launch:
-                    case SeatCommand.Preview:
-                        var ticket = await FullTransport.BodyAsync<Guid>(pipe, p[2]);
-                        StartHelper((SeatCommand)p[0], ticket, id, host);
-                        break;
-                    case SeatCommand.Stop: return 0;
-                    case SeatCommand.Release: input.Release(); break;
-                    case SeatCommand.Move: input.Move(p[1], p[2]); break;
-                    case SeatCommand.Button: input.Button(p[1]); break;
-                    case SeatCommand.Wheel: input.Wheel(p[1], p[2] != 0); break;
-                    case SeatCommand.Key: input.Key(p[1], p[2], 0); break;
-                    default: return 143;
-                }
-                if (input.Failed != failures) Send(FullTransport.Packet((int)SeatCommand.ManualFailed, 0, 0));
-            }
+            return await DispatchAsync(pipe, id, owners, Send, (kind, ticket) => StartHelper(kind, ticket, id, host));
         }
         finally
         {
             owners.Close();
             if (monitor != 0) FullNative.StopFullMute(monitor);
+        }
+    }
+
+    internal static async Task<int> DispatchAsync(Stream pipe, int id, SeatInputs owners, Action<byte[]> send, Action<SeatCommand, Guid> start)
+    {
+        var input = owners.Manual;
+        while (true)
+        {
+            var p = await FullTransport.ReadAsync(pipe, 3);
+            int failures = input.Failed;
+            switch ((SeatCommand)p[0])
+            {
+                case SeatCommand.Display:
+                    var change = await FullTransport.BodyAsync<DisplayRequest>(pipe, p[2]);
+                    int error = FullNative.ApplyDisplayMode(id, change.Width, change.Height, change.Hz, out var actual);
+                    if (error == 0) owners.Resize(actual.Width, actual.Height);
+                    send(FullTransport.Frame(SeatCommand.DisplayResult, p[1], new DisplayReply(error, actual)));
+                    break;
+                case SeatCommand.Relative: input.Relative(p[1], p[2]); break;
+                case SeatCommand.Batch:
+                    var batch = await FullTransport.BodyAsync<SeatEvent[]>(pipe, p[2]);
+                    send(FullTransport.Frame(SeatCommand.Receipt, p[1], owners.Execute(p[1], batch)));
+                    break;
+                case SeatCommand.Launch:
+                case SeatCommand.Benchmark:
+                case SeatCommand.Preview:
+                    var ticket = await FullTransport.BodyAsync<Guid>(pipe, p[2]);
+                    start((SeatCommand)p[0], ticket);
+                    break;
+                case SeatCommand.Stop: return 0;
+                case SeatCommand.Release: input.Release(); break;
+                case SeatCommand.Move: input.Move(p[1], p[2]); break;
+                case SeatCommand.Button: input.Button(p[1]); break;
+                case SeatCommand.Wheel: input.Wheel(p[1], p[2] != 0); break;
+                case SeatCommand.Key: input.Key(p[1], p[2], 0); break;
+                default: return 143;
+            }
+            if (input.Failed != failures) send(FullTransport.Packet((int)SeatCommand.ManualFailed, 0, 0));
         }
     }
 }

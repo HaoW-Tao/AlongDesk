@@ -12,12 +12,12 @@ internal sealed record HostSettings(string StartupPolicy = "normal", bool ViewOn
     bool EnableOnDemandLaunch = true, bool? EnableFrameBufferRedirection = null,
     bool GpuPreview = false, int RdpFrameIntervalMs = 0, string GpuPreviewMode = "wgc",
     string SessionRoute = "rdp", int FullRefreshHz = 144, string FullCaptureMode = "auto",
-    string FullAudioMode = "relay", bool FullKeepAudio = false, bool FullRecoverAudioOnExit = true)
+    string FullAudioMode = "relay", bool FullKeepAudio = false, bool FullRecoverAudioOnExit = true,
+    int RdpRefreshHz = 0)
 {
-    public static readonly int[] FullRates = [60, 120, 144, 240, 333];
+    public static readonly int[] RatePresets = [30, 60, 75, 90, 120, 144, 165, 180, 240, 333, 360, 480];
     public static readonly string[] FullModes = ["auto", "dxgi", "dxgiSync", "wgc"];
     public static readonly string[] PreviewModes = ["wgc", "dxgi", "dxgiSync", "eco"];
-    public static readonly int[] Intervals = [0, 15, 8, 4, 3];
     public static bool Portable => Environment.GetCommandLineArgs().Any(arg => arg is "--portable" or "--preview-test");
     public bool? FrameBufferPreference(JsonElement patch)
     {
@@ -38,13 +38,13 @@ internal sealed record HostSettings(string StartupPolicy = "normal", bool ViewOn
     public void Validate()
     {
         UiText.ValidateLanguage(Language);
-        if (SessionRoute is not ("rdp" or "full") || !FullRates.Contains(FullRefreshHz) ||
+        if (SessionRoute is not ("rdp" or "full") || FullRefreshHz <= 0 || RdpRefreshHz < 0 ||
             !FullModes.Contains(FullCaptureMode) || FullAudioMode is not ("relay" or "native"))
             throw new ArgumentException(UiText.Choose("会话路线或 Full 参数无效。", "Invalid route or Full settings."));
         if (!PreviewModes.Contains(GpuPreviewMode))
             throw new ArgumentException("gpuPreviewMode must be wgc, dxgi, dxgiSync or eco.");
-        if (!Intervals.Contains(RdpFrameIntervalMs))
-            throw new ArgumentException("rdpFrameIntervalMs must be 0, 15, 8, 4 or 3.");
+        if (RdpFrameIntervalMs < 0)
+            throw new ArgumentException("rdpFrameIntervalMs cannot be negative.");
         HostOptions.ValidateSize(DesktopWidth, DesktopHeight);
         if (StartupPolicy is not ("normal" or "suppress"))
             throw new ArgumentException(UiText.Choose("startupPolicy 只能是 normal 或 suppress。", "startupPolicy must be normal or suppress."));

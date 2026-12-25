@@ -10,15 +10,18 @@ internal sealed record ProcessIdentity(int ProcessId, long StartedAt, uint Sessi
         using Process process = Process.GetCurrentProcess();
         return new(process.Id, process.StartTime.ToUniversalTime().Ticks, (uint)process.SessionId);
     }
-    public bool IsAlive()
+    public bool IsAlive() => State() == "alive";
+    public string State()
     {
+        if (ProcessId <= 0 || StartedAt <= 0) return "unknown";
         try
         {
             using Process process = Process.GetProcessById(ProcessId);
-            return !process.HasExited && process.StartTime.ToUniversalTime().Ticks == StartedAt && process.SessionId == SessionId;
+            return !process.HasExited && process.StartTime.ToUniversalTime().Ticks == StartedAt && process.SessionId == SessionId
+                ? "alive" : "exited";
         }
-        catch (ArgumentException) { return false; }
-        catch (InvalidOperationException) { return false; }
-        catch (Win32Exception) { return false; }
+        catch (ArgumentException) { return "exited"; }
+        catch (InvalidOperationException) { return "unknown"; }
+        catch (Win32Exception) { return "unknown"; }
     }
 }

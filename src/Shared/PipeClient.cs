@@ -64,7 +64,7 @@ internal sealed class PipeClient(uint hostSessionId)
             JsonElement error = root.GetProperty("error");
             if (error.GetProperty("code").GetString() == "operation_cancelled" && cancellation.IsCancellationRequested)
                 throw new OperationCanceledException(cancellation);
-            throw new ApiException(error.GetProperty("code").GetString()!, error.GetProperty("message").GetString()!);
+            throw ApiException.Read(error);
         }
         return root.GetProperty("result").Clone();
     }
@@ -106,10 +106,21 @@ internal sealed class PipeClient(uint hostSessionId)
                 throw new ApiException("session_changed", "等待期间宿主或子会话已改变，请重新读取状态。");
             child ??= currentChild;
             if (state.GetProperty("recoveryError").ValueKind == JsonValueKind.String)
-                throw new ApiException("recovery_required", state.GetProperty("recoveryError").GetString()!);
+                throw new ApiException("recovery_required", state.GetProperty("recoveryError").GetString()!)
+                {
+                    DiagnosticCode = state.TryGetProperty("recoveryCode", out var code) ? code.GetString() : null,
+                    DiagnosticStage = "recovery"
+                };
             if (state.GetProperty("ready").GetBoolean()) return state;
             if (state.GetProperty("state").GetString() == "error")
-                throw new ApiException("operation_failed", state.GetProperty("lastError").GetString() ?? "连接失败。");
+            {
+                var failure = state.TryGetProperty("connectionFailure", out var detail) && detail.ValueKind == JsonValueKind.Object;
+                throw new ApiException("operation_failed", state.GetProperty("lastError").GetString() ?? "连接失败。")
+                {
+                    DiagnosticCode = failure && detail.TryGetProperty("code", out var code) ? code.GetString() : null,
+                    DiagnosticStage = failure && detail.TryGetProperty("stage", out var stage) ? stage.GetString() : null
+                };
+            }
             await Task.Delay(250, cancellation).ConfigureAwait(false);
         }
     }

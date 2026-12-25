@@ -11,6 +11,7 @@
   </PropertyGroup>
   <Import Project="..\Shared\AlongDesk.Shared.props" />
   <ItemGroup>
+    <Compile Include="../Cli/DiagnosticBundle.cs;../Cli/SystemInspection.cs" Link="Diagnostics/%(Filename)%(Extension)" />
     <Reference Include="MSTSCLib">
       <HintPath>Interop\MSTSCLib.dll</HintPath>
       <Private>true</Private>

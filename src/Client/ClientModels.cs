@@ -1,10 +1,24 @@
 namespace AlongDesk;
 
+public sealed record ConnectionFailureInfo(string Route, string Stage, string Code, int? ExitCode = null,
+    int? Win32Error = null, int? HResult = null, int? SeatExitCode = null);
+public sealed record AudioRouterStatus(bool? ReceiverReady, bool? ApoConnected, bool? RebindRequired, bool? Muted);
+public sealed record SessionDisplay(int Width, int Height, int? ActualWidth, int? ActualHeight,
+    int? RefreshHz, int? ActualRefreshHz, bool? ModeMatched, bool Pending);
 public sealed record SessionStatus(string InstanceId, uint HostSessionId, uint? ChildSessionId, bool Ready, string State,
     string? HostDesktop = null, bool HostDesktopInteractive = true)
 {
     public string SessionRoute { get; init; } = "rdp";
     public Guid? SessionGeneration { get; init; }
+    public ConnectionFailureInfo? ConnectionFailure { get; init; }
+    public string? RecoveryCode { get; init; }
+    public string? RecoveryDomain { get; init; }
+    public SessionDisplay? Display { get; init; }
+    public bool FullSessionActive { get; init; }
+    public bool FullSignOutUncertain { get; init; }
+    public string? FullAudioMode { get; init; }
+    public string? AppliedFullAudioMode { get; init; }
+    public AudioRouterStatus? FullAudioRouter { get; init; }
     public string? FullAudioStatus { get; init; }
     public bool? FullAudioRebindRequired { get; init; }
 }

@@ -75,12 +75,20 @@ internal static class DiagnosticSmoke
         Check(exported.GetProperty("skipped").GetInt32() > 0, "malformed line not reported");
         using (ZipArchive zip = ZipFile.OpenRead(zipPath))
         {
-            Check(zip.Entries.Count == 6, "unexpected bundle files");
+            Check(zip.Entries.Count == 6 && zip.GetEntry("environment.json") != null, "unexpected bundle files");
             foreach (ZipArchiveEntry entry in zip.Entries)
             {
                 using StreamReader reader = new(entry.Open());
                 string content = reader.ReadToEnd();
                 Check(!content.Contains(secret) && !content.Contains(temporary), "bundle disclosure");
+                if (entry.FullName == "environment.json")
+                {
+                    var env = JsonSerializer.Deserialize<JsonElement>(content);
+                    var summary = env.GetProperty("diagnostics");
+                    Check(env.GetProperty("diagnosticVersion").GetInt32() == 1 &&
+                        summary.GetProperty("issueCodes").EnumerateArray().All(c => ConnectionDiagnosis.Codes.Contains(c.GetString())) &&
+                        summary.EnumerateObject().All(p => p.Name is "full" or "audio" or "startup" or "issueCodes"), "offline diagnostic summary");
+                }
             }
         }
         long originalLength = new FileInfo(zipPath).Length;
@@ -105,6 +113,12 @@ internal static class DiagnosticSmoke
             await process.WaitForExitAsync();
             return JsonSerializer.Deserialize<JsonElement>(output);
         }
+        var description = (await Cli("computer.describe")).GetProperty("result");
+        var diagnostic = description.GetProperty("diagnostics");
+        Check(description.Text("protocolVersion") == "0.9" && description.Int("computerProtocol") == 1 &&
+            diagnostic.Flag("localOnly") && diagnostic.Flag("includeRuntime") && diagnostic.Flag("confirmationRequired") &&
+            diagnostic.Flag("audioVerify") && diagnostic.Text("check") == "diagnostic.check" &&
+            diagnostic.GetProperty("repairActions").EnumerateArray().Any(a => a.GetString() == "retryNative"), "diagnostic discovery");
         JsonElement response = await Cli("diagnostic.export", "--params", JsonSerializer.Serialize(new { outputPath = Path.Combine(temporary, "cli.zip") }));
         Check(response.GetProperty("ok").GetBoolean() && !response.GetProperty("result").GetProperty("uploaded").GetBoolean(), "offline CLI export");
         foreach (string[] args in new[] { new[] { "diagnostic.export" }, new[] { "diagnostic.export", "--host-session", "1" },

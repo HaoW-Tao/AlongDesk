@@ -5,6 +5,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Client/ClientModels.cs" />
     <Compile Include="../../src/Host/Sessions/AudioReport.cs" />
     <Compile Include="../../src/Host/Sessions/DesktopSpeaker.cs;../../src/Shared/DesktopMixer.cs" />
     <Compile Include="../../src/Worker/SessionInput.cs" />

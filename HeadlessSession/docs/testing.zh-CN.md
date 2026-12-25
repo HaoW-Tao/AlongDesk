@@ -74,6 +74,8 @@
 
 ## 离线用例
 
+仓库 Smoke 的 `--filter Diagnosis` 覆盖 Broker 退出码矩阵、双语报告脱敏、单次回退条件、运行期告警、管道错误和 Benchmark 后继续读取 Stop 的分发行为。界面使用离屏窗体，不创建真实 Windows 登录。
+
 在仓库根目录运行 `dotnet build AlongDesk.sln -c Release`、`dotnet run --project tests/Smoke -c Release` 和 `pwsh -File tests/Check-Diagnostics.ps1`。`HeadlessSession\build.cmd` 编译原生组件。`alongdesk-worker.exe --check-full-support` 只检查控制台和实验性导出。显示、输入、音频和注销需另行实机验收。
 
 ## 实机只读检查

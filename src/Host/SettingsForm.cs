@@ -12,7 +12,9 @@ internal sealed class SettingsForm : Form
     private readonly Label _frameBufferHint = Hint();
     private readonly CheckBox _gpuPreview = new() { Name = "gpuPreview", AutoSize = true };
     private readonly ComboBox _previewMode = new() { Name = "gpuPreviewMode", DropDownStyle = ComboBoxStyle.DropDownList, Width = 244 };
-    private readonly ComboBox _interval = new() { Name = "rdpFrameIntervalMs", DropDownStyle = ComboBoxStyle.DropDownList, Width = 165 };
+    private readonly ComboBox _rdpRate = Choice("rdpRefreshHz", "Custom", "System default");
+    private readonly NumericUpDown _customRdp = new() { Name = "customRdpHz", Minimum = 1, Maximum = int.MaxValue, Width = 95 };
+    private readonly int _legacyInterval;
     private readonly Label _intervalLabel = new() { AutoSize = true, Padding = new Padding(0, 5, 6, 0) };
     private readonly Label _previewHint = Hint();
     private readonly ComboBox _inputMethodPolicy = new() { Name = "inputMethodPolicy", DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
@@ -46,13 +48,22 @@ internal sealed class SettingsForm : Form
     private readonly Button _save = new() { Name = "save", AutoSize = true, MinimumSize = new Size(100, 32) };
     private readonly Button _cancel = new() { DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(100, 32) };
     private static readonly Size[] Resolutions = [new(1280, 720), new(1600, 900), new(1920, 1080),
-        new(2560, 1440), new(3840, 2160)];
+        new(1920, 1200), new(2560, 1440), new(2560, 1600), new(3440, 1440), new(3840, 2160),
+        new(5120, 2880), new(7680, 4320)];
     private static readonly string[] TakeoverHotkeys = ["Ctrl+Shift+Space", "Ctrl+Alt+Space", "Ctrl+Shift+F12"];
     private readonly string? _customInputMethodId;
     private bool _updatingResolution;
 
     private readonly ComboBox _route = Choice("sessionRoute", "rdp", "full");
-    private readonly ComboBox _fullRate = Choice("fullRefreshHz", HostSettings.FullRates.Select(x => x.ToString()).ToArray());
+    private readonly ComboBox _fullRate = Choice("fullRefreshHz", "Custom");
+    private readonly NumericUpDown _customFull = new() { Name = "customFullHz", Minimum = 1, Maximum = int.MaxValue, Width = 95 };
+    private static void LoadRate(ComboBox box, NumericUpDown custom, int hz)
+    {
+        foreach (int rate in HostSettings.RatePresets) box.Items.Add(rate.ToString());
+        custom.Value = hz > 0 ? hz : 60;
+        box.SelectedIndexChanged += (_, _) => custom.Visible = box.SelectedIndex == 0;
+        box.SelectedIndex = hz == 0 ? 1 : Math.Max(0, box.Items.IndexOf(hz.ToString()));
+    }
     private readonly ComboBox _capture = Choice("fullCaptureMode", HostSettings.FullModes);
     private readonly ComboBox _fullAudio = Choice("fullAudioMode", "relay", "native");
     private readonly CheckBox _keep = new() { AutoSize = true }, _recover = new() { AutoSize = true };
@@ -75,9 +86,11 @@ internal sealed class SettingsForm : Form
         _enableFlightRecorder.Checked, (int)_recorderCapacity.Value, _enableAudioTap.Checked,
         _enableOnDemandLaunch.Checked,
         EnableFrameBufferRedirection: _frameBuffer.SelectedIndex switch { 1 => true, 2 => false, _ => null },
-        GpuPreview: _gpuPreview.Checked, RdpFrameIntervalMs: HostSettings.Intervals[_interval.SelectedIndex],
+        GpuPreview: _gpuPreview.Checked,
+        RdpFrameIntervalMs: _rdpRate.Text == $"{_legacyInterval} ms" ? _legacyInterval : 0,
+        RdpRefreshHz: _rdpRate.SelectedIndex == 0 ? (int)_customRdp.Value : int.TryParse(_rdpRate.Text, out int hz) ? hz : 0,
         GpuPreviewMode: HostSettings.PreviewModes[_previewMode.SelectedIndex],
-        SessionRoute: _route.Text, FullRefreshHz: int.Parse(_fullRate.Text), FullCaptureMode: _capture.Text,
+        SessionRoute: _route.Text, FullRefreshHz: _fullRate.SelectedIndex == 0 ? (int)_customFull.Value : int.Parse(_fullRate.Text), FullCaptureMode: _capture.Text,
         FullAudioMode: _fullAudio.Text, FullKeepAudio: _keep.Checked, FullRecoverAudioOnExit: _recover.Checked);
 
     private static Label Hint() => new() { AutoSize = true, MaximumSize = new Size(580, 0), Margin = new Padding(0, 4, 0, 14) };
@@ -104,8 +117,9 @@ internal sealed class SettingsForm : Form
         _previewMode.SelectedIndex = Array.IndexOf(HostSettings.PreviewModes, settings.GpuPreviewMode);
         _previewMode.Enabled = _gpuPreview.Checked;
         _gpuPreview.CheckedChanged += (_, _) => _previewMode.Enabled = _gpuPreview.Checked;
-        foreach (int ms in HostSettings.Intervals) _interval.Items.Add($"{ms} ms");
-        _interval.SelectedIndex = Array.IndexOf(HostSettings.Intervals, settings.RdpFrameIntervalMs);
+        LoadRate(_rdpRate, _customRdp, settings.RdpRefreshHz);
+        _legacyInterval = settings.RdpFrameIntervalMs;
+        if (_legacyInterval > 0 && settings.RdpRefreshHz == 0) _rdpRate.SelectedIndex = _rdpRate.Items.Add($"{_legacyInterval} ms");
         _frameBuffer.SelectedIndex = settings.EnableFrameBufferRedirection switch { true => 1, false => 2, null => 0 };
         _inputMethodPolicy.Items.AddRange(["preserve", "plainLayout"]);
         if (settings.InputMethodPolicy is not ("preserve" or "plainLayout"))
@@ -161,13 +175,13 @@ internal sealed class SettingsForm : Form
         content.Controls.Add(languageRow);
         content.Controls.Add(_languageHint);
         _route.SelectedItem = settings.SessionRoute;
-        _fullRate.SelectedItem = settings.FullRefreshHz.ToString();
+        LoadRate(_fullRate, _customFull, settings.FullRefreshHz);
         _capture.SelectedItem = settings.FullCaptureMode;
         _fullAudio.SelectedItem = settings.FullAudioMode;
         _keep.Checked = settings.FullKeepAudio;
         _recover.Checked = settings.FullRecoverAudioOnExit;
         var routes = new FlowLayoutPanel { AutoSize = true };
-        routes.Controls.AddRange([_route, _fullRate, _capture, _fullAudio]);
+        routes.Controls.AddRange([_route, _fullRate, _customFull, _capture, _fullAudio]);
         content.Controls.AddRange([_routeLabel, routes, _keep, _recover, _fullHint]);
         content.Controls.Add(_resolutionLabel);
         FlowLayoutPanel resolutionRow = new() { AutoSize = true };
@@ -183,7 +197,7 @@ internal sealed class SettingsForm : Form
         previewRow.Controls.AddRange([_gpuPreview, _previewMode]);
         content.Controls.Add(previewRow);
         FlowLayoutPanel intervalRow = new() { AutoSize = true };
-        intervalRow.Controls.AddRange([_intervalLabel, _interval]);
+        intervalRow.Controls.AddRange([_intervalLabel, _rdpRate, _customRdp]);
         content.Controls.Add(intervalRow);
         content.Controls.Add(_previewHint);
         content.Controls.Add(_inputMethodLabel);
@@ -301,7 +315,7 @@ internal sealed class SettingsForm : Form
         string T(string zh, string en) => _language.SelectedIndex == 1 ? en : zh;
         SuspendLayout();
         Text = T("伴随桌面设置", "AlongDesk settings");
-        _routeLabel.Text = T("默认路线 / Full 刷新率 (Hz) / 捕获 / 声音", "Default route / Full rate (Hz) / Capture / Audio");
+        _routeLabel.Text = T("默认路线 / Full 刷新率（可输入 Hz）/ 捕获 / 声音", "Default route / Full refresh (select or type Hz) / Capture / Audio");
         _keep.Text = T("Full 登录后保留声音（默认静音）", "Start Full with sound (muted by default)");
         _recover.Text = T("确认注销后若持续无声，恢复主桌面声音", "Recover persistent silence after confirmed sign-out");
         _fullHint.Text = T("relay 跨会话路由可能重启音频服务。native 跳过插件。", "Relay setup can restart Windows Audio. Native skips the plugin.");
@@ -318,10 +332,11 @@ internal sealed class SettingsForm : Form
         _previewMode.Items[1] = T("DXGI · 低延迟", "DXGI · Low latency");
         _previewMode.Items[2] = T("DXGI · 同步显示", "DXGI · Synchronized");
         _previewMode.Items[3] = T("WGC · 仅查看省电", "WGC · View-only power saving");
-        _intervalLabel.Text = T("RDP 连接帧间隔", "RDP connection frame interval");
-        _interval.Items[0] = T("系统默认", "System default");
-        _previewHint.Text = T("省电模式在仅查看且无自动化时请求暂停 RDP 画面，预览可能降至约 60 FPS。非默认间隔会在连接和重连时临时修改系统设置，可能影响同时连接的其他远程会话。",
-            "Power saving requests an RDP display pause during view-only preview without automation. Preview may drop to about 60 FPS. A custom interval temporarily affects concurrent remote connections.");
+        _intervalLabel.Text = T("RDP 刷新率（可输入 Hz，重连生效）", "RDP refresh (select or type Hz, reconnect to apply)");
+        _rdpRate.Items[0] = _fullRate.Items[0] = T("自定义", "Custom");
+        _rdpRate.Items[1] = T("系统默认", "System default");
+        _previewHint.Text = T("省电模式在仅查看且无自动化时请求暂停 RDP 画面，预览可能降至约 60 FPS。自定义刷新率在连接时临时修改系统设置，可能影响同时连接的其他远程会话。",
+            "Power saving requests an RDP display pause during view-only preview without automation. Preview may drop to about 60 FPS. A custom refresh rate can temporarily affect concurrent remote connections.");
         _frameBufferHint.Text = T("下次连接时应用。系统默认保留原有连接方式。控件不支持或拒绝设置时按默认方式连接。连接后可在状态栏查看读回值。",
             "Applies on the next connection. System default leaves the control unchanged. Unsupported or rejected settings fall back to the default. Check the status bar for readback.");
         _resolutionHint.Text = T("保存后调整已就绪的桌面；未连接时用于下次连接。初始化期间请等待完成。范围：640～8192 × 480～8192。", "Save to resize a ready desktop, or use the size on the next connection. Wait for initialization to finish. Range: 640–8192 × 480–8192.");

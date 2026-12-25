@@ -1,178 +1,190 @@
 using System.Text.Json;
-using static AlongDesk.ConnectionText;
+using static AlongDesk.UiText;
 
 namespace AlongDesk;
 
 internal sealed partial class MainForm
 {
+    private readonly Panel _workspace = new() { Dock = DockStyle.Fill };
     private readonly ToolStripButton _diagnose = new();
     private readonly ToolStripMenuItem _trayDiagnose = new();
-    private FlowLayoutPanel? _diagnosticPanel;
+    private DiagnosticCenter? _diagnosticPanel;
     private CancellationTokenSource? _diagnosticRead;
     private bool _repairing;
+    private int _alertCount;
+    private object? _lastIndicators;
+    private Guid? _audioGeneration;
+    private AudioPluginStatus? _audioCheck;
+    private string _receipt = "";
 
     private void InstallDiagnostics(ContextMenuStrip menu)
     {
         _toolbar.Items.Insert(1, _diagnose);
         menu.Items.Insert(4, _trayDiagnose);
-        _diagnose.Click += async (_, _) => await ShowDiagnosticsAsync();
-        _trayDiagnose.Click += async (_, _) => { ShowViewer(); await ShowDiagnosticsAsync(); };
+        _diagnose.Click += (_, _) => OpenDiagnostics();
+        _trayDiagnose.Click += (_, _) => { ShowViewer(); OpenDiagnostics(); };
+        _workspace.Resize += (_, _) => _diagnosticPanel?.Arrange(_ready);
     }
 
     private void UpdateDiagnosticLanguage()
     {
-        _diagnose.Text = _trayDiagnose.Text = UiText.Choose("诊断与修复…", "Diagnose and repair…");
-        if (_diagnosticPanel != null) _ = ShowDiagnosticsAsync();
+        SetDiagnosticCount(_ready ? _alertCount : 0);
+        if (!_repairing && _diagnosticPanel != null) OpenDiagnostics();
+    }
+
+    private void SetDiagnosticCount(int count)
+    {
+        _alertCount = count;
+        _diagnose.Text = _trayDiagnose.Text = Choose("诊断与修复", "Diagnose and repair") + (count > 0 ? $" ({count})" : "");
+    }
+
+    private void OpenFailureDiagnostics()
+    {
+        bool Allowed() => !_exiting && !_repairing && !IsDisposed && Visible && _hostDesktopInteractive &&
+            WindowState != FormWindowState.Minimized && _viewerMode != "ghost" && _comparison == null &&
+            !ManagedTaskActive && !_promptingCredential && !_ready;
+        if (!Allowed()) return;
+        var failure = _connectionFailure;
+        BeginInvoke(() => { if (Allowed() && _connectionFailure == failure) OpenDiagnostics(); });
+    }
+
+    private void OpenDiagnostics()
+    {
+        if (_exiting || IsDisposed || _comparison != null) return;
+        ExitRelative();
+        CloseDiagnostics();
+        var panel = _diagnosticPanel = new(() => _ = ScanDiagnosticsAsync(), () => _ = ExportDiagnosticsAsync(), CloseDiagnostics);
+        _workspace.Controls.Add(panel);
+        panel.Arrange(_ready);
+        if (_repairing) panel.Feedback(Choose("正在处理…", "Working…"), true);
+        else _ = ScanDiagnosticsAsync();
     }
 
     private void CloseDiagnostics()
     {
         _diagnosticRead?.Cancel();
-        _diagnosticRead?.Dispose();
         _diagnosticRead = null;
         _diagnosticPanel?.Dispose();
         _diagnosticPanel = null;
+        _receipt = "";
     }
 
-    private async Task ShowDiagnosticsAsync(string? stage = null, int reason = 0)
-    {
-        if (_exiting || IsDisposed) return;
-        CloseDiagnostics();
-        int cycle = _connectCycle;
-        var read = _diagnosticRead = new();
-        var token = read.Token;
-        var panel = _diagnosticPanel = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill, AutoScroll = true, WrapContents = false, FlowDirection = FlowDirection.TopDown,
-            Padding = new Padding(18), BackColor = SystemColors.Window, ForeColor = SystemColors.WindowText
-        };
-        _viewport.Controls.Add(panel);
-        panel.BringToFront();
-        bool Current() => !_exiting && _diagnosticPanel == panel && cycle == _connectCycle;
-        Label Line(string message)
-        {
-            var label = new Label { Text = message, AutoSize = true, MaximumSize = new Size(Math.Max(300, panel.Width - 70), 0),
-                Margin = new Padding(4), UseMnemonic = false };
-            panel.Controls.Add(label);
-            return label;
-        }
-        Button AddButton(string text)
-        {
-            var button = new Button { Text = text, AutoSize = true, Padding = new Padding(6, 2, 6, 2) };
-            panel.Controls.Add(button);
-            return button;
-        }
+    private (int Cycle, Guid? Login, long Preview, string Route, string State, string Language) DiagnosticStamp =>
+        (_connectCycle, _sessions.Snapshot?.Generation, _previewGeneration, _sessions.Active.Route, _state, UiText.Language);
 
-        Line(stage == null ? _lastError ?? _diagnose.Text ?? "" : FailureText(stage, reason));
-        AddButton(UiText.Choose("关闭诊断", "Close diagnostics")).Click += (_, _) => CloseDiagnostics();
-        if (!_ready) AddButton(UiText.Choose("重新连接", "Reconnect")).Click += async (_, _) => await UiActionAsync(ConnectAsync);
-        var progress = Line(UiText.Choose("正在检查本机…", "Checking this PC…"));
-        ConnectionReport report;
-        try { report = await Task.Run(() => ConnectionDiagnostics.Check(Environment.ProcessId, token), token); }
+    private string DiagnosticState => _state switch
+    {
+        "ready" => Choose("已就绪", "Ready"), "error" => Choose("连接失败", "Failed"),
+        "connecting" or "initializing" => Choose("连接中", "Connecting"), _ => Choose("未连接", "Disconnected")
+    };
+
+    private ConnectionReport QuickReport(JsonElement snapshot)
+    {
+        var facts = new DiagnosticFacts(_sessions.Active.Route, UiText.Language, _full.AppliedAudioMode ?? _settings.FullAudioMode,
+            snapshot, null, null, null, null, _audioCheck) { Interactive = true };
+        return new ConnectionDiagnosis(new([], default, new(null, null, null, null, null), new(), false, false, null), facts)
+            .Build(runtimeOnly: true);
+    }
+
+    // The one-second Host tick compares cached indicators. No registry or service queries on the UI thread.
+    private object DiagnosticIndicators => new { DiagnosticStamp, _connectionFailure, _recoveryCode, _gpuError, _gpu?.Active, _gpu?.Cpu,
+        _pendingFullDisplay, _full.Display, _full.AudioRouter, _audioCheck, FrameBuffer, _refresh.State, Visible };
+
+    private void UpdateDiagnosticStatus()
+    {
+        if (_exiting || _repairing || _comparison != null) return;
+        if (!_ready && _alertCount > 0) SetDiagnosticCount(0);
+        if (Full && _ready && _sessions.Snapshot?.Generation is Guid id && _audioGeneration != id)
+        {
+            _audioGeneration = id;
+            _audioCheck = null;
+            _ = ReadAudioAsync(id);
+        }
+        if (!_ready && _diagnosticPanel == null) { _lastIndicators = null; return; }
+        var indicators = DiagnosticIndicators;
+        if (indicators.Equals(_lastIndicators)) return;
+        if (_diagnosticRead == null) _lastIndicators = indicators;
+        if (_ready)
+        {
+            var report = QuickReport(JsonSerializer.SerializeToElement(Status(), Protocol.Json));
+            SetDiagnosticCount(report.Issues.Count(i => i.Severity != "info"));
+        }
+        if (_diagnosticPanel != null && _diagnosticRead == null) _ = ScanDiagnosticsAsync();
+    }
+
+    private async Task ReadAudioAsync(Guid generation)
+    {
+        try
+        {
+            var audio = await Task.Run(() => DesktopAudioInstaller.Status(new WindowsAudioMachine(DesktopAudioInstaller.BuildDirectory)));
+            if (_sessions.Snapshot?.Generation == generation) _audioCheck = audio;
+        }
+        catch (Exception) { /* The complete scan reports unavailable audio evidence. */ }
+    }
+
+    private async Task ScanDiagnosticsAsync()
+    {
+        if (_diagnosticPanel is not { } panel || _repairing) return;
+        _diagnosticRead?.Cancel();
+        using var read = _diagnosticRead = new();
+        var token = read.Token;
+        try
+        {
+            panel.Arrange(_ready);
+            var runtime = JsonSerializer.SerializeToElement(Status(), Protocol.Json);
+            var stamp = DiagnosticStamp;
+            bool Current() => !token.IsCancellationRequested && !_exiting && _diagnosticPanel == panel && stamp == DiagnosticStamp;
+            void Show(ConnectionReport report) => panel.Render(report, DiagnosticState, action =>
+            {
+                if (_repairing || _diagnosticPanel != panel) return;
+                if (stamp != DiagnosticStamp) { _ = ScanDiagnosticsAsync(); return; }
+                _ = RunRemediationAsync(action);
+            });
+            panel.Feedback(_receipt + "  " + Choose("正在检查本机…", "Checking this PC…"));
+            Show(QuickReport(runtime));
+            var (baseline, facts) = await Task.Run(() =>
+            {
+                var data = ConnectionDiagnostics.Collect(stamp.Route, stamp.Language, runtime, token);
+                return (ConnectionDiagnostics.Check(Environment.ProcessId, token), data);
+            }, token);
+            if (!Current()) { if (!token.IsCancellationRequested) _lastIndicators = null; return; }
+            if (Full) _audioCheck = facts.Audio;
+            var fresh = JsonSerializer.SerializeToElement(Status(), Protocol.Json);
+            if (!Current()) { if (!token.IsCancellationRequested) _lastIndicators = null; return; }
+            var report = new ConnectionDiagnosis(baseline, facts with { Interactive = true, Runtime = fresh }).Build();
+            Show(report);
+            _lastIndicators = DiagnosticIndicators;
+            if (_ready) SetDiagnosticCount(QuickReport(fresh).Issues.Count(i => i.Severity != "info"));
+            panel.Feedback(_receipt.Length == 0 ? Choose("检查完成", "Check complete") : _receipt);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception)
         {
-            if (Current()) progress.Text = UiText.Choose("检查未完成，可重新打开诊断。", "Check incomplete. Reopen diagnostics to retry.");
-            return;
+            if (!token.IsCancellationRequested && !panel.IsDisposed)
+                panel.Feedback(Choose("检查未完成，请重新检查。", "Check incomplete. Try again."));
         }
-        if (!Current()) return;
-        var e = report.Evidence;
-        progress.Text = e.Diagnosis switch
+        finally
         {
-            "listener_late_suspected" => UiText.Choose("侦听器可能启动较晚，请重试连接。", "Listener may have started late. Retry the connection."),
-            "authentication_failed" => UiText.Choose("侦听器已接收连接，身份验证失败。", "Listener accepted the connection. Authentication failed."),
-            "transport_failed" => UiText.Choose("传输失败。516 不能证明密码错误。", "Transport failed. 516 does not establish a bad password."),
-            _ => UiText.Choose("没有足够的关联事件确定原因。", "Insufficient matching events to determine a cause.")
-        };
-        foreach (var item in report.Checks.OrderBy(c => c.Passed == true))
-            Line((item.Passed switch { true => UiText.Choose("通过", "Pass"), false => UiText.Choose("异常", "Review"),
-                _ => UiText.Choose("未知", "Unknown") }) + "   " + CheckName(item.Id));
+            if (_diagnosticRead == read) _diagnosticRead = null;
+        }
+    }
 
-        Line($"ForceGuest = {report.Policy.ForceGuest?.ToString() ?? "?"}    LimitBlankPasswordUse = {report.Policy.LimitBlankPasswordUse?.ToString() ?? "?"}");
-        var impact = report.Sharing;
-        var summary = Sharing(impact);
-        Line(summary);
-        if (!impact.Idle || report.Managed != false)
-            Line(UiText.Choose("共享正在使用、策略受管或状态未知，暂不修改登录策略。", "SMB is active, policy is managed or status is unknown. Policy changes are unavailable."));
-        if (report.Pending) Line(UiText.Choose("存在待恢复或执行中的策略事务。", "Policy recovery or a trial is pending."));
-        if (_ready || _state is "connecting" or "initializing") return;
-        var retest = new CheckBox { AutoSize = true, Text = UiText.Choose("修复组件后自动重连", "Reconnect after component repair") };
-        panel.Controls.Add(retest);
-        var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 310 };
-        mode.Items.AddRange([UiText.Choose("永久修改（仅复测成功后保留）", "Permanent (only after verified success)"),
-            UiText.Choose("临时修改（复测后还原）", "Temporary (restore after retest)")]);
-        mode.SelectedIndex = 0;
-        var actions = report.Checks.Select(c => c.Action).OfType<string>().ToList();
-        if ((report.Backup || report.Pending) && impact.Idle && report.Managed == false) actions.Add("restore");
-        string warning = UiText.Choose("经典模式将要求共享访问者使用本地账户凭据，原来宾访问可能中断。还原会恢复原共享和空密码策略。",
-            "Classic mode requires local credentials for shares. Guest access may stop. Restore reinstates the original sharing and blank-password policies.");
-        foreach (string action in actions)
+    private async Task ExportDiagnosticsAsync()
+    {
+        if (_repairing || _diagnosticPanel is not { } panel) return;
+        using var picker = new SaveFileDialog { Filter = "ZIP (*.zip)|*.zip", DefaultExt = "zip", AddExtension = true,
+            FileName = $"AlongDesk-{DateTime.Now:yyyyMMdd-HHmmss}.zip", OverwritePrompt = false };
+        if (picker.ShowDialog(this) != DialogResult.OK || panel.IsDisposed) return;
+        var target = JsonSerializer.SerializeToElement(new { outputPath = picker.FileName });
+        panel.Feedback(Choose("正在导出…", "Exporting…"));
+        try
         {
-            if (action == "classic")
-            {
-                if (reason == 516 || e.Reason == 516) continue;
-                if (!e.LocalLogonPassed || e.Diagnosis != "authentication_failed")
-                    Line(UiText.Choose("尚不能确认来宾映射是原因，仅在已核实兼容问题时尝试。",
-                        "Guest mapping is unconfirmed. Try this only for a known compatibility issue."));
-                Line(warning);
-                Line(UiText.Choose("未保存密码时会先询问，取消不会修改策略。", "If needed, enter your password first. Cancel to leave policies unchanged."));
-                panel.Controls.Add(mode);
-            }
-            AddButton(CheckName(action)).Click += async (_, _) =>
-            {
-                if (_repairing || !Current()) return;
-                bool classic = action == "classic";
-                bool permanent = mode.SelectedIndex == 0;
-                bool reconnect = retest.Checked && !classic && action != "restore";
-                string preview = CheckName(action);
-                if (classic || action == "restore") preview += "\n" + summary + "\n" + warning;
-                if (action == "restore" && report.RestoreTo is { } saved)
-                    preview += $"\nForceGuest → {saved.ForceGuest}    LimitBlankPasswordUse → {saved.LimitBlankPasswordUse}";
-                if (classic) preview += $"\n{mode.Text}\nForceGuest 1 → 0    LimitBlankPasswordUse {report.Policy.LimitBlankPasswordUse} → 1";
-                if (MessageBox.Show(this, preview, _diagnose.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes || !Current()) return;
-                PromptedCredential? credential = null;
-                if (classic && !_account.IsBlankPassword && !_account.HasSavedCredential)
-                {
-                    _promptingCredential = true;
-                    try { credential = SessionAuth.PromptPassword(this, _account); }
-                    finally { _promptingCredential = false; }
-                    if (!Current() || string.IsNullOrEmpty(credential?.Password)) return;
-                }
-                // Keep a first-use password inside the UI process, off the pipe and out of the journal.
-                int trialCycle = -1;
-                Task<JsonElement> ConnectTrial(CancellationToken ct) => InvokeAsync<JsonElement>(async cancellation =>
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (!Current() || _ready) throw new OperationCanceledException();
-                    await ConnectAsync(JsonSerializer.SerializeToElement(new { password = credential!.Password, prompt = false, remember = false }));
-                    trialCycle = _connectCycle;
-                    return JsonSerializer.SerializeToElement(Status(), Protocol.Json);
-                }, ct);
-                _repairing = true;
-                progress.Text = UiText.Choose("正在修复…", "Repairing…");
-                try
-                {
-                    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(115));
-                    var result = await Task.Run(() => ConnectionRepair.ApplyAsync(action, permanent ? "permanent" : "temporary",
-                        _parentSessionId, limit.Token, credential == null ? null : ConnectTrial));
-                    if (credential is { Remember: true } && result is ConnectionRepair.TrialResult { Connected: true } &&
-                        trialCycle == _connectCycle && _ready && !_systemCredentialPromptSeen)
-                    {
-                        SessionAuth.SavePassword(_account.UserSid, _account.WindowsUserName, credential.Password);
-                        _account = _account with { HasSavedCredential = true };
-                        AddEvent("auth.saved", new { });
-                    }
-                    if (!Current()) return;
-                    progress.Text = UiText.Choose("修复完成，可重新打开诊断复查。", "Repair complete. Reopen diagnostics to check again.");
-                    if (reconnect) await UiActionAsync(ConnectAsync);
-                }
-                catch (Exception error)
-                {
-                    if (Current()) progress.Text = UiText.Choose("修复未完成，请复查。", "Repair incomplete. Check again.") + $" ({Protocol.ErrorCode(error)})";
-                }
-                finally { _repairing = false; }
-            };
+            await Task.Run(() => DiagnosticBundle.Export(target, CancellationToken.None));
+            if (!panel.IsDisposed) panel.Feedback(Choose("已导出脱敏诊断包。", "Sanitized ZIP saved."));
         }
-        if (mode.Parent == null) mode.Dispose();
+        catch (Exception)
+        {
+            if (!panel.IsDisposed) panel.Feedback(Choose("导出失败，请选择可写入的新文件名。", "Export failed. Choose a new writable file name."));
+        }
     }
 }

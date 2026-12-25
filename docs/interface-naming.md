@@ -5,12 +5,15 @@
 ## Route and transport names
 
 - `host.start`, `session.connect` and `computer.open` accept `route` (`rdp` or `full`). `sessionRoute` is the preference in settings and the effective route in status. `host.capabilities.sessionRoutes` lists choices. `fullSession` reports `installed`, `supported` and `automation`. A live Full login blocks `host.quit` with `full_session_active`.
-- `fullRefreshHz`, `fullCaptureMode`, `fullAudioMode`, `fullKeepAudio` and `fullRecoverAudioOnExit` belong to `settings.set`. `display.set.refreshHz` is a runtime request. `viewer.benchmark.fps` sets a test source up to 333 FPS. Full omits RDP and eco. `viewer.get` and `viewer.set` expose `relativeMouse`.
+- `rdpRefreshHz`, `fullRefreshHz`, `fullCaptureMode`, `fullAudioMode`, `fullKeepAudio` and `fullRecoverAudioOnExit` belong to `settings.set` (`rdpFrameIntervalMs` remains supported for compatibility). `display.set.refreshHz` is a runtime request (preset or custom positive `Hz`). `viewer.benchmark.fps` sets a built-in scrolling test source. Full omits RDP and eco. `viewer.get` and `viewer.set` expose `relativeMouse`.
 - `transport` selects how to deliver input. On Full, `transport:"rdp"` returns `effectiveTransport:"sendInput"`. A login keeps its `sessionGeneration` across changes to `previewGeneration`. [Parameters and defaults](interfaces.md)
 - `session.status.fullAudioRebindRequired` describes the live WinPcmFork binding. `fullAudioStatus` reports the last exit check. `audioPlugin.status.legacyInstalled` retains the `legacy` alias.
 - Local probes are `diagnostic.check` and `audioPlugin.status`. `diagnostic.repair`, `diagnostic.restore`, `audioPlugin.reset` and `audioPlugin.uninstall` require an elevated local CLI and `confirm:true`.
 
-Applies to AlongDesk 0.9.1 (protocol `0.9`). Method and field names are designed so callers can tell which object an operation targets without redundant aliases.
+- `session.connect.fullAudioMode` overrides one login. `session.status.appliedFullAudioMode` reports the effective mode. `display.pending` distinguishes a deferred change from `modeMatched:false`.
+- Use `diagnosticCode` and `diagnosticStage` on API errors, `connectionFailure.code` and `connectionFailure.stage` on session status, and `issues[].code` plus `remediations[].id` on the diagnostic report. These identifiers are stable across languages. `recoveryCode` and `recoveryDomain` identify unfinished restoration. `diagnosticVersion` versions the report independently of the protocol.
+
+Applies to AlongDesk 1.0.0 (protocol `0.9`). Method and field names are designed so callers can tell which object an operation targets without redundant aliases.
 
 ## Core Rules
 

@@ -123,12 +123,6 @@ struct Device {
         shared->GetDesc(&desc);
         return desc;
     }
-
-    void publish(ID3D11Texture2D* frame) {
-        if (!acquire(0, 8)) return;
-        context->CopyResource(shared.get(), frame);
-        check_hresult(mutex->ReleaseSync(1));
-    }
 };
 
 #include "Pointer.h"
@@ -204,7 +198,20 @@ API SyncViewer(Viewer* view) noexcept {
     } catch (...) { return to_hresult(); }
 }
 
-API PresentNext(Viewer* view) noexcept {
+// The viewer can move between monitors without recreating its swap chain.
+// A default/unknown refresh (0 or 1) must not become a one-Hz target.
+extern "C" __declspec(dllexport) int __stdcall ViewerRefreshHz(HWND window) noexcept {
+    MONITORINFOEXW monitor{};
+    monitor.cbSize = sizeof(monitor);
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) ||
+        !EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) ||
+        mode.dmDisplayFrequency <= 1) return 0;
+    return static_cast<int>(mode.dmDisplayFrequency);
+}
+
+static HRESULT present(Viewer* view, UINT sync, LONGLONG* ready) noexcept {
     try {
         com_ptr<ID3D11Texture2D> back;
         check_hresult(view->chain->GetBuffer(0, __uuidof(ID3D11Texture2D), back.put_void()));
@@ -221,12 +228,27 @@ API PresentNext(Viewer* view) noexcept {
             check_hresult(view->device->GetDeviceRemovedReason());
             return S_FALSE;
         }
+        if (ready) {
+            LARGE_INTEGER stamp{};
+            QueryPerformanceCounter(&stamp);
+            *ready = stamp.QuadPart;
+        }
         view->context->CopySubresourceRegion(back.get(),0,0,0,0,view->shared.get(),0,&view->crop);
         if (!view->cpu) check_hresult(view->mutex->ReleaseSync(0));
         // With sync=0 newer frames may replace one another before composition.
-        check_hresult(view->chain->Present(view->sync, 0));
+        check_hresult(view->chain->Present(sync, 0));
         return S_OK;
     } catch (...) { return to_hresult(); }
+}
+
+API PresentNext(Viewer* view) noexcept {
+    return present(view, view->sync, nullptr);
+}
+
+// Keep maximum frame latency at one. SyncViewer is the explicit two-frame DXGI mode.
+API PresentWgc(Viewer* view, BOOL synchronized, LONGLONG* ready) noexcept {
+    *ready = 0;
+    return present(view, synchronized ? 1 : 0, ready);
 }
 
 API CloseViewer(Viewer* view) noexcept {
@@ -285,6 +307,17 @@ API CaptureDxgi(LPCWSTR name, LUID adapter, BOOL (__stdcall *stopped)()) noexcep
     } catch (...) { return to_hresult(); }
 }
 
+// Resize and capture errors can now occur while we own key 0. Do not signal
+// a new frame to the viewer unless the texture copy was actually submitted.
+struct PendingWrite {
+    IDXGIKeyedMutex* held{};
+    ~PendingWrite() { if (held) held->ReleaseSync(0); }
+    void publish() {
+        check_hresult(held->ReleaseSync(1));
+        held = nullptr;
+    }
+};
+
 API CaptureDesktop(LPCWSTR name, LUID adapter, BOOL mapped, UINT width, UINT height, BOOL (__stdcall *stopped)()) noexcept {
     try {
         init_apartment(apartment_type::multi_threaded);
@@ -337,6 +370,18 @@ API CaptureDesktop(LPCWSTR name, LUID adapter, BOOL mapped, UINT width, UINT hei
             }
             auto frame = pool.TryGetNextFrame();
             if (!frame) continue;
+            // Wait for the single shared slot BEFORE selecting the newest image.
+            // A slow viewer can coalesce updates without losing the last change
+            // on an idle desktop. A closed peer interrupts the wait.
+            PendingWrite write;
+            if (!cpu) {
+                while (!gpu.acquire(0, 8)) {
+                    if (stopped()) return S_OK;
+                    if (*closed) return RO_E_CLOSED;
+                    check_hresult(gpu.device->GetDeviceRemovedReason());
+                }
+                write.held = gpu.mutex.get();
+            }
             // FrameArrived notifications may coalesce while the viewer is busy.
             // Prefer the newest of the three buffered frames, even if motion stops.
             for (int i = 1; i < 3; ++i) {
@@ -349,8 +394,10 @@ API CaptureDesktop(LPCWSTR name, LUID adapter, BOOL mapped, UINT width, UINT hei
             if (current.Width != size.Width || current.Height != size.Height) return DXGI_ERROR_ACCESS_LOST;
             com_ptr<ID3D11Texture2D> tex;
             check_hresult(frame.Surface().as<SurfaceAccess>()->GetInterface(__uuidof(ID3D11Texture2D), tex.put_void()));
-            if (!cpu) gpu.publish(tex.get());
-            else {
+            if (!cpu) {
+                gpu.context->CopyResource(gpu.shared.get(),tex.get());
+                write.publish();
+            } else {
                 next = GetTickCount64()+34;
                 gpu.context->CopyResource(staging.get(),tex.get());
                 D3D11_MAPPED_SUBRESOURCE data{};

@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using System.Diagnostics.Eventing.Reader;
 using System.Net;
+using System.Text.Json;
 using System.Security.Principal;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -13,7 +14,7 @@ internal sealed record SharingImpact(bool? GuestEnabled, int? FileShares, int? S
 {
     public bool Idle => InboundSessions == 0 && OutboundConnections == 0;
 }
-internal sealed record ConnectionReport(List<ConnectionFinding> Checks, LsaValues Policy, SharingImpact Sharing,
+internal sealed partial record ConnectionReport(List<ConnectionFinding> Checks, LsaValues Policy, SharingImpact Sharing,
     ConnectionEvidence Evidence, bool Backup, bool Pending, bool? Managed, LsaValues? RestoreTo = null);
 internal sealed record ConnectionEvent(DateTime Time, int Pid, Guid Activity, string Kind, int? Reason = null);
 internal sealed record ConnectionEvidence(string Diagnosis = "incomplete_evidence", int? Reason = null,
@@ -90,6 +91,78 @@ internal static class ConnectionDiagnostics
             var keep = parts.Where(x => !x.TrimEnd('.').Equals("localhost", StringComparison.OrdinalIgnoreCase)).ToArray();
             return keep.Length == parts.Length ? line.Value : keep.Length == 1 ? "" : string.Join(" ", keep) + " ";
         });
+    }
+
+    internal static async Task<ConnectionReport> CheckAsync(JsonElement parameters, uint session, CancellationToken token)
+    {
+        parameters.Only("route", "language", "includeRuntime");
+        var route = Protocol.Route(parameters);
+        var language = parameters.Text("language") ?? "zh-CN";
+        if (language is not ("zh-CN" or "en")) throw new ArgumentException("Invalid language.");
+        JsonElement runtime = default;
+        if (parameters.Bool("includeRuntime") != false)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+            limit.CancelAfter(1500);
+            try
+            {
+                var snapshot = await new PipeClient(session).CallAsync("session.status", new { }, limit.Token);
+                if (snapshot.Text("sessionRoute") is "rdp" or "full") runtime = snapshot;
+            }
+            catch (Exception) when (!token.IsCancellationRequested) { /* Offline checks remain available. */ }
+        }
+        return await Task.Run(() =>
+        {
+            var facts = Collect(route, language, runtime, token);
+            var baseline = Check(runtime.Field("hostProcessId") is { ValueKind: JsonValueKind.Number } pid &&
+                pid.TryGetInt32(out int id) ? id : 0, token);
+            try { return new ConnectionDiagnosis(baseline, facts).Build(); }
+            catch (Exception ex) when (facts.Online && ex is ArgumentException or JsonException or InvalidOperationException or KeyNotFoundException)
+            {
+                return new ConnectionDiagnosis(baseline, facts with { Runtime = default }).Build();
+            }
+        }, token).WaitAsync(token);
+    }
+
+    internal static DiagnosticFacts Collect(string? route, string language, JsonElement runtime, CancellationToken token)
+    {
+        static T? Read<T>(Func<T> read) where T : class
+        {
+            try { return read(); }
+            catch (Exception e) when (e is not OperationCanceledException) { return null; }
+        }
+        var settings = Read(() => JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Protocol.LocalData, "AlongDesk", "settings.json"))));
+        using (settings)
+        {
+            var local = settings?.RootElement ?? default;
+            route ??= runtime.Text("sessionRoute") ?? (Read(() => local.Text("sessionRoute") ?? "") == "full" ? "full" : "rdp");
+            string mode = Read(() => runtime.Text("appliedFullAudioMode") ?? runtime.Text("fullAudioMode") ??
+                local.Text("fullAudioMode") ?? "relay") == "native" ? "native" : "relay";
+            var account = Read(SessionAuth.InspectSignInPolicy);
+            bool? backup = Probe(ConnectionPolicy.HasSignInBackup);
+            var startup = Read(StartupSuppression.Inspect);
+            token.ThrowIfCancellationRequested();
+            var full = route == "full" ? Read(() => ConnectionFullDiagnostics.Inspect(token)) : null;
+            var audio = route == "full" ? Read(() => DesktopAudioInstaller.Status(new WindowsAudioMachine(DesktopAudioInstaller.BuildDirectory))) : null;
+            return new(route, language, mode, runtime, account, backup, startup, full, audio);
+        }
+    }
+
+    internal static object Summary(CancellationToken token)
+    {
+        var facts = Collect("full", "en", default, token);
+        var full = facts.Full;
+        var audio = facts.Audio;
+        return new
+        {
+            full = new { payloadPresent = full?.PayloadPresent, exportsAvailable = full?.Support switch
+                { 0 => (bool?)true, 30 or 31 => false, _ => null }, runDirectoryTrusted = full?.DirectoryTrusted },
+            audio = new { installed = audio?.Installed, ready = audio?.Ready, legacyInstalled = audio?.LegacyInstalled,
+                enhancementsEnabled = audio?.EnhancementsEnabled, defaultMatches = audio?.DefaultMatches },
+            startup = new { pendingCount = facts.Startup?.PendingCount },
+            issueCodes = new ConnectionDiagnosis(new([], default, new(null, null, null, null, null), new(), false, false, null), facts)
+                .Build().Issues.Select(i => i.Code).ToArray()
+        };
     }
 
     internal static ConnectionReport Check(int hostPid, CancellationToken token)

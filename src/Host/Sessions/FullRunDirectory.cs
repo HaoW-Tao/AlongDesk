@@ -7,8 +7,7 @@ namespace AlongDesk;
 
 internal sealed class FullRunDirectory : IDisposable
 {
-    internal static readonly string[] Files = ["FullBroker.exe", "FullHost.dll",
-        @"Audio\WinPcmFork.dll", @"Audio\WinPcmForkSetup.exe", @"Audio\WinPcmForkEffect.dll"];
+    internal static readonly string[] Files = ConnectionFullDiagnostics.Files;
     internal static readonly string Source = FullNative.Source;
     public static bool Installed => Files.All(f => File.Exists(Path.Combine(Source, f)));
     public string Root { get; }
@@ -33,19 +32,7 @@ internal sealed class FullRunDirectory : IDisposable
         var dir = new DirectoryInfo(path);
         if (!dir.Exists) dir.Create(Permissions(sid, logs));
         RejectLink(path);
-        var actual = dir.GetAccessControl();
-        if (actual.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner ||
-            !(owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) || owner.IsWellKnown(WellKnownSidType.LocalSystemSid)))
-            throw new IOException("Untrusted Full directory owner.");
-        foreach (FileSystemAccessRule rule in actual.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-        {
-            var who = (SecurityIdentifier)rule.IdentityReference;
-            if (who.Value == "S-1-3-4" && rule.FileSystemRights == FileSystemRights.ReadPermissions) continue;
-            if (who.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) || who.IsWellKnown(WellKnownSidType.LocalSystemSid)) continue;
-            if (rule.AccessControlType != AccessControlType.Allow || !logs && (rule.FileSystemRights &
-                ~(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize)) != 0 || logs && who.Value != sid)
-                throw new IOException("Untrusted Full directory access.");
-        }
+        ConnectionFullDiagnostics.CheckAccess(dir.GetAccessControl(), sid, logs);
     }
 
     public FullRunDirectory(string worker, HostSettings settings)

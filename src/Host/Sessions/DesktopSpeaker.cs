@@ -27,8 +27,9 @@ sealed class DesktopSpeaker : IAsyncDisposable
     readonly DesktopMixer primary;
     readonly CancellationTokenSource stop=new();
     readonly Task monitor;
-    volatile int rebind = -1;
-    public bool? RebindRequired => rebind switch { -1 => null, 0 => false, _ => true };
+    private volatile AudioRouterStatus state = new(null, null, null, null);
+    public AudioRouterStatus Snapshot => state;
+    public bool? RebindRequired => state.RebindRequired;
     nint router;
     int full;
 
@@ -66,9 +67,10 @@ sealed class DesktopSpeaker : IAsyncDisposable
             {
                 if (WPF_GetStatus(router, out var status) >= 0)
                 {
-                    if (status.RebindRequired != 0 && rebind != 1) log("full.audio_rebind_required");
-                    rebind = status.RebindRequired != 0 ? 1 : 0;
+                    if (status.RebindRequired != 0 && RebindRequired != true) log("full.audio_rebind_required");
+                    lock (gate) state = new(status.ReceiverReady != 0, status.ApoConnected != 0, status.RebindRequired != 0, state.Muted);
                 }
+                else lock (gate) state = new(null, null, null, state.Muted);
                 await Task.Delay(1000, stop.Token).ConfigureAwait(false);
             }
         } catch(OperationCanceledException) { }
@@ -82,6 +84,7 @@ sealed class DesktopSpeaker : IAsyncDisposable
             if(full!=0)throw new InvalidDataException("Full 音频会话与登录不符。");
             Marshal.ThrowExceptionForHR(WPF_Attach(router,session));
             full=session;
+            state = state with { Muted = !keep };
             if(keep)Set(full,1,0);
             log($"audioAttached={session} muted={!keep}");
         }
@@ -98,7 +101,11 @@ sealed class DesktopSpeaker : IAsyncDisposable
     public void FullVolume(float gain,int mute)
     {
         lock(gate) {
-            if(router!=0 && full!=0 && ValidVolume(gain,mute))Set(full,gain,mute);
+            if(router!=0 && full!=0 && ValidVolume(gain,mute))
+            {
+                Set(full,gain,mute);
+                state = state with { Muted = mute != 0 };
+            }
         }
     }
 
@@ -110,6 +117,7 @@ sealed class DesktopSpeaker : IAsyncDisposable
         return await Task.Run(() => {
             string device=DesktopAudioInstaller.Run(root)!;
             File.WriteAllText(Path.Combine(root,"desktop-audio"),device);
+            log("audioRouter");
             return new DesktopSpeaker(root,log);
         });
     }

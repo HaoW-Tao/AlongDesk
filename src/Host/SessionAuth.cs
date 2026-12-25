@@ -1,103 +1,26 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Win32;
 
 namespace AlongDesk;
 
-internal sealed record AccountSnapshot(
-    string WindowsUserName,
-    string Domain,
-    string LocalUserName,
-    string UserSid,
-    bool IsInternetIdentity,
-    string? InternetProvider,
-    string? InternetPrincipal,
-    bool IsBlankPassword,
-    int? PasswordlessBuildVersion,
-    int LimitBlankPasswordUse,
-    bool HasSavedCredential)
-{
-    public string AccountKind => IsInternetIdentity
-        ? "microsoft"
-        : (!string.IsNullOrEmpty(Domain) && !Domain.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)
-            ? "domain"
-            : "local");
-
-    public object ToPublicStatus() => new
-    {
-        accountKind = AccountKind,
-        blankPassword = IsBlankPassword,
-        savedCredential = HasSavedCredential,
-        passwordlessRestricted = IsInternetIdentity && PasswordlessBuildVersion == 2
-    };
-}
-
 internal sealed record PromptedCredential(string Password, bool Remember);
 
-internal static class SessionAuth
+internal static partial class SessionAuth
 {
-    private const string LsaKeyPath = @"SYSTEM\CurrentControlSet\Control\Lsa";
-    private const string LimitBlankValueName = "LimitBlankPasswordUse";
-    private const string PasswordlessKeyPath = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device";
-    private const string PasswordlessValueName = "DevicePasswordLessBuildVersion";
     private const int Logon32LogonInteractive = 2;
     private const int Logon32ProviderDefault = 0;
     private const int ErrorLogonFailure = 1326;
-    private const int ErrorAccountRestriction = 1327;
-
-    public static string CredentialFilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "AlongDesk", "session-credential.dat");
 
     private sealed record StoredCredential(string Sid, string UserName, string Password);
 
     public static AccountSnapshot InspectCurrentAccount(string? credentialPath = null)
     {
-        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-        string fullName = identity.Name;
-        string sid = identity.User?.Value ?? "";
-        int slash = fullName.IndexOf('\\');
-        string domain = slash >= 0 ? fullName[..slash] : "";
-        string localUser = slash >= 0 ? fullName[(slash + 1)..] : fullName;
-
-        bool isInternet = false;
-        string? internetProvider = null;
-        string? internetPrincipal = null;
-        if (!string.IsNullOrWhiteSpace(localUser) &&
-            (string.IsNullOrEmpty(domain) || domain.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)))
-        {
-            if (NetUserGetInfo(null, localUser, 24, out IntPtr buffer) == 0 && buffer != IntPtr.Zero)
-            {
-                try
-                {
-                    UserInfo24 info = Marshal.PtrToStructure<UserInfo24>(buffer);
-                    isInternet = info.InternetIdentity;
-                    internetProvider = string.IsNullOrWhiteSpace(info.InternetProviderName) ? null : info.InternetProviderName;
-                    internetPrincipal = string.IsNullOrWhiteSpace(info.InternetPrincipalName) ? null : info.InternetPrincipalName;
-                }
-                finally
-                {
-                    NetApiBufferFree(buffer);
-                }
-            }
-        }
-
-        bool isBlank = false;
-        if (!isInternet && !string.IsNullOrWhiteSpace(localUser) &&
-            (string.IsNullOrEmpty(domain) || domain.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)))
-        {
-            isBlank = IsLocalBlankPassword(localUser);
-        }
-
-        int? passwordless = ReadLocalMachineDword(PasswordlessKeyPath, PasswordlessValueName);
-        int limitBlank = ReadLocalMachineDword(LsaKeyPath, LimitBlankValueName) ?? 1;
-
-        var preliminary = new AccountSnapshot(fullName, domain, localUser, sid, isInternet,
-            internetProvider, internetPrincipal, isBlank, passwordless, limitBlank, HasSavedCredential: false);
+        var snapshot = InspectSignInPolicy();
+        bool isBlank = snapshot.AccountKind == "local" && snapshot.LocalUserName.Length > 0 &&
+            IsLocalBlankPassword(snapshot.LocalUserName);
+        var preliminary = snapshot with { IsBlankPassword = isBlank };
         bool hasSaved = !isBlank && TryLoadPassword(preliminary, out _, credentialPath, verifyAgainstOs: false);
         return preliminary with { HasSavedCredential = hasSaved };
     }
@@ -180,17 +103,6 @@ internal static class SessionAuth
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    public static bool EnsurePasswordSignInAllowed(AccountSnapshot account)
-    {
-        if (!account.IsInternetIdentity) return false;
-        int? current = ReadLocalMachineDword(PasswordlessKeyPath, PasswordlessValueName);
-        if (current != 2) return false;
-        using RegistryKey? key = Registry.LocalMachine.OpenSubKey(PasswordlessKeyPath, writable: true);
-        if (key is null) return false;
-        key.SetValue(PasswordlessValueName, 0, RegistryValueKind.DWord);
-        return true;
-    }
-
     public static PromptedCredential? PromptPassword(IWin32Window? owner, AccountSnapshot account)
     {
         using Form dialog = new()
@@ -213,8 +125,8 @@ internal static class SessionAuth
 
         string guidance = account.IsInternetIdentity
             ? UiText.Choose(
-                $"当前账户：{accountDisplay}\n请输入该 Microsoft 账户的登录密码（不是开机 PIN 码）。\n已自动开启密码兼容，不影响平时继续用 PIN 解锁电脑。",
-                $"Account: {accountDisplay}\nEnter your Microsoft account password (not your Windows Hello PIN).\nDaily PIN sign-in on your main desktop is unaffected.")
+                $"当前账户：{accountDisplay}\n请输入该 Microsoft 账户的登录密码（不是开机 PIN 码）。\n如仅允许 Windows Hello 登录，请检查 Windows 设置中的「账户 → 登录选项」。",
+                $"Account: {accountDisplay}\nEnter your Microsoft account password (not your Windows Hello PIN).\nFor Hello-only sign-in, review Accounts → Sign-in options in Windows Settings.")
             : UiText.Choose(
                 $"当前账户：{accountDisplay}\n请输入该 Windows 账户的登录密码以启动子桌面。",
                 $"Account: {accountDisplay}\nEnter this Windows account's password to start the child desktop.");
@@ -333,7 +245,7 @@ internal static class SessionAuth
             if (token != IntPtr.Zero) CloseHandle(token);
             return true;
         }
-        return Marshal.GetLastWin32Error() == ErrorAccountRestriction;
+        return false;
     }
 
     public static bool IsAccountPasswordDefinitelyWrong(AccountSnapshot account, string password)
@@ -368,31 +280,8 @@ internal static class SessionAuth
         return false;
     }
 
-    private static int? ReadLocalMachineDword(string subKeyPath, string valueName)
-    {
-        using RegistryKey? key = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: false);
-        object? val = key?.GetValue(valueName);
-        return val is int d ? d : val is not null ? Convert.ToInt32(val) : null;
-    }
-
     private static byte[] GetEntropy(string userSid) =>
         Encoding.UTF8.GetBytes("AlongDesk.SessionAuth.v1:" + userSid);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct UserInfo24
-    {
-        [MarshalAs(UnmanagedType.Bool)] public bool InternetIdentity;
-        public uint Flags;
-        public string? InternetProviderName;
-        public string? InternetPrincipalName;
-        public IntPtr UserSid;
-    }
-
-    [DllImport("Netapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern int NetUserGetInfo(string? serverName, string userName, int level, out IntPtr bufPtr);
-
-    [DllImport("Netapi32.dll")]
-    private static extern int NetApiBufferFree(IntPtr buffer);
 
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]

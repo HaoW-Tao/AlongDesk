@@ -95,6 +95,9 @@ try {
     }
     $skill = New-Item -ItemType Directory -Path (Join-Path $stage 'skills/alongdesk') -Force
     Copy-Item -LiteralPath (Join-Path $stage 'SKILL.md') -Destination $skill.FullName
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts/install-skill.ps1') -Destination $skill.FullName
+    $skillAgents = New-Item -ItemType Directory -Path (Join-Path $skill.FullName 'agents') -Force
+    Copy-Item -LiteralPath (Join-Path $repoRoot '.agents/skills/alongdesk/agents/openai.yaml') -Destination $skillAgents.FullName
     $skillDocs = New-Item -ItemType Directory -Path (Join-Path $skill.FullName 'docs')
     foreach ($doc in Get-ChildItem -LiteralPath $stageDocs.FullName -File) {
         # The skill mirrors the references, while the guides outside docs/ stay at the package root.

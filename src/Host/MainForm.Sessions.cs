@@ -20,8 +20,9 @@ internal sealed partial class MainForm
             _state is "connecting" or "initializing" || _computers.State != null);
         CancelSetup();
         RetireControl();
-        CloseDiagnostics();
+        if (!_repairing) CloseDiagnostics();
         _lastError = null;
+        _connectionFailure = null;
         _actualWidth = _actualHeight = null;
         _ready = false;
         RefreshChild();
@@ -59,16 +60,24 @@ internal sealed partial class MainForm
         });
     }
 
-    private async Task StartFullAsync(string password, int cycle, CancellationToken token)
+    private async Task StartFullAsync(string password, int cycle, CancellationToken token, string? audioOverride)
     {
-        if (password.Length == 0) throw new ApiException("full_password_required",
-            UiText.Choose("请输入 Windows 登录密码，或切换到 RDP。", "Enter the Windows password or switch to RDP."));
         int support = FullNative.Probe();
-        if (support != 0) throw new ApiException("full_unsupported", UiText.Choose("当前桌面不支持 Full", "Full unavailable") + $" ({support})");
+        if (support != 0)
+        {
+            _connectionFailure = ConnectionFailure.Full(support, stage: "preflight");
+            throw _connectionFailure.Error("full_unsupported", UiText.Language);
+        }
         _pendingFullDisplay = false;
-        try { await _full.ConnectAsync(ManagedWorkerPath(), _settings, password, token); }
+        var settings = audioOverride == null ? _settings : _settings with { FullAudioMode = audioOverride };
+        try { await _full.ConnectAsync(ManagedWorkerPath(), settings, password, token); }
         catch
         {
+            if (cycle != _connectCycle) throw;
+            _connectionFailure = _full.LastFailure;
+            if (_full.Completion is { IsCompletedSuccessfully: true } completed &&
+                (completed.Result.Created && !completed.Result.Confirmed || completed.Result.ExitCode is >= 33 and <= 36 or 117 or 118))
+                _fullSignOutUncertain = true;
             _lastAudioStatus = _full.AudioStatus;
             if (_usingSavedCredential && _full.Completion is { IsCompletedSuccessfully: true } done && done.Result.CredentialRejected)
                 ClearCredential();
@@ -125,11 +134,16 @@ internal sealed partial class MainForm
         if (IsDisposed || _exiting || _full.Completion != lifetime) return;
         _lastAudioStatus = _full.AudioStatus;
         AddEvent("session.full_exit", new { result, audio = _lastAudioStatus });
+        bool reveal = !ManagedTaskActive; // RefreshChild releases the lost session's worker.
         _full.Finish();
         CancelSetup();
         RefreshChild();
-        if (result?.Confirmed != true)
+        _fullSignOutUncertain = result?.Confirmed != true;
+        if (result is { ExitCode: not 0 }) RecordFailure(result.Failure, reveal);
+        if (_fullSignOutUncertain)
         {
+            if (result is null or { ExitCode: 0 })
+                RecordFailure(_full.LastFailure ?? new("full", "logoff", "full_logoff_unconfirmed"), reveal);
             _lastError = UiText.Choose("未确认 Full 注销，请检查 Windows 会话。", "Full sign-out unconfirmed. Check Windows sessions.");
             SetState("error");
         }

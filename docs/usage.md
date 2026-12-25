@@ -10,19 +10,21 @@ On a focused GPU preview, use **Relative mouse** or **Ctrl+Alt+M** after the fir
 
 Smart sizing fits the whole desktop or crop without stretching. Bars ignore new presses. A drag continues to the nearest image edge and can end outside. Turn smart sizing off for 1:1 pixels. Full supports live changes in Settings. Check the status bar for the actual size and Hz. Compare previews tests three modes on Full and five on RDP.
 
-Applies to AlongDesk 0.9.1.
+Applies to AlongDesk 1.0.0.
 
 `AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full uses the shared DPAPI credential, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
 
 ## 1. Extract and Launch
 
-Extract `AlongDesk-0.9.1-win-x64.zip` into its own folder on Windows 10 or Windows 11 (x64). The Host (`AlongDesk.exe`), CLI (`alongdeskctl.exe`), Worker (`alongdesk-worker.exe`), MCP Server (`alongdesk-mcp.exe`), and bundled examples share the included .NET 10 desktop runtime under `runtime/`.
+Extract `AlongDesk-1.0.0-win-x64.zip` into its own folder on Windows 10 or Windows 11 (x64). The Host (`AlongDesk.exe`), CLI (`alongdeskctl.exe`), Worker (`alongdesk-worker.exe`), MCP Server (`alongdesk-mcp.exe`), and bundled examples share the included .NET 10 desktop runtime under `runtime/`.
 
 Right-click `AlongDesk.exe` on your main desktop and choose **Run as administrator** (or run `alongdeskctl.exe host.start` when invoking from a restricted terminal so the Host starts on `WinSta0\Default`). Opening the Host displays the management window without connecting automatically.
 
 When clicking **Connect desktop**:
 - **Passwordless local accounts** connect directly on RDP only (temporarily permitting local blank-password sign-in during session creation and restoring the policy right after).
-- **Password-protected local accounts or Microsoft Account + Windows Hello PIN** enable password sign-in compatibility on first connection (without affecting daily PIN sign-in) and prompt once for your account password. By default, the password is encrypted locally via Windows DPAPI so subsequent UI or CLI/MCP connections sign in without prompting; you can clear the saved credential anytime at the bottom of **Settings**.
+- **Local or Microsoft account with a password**. Use the Windows account password. If you choose Remember, AlongDesk stores it locally with DPAPI after successful sign-in. Clear it in **Settings**. Neither route changes the Hello-only device setting during connection. Review **Accounts → Sign-in options** or approve a reversible change in [Diagnose and repair](diagnostics.md).
+
+After a failure, check blocking issues first. After login, open the warning count to inspect display, preview and sound. The panel fills smaller windows. **Recheck** refreshes status and **Export ZIP** saves a sanitized local file. Cancelling a scan leaves a confirmed repair running. The confirmation opens on Cancel. Retry with native audio or RDP can prompt for credentials on first use. Check the optional default only if you want the verified choice saved.
 
 Settings, temporary captures, isolated app profiles, and logs live under `%LOCALAPPDATA%\AlongDesk`. If an instance is already running, restore it from the system tray rather than launching a second copy.
 
@@ -31,7 +33,7 @@ Settings, temporary captures, isolated app profiles, and logs live under `%LOCAL
 Open **Settings**:
 
 - **Language**: English or Simplified Chinese (`zh-CN`). Selecting a language previews it in the dialog; clicking **Save** applies it to the main window and tray.
-- **Resolution**: choose `1280×720`, `1600×900`, `1920×1080`, `2560×1440`, `3840×2160`, or custom dimensions, plus **Scale display to fit viewer**. Standard viewer windows automatically fit the child desktop resolution (or scale down proportionally within your monitor's working area). Saving resizes a connected desktop live when supported by Windows/display drivers, or applies on the next connection.
+- **Resolution & refresh rate**: both routes let you select common preset resolutions (from `1280×720` through `4K`, `5K`, `8K`, and ultrawide/16:10 presets) or **Custom** dimensions (`640–8192` × `480–8192`), and select a preset refresh rate (`Hz`) or **Custom** `Hz` (plus **System default** on `rdp`), along with **Scale display to fit viewer**. Standard viewer windows automatically fit the child desktop resolution (or scale down proportionally within your monitor's working area). Saving resizes a connected desktop live when supported by Windows/display drivers, or applies on the next connection (`rdp` refresh-rate changes apply on connect/reconnect).
 - **Default child-session input-method policy**: defaults to `preserve` so normal Chinese/regional IMEs work naturally; automation or games can lock a plain US layout (`plainLayout`) via Settings or `inputMethod.set`.
 - **Viewer modes & global takeover hotkey**: supports `normal` window, always-on-top `pip` (picture-in-picture), and borderless click-through `ghost` overlay (`20%–100%` opacity), plus an optional global takeover hotkey.
 - **Automation toggles**: control unrestricted Worker mode (`--allow-any-exe`), shared-memory WGC video streams (`frame.start`), per-app `profileName` sandboxes, UAC-free same-account on-demand wakeup (`enableOnDemandLaunch`, enabled by default without login auto-start), flight recording (`recorder.*`), and silent audio tap (`enableAudioTap`).
@@ -72,11 +74,13 @@ On RDP, the test leaves the connection frame interval and FBR unchanged. If ever
 
 On RDP, start with WGC. Try **DXGI · Low latency** for immediate submission or **DXGI · Synchronized** to pace presentation. A DXGI error triggers a WGC attempt, with native RDP as the final fallback.
 
+In an opaque RDP GPU viewer, standard WGC follows the refresh rate of the monitor containing the viewer when updates keep up. It switches to immediate submission for slower content or repeated stalls. This works across resolutions and follows the viewer between monitors. Synchronized presentation can add waiting time. The Host leaves display modes, RDP connection settings and application frame limits alone. See [pacing status](interfaces.md#gpu-preview-and-frame-interval).
+
 For passive monitoring, enable **View only** and choose **WGC · View-only power saving**. After the first frame the Host requests a pause in native graphics. The child app can lose focus and preview may drop to about 60 FPS. Taking over, disabling view-only, registering a Worker or stopping GPU preview requests a resume. Use normal WGC for tasks that depend on foreground focus. Hiding the viewer stops GPU capture and restores native output.
 
 Select **RDP GPU shared texture preview** and save. The Host switches after the first frame. Turning the RDP preview option off or hiding stops capture. RDP maintains the connection. The status bar shows the child display's reported Hz.
 
-To request a higher refresh rate, choose an **RDP connection frame interval**. It applies on connection and reconnection. The system default leaves the interval alone. Other selections temporarily change a machine-wide setting and may affect concurrent remote logins. Reconnecting keeps the existing desktop. Save work before ending a desktop. See [compatibility notes](rdp-child-session.md) for test options.
+To request a higher refresh rate on RDP, select a preset or custom **Refresh rate (Hz)** in Settings (leave **System default** to keep Windows untouched). Non-default choices temporarily apply machine-level connection pacing during sign-in/reattachment and restore the original values once connected, which may momentarily affect concurrent remote logins. Reconnecting keeps the existing desktop. Save work before ending a desktop. See [compatibility notes](rdp-child-session.md) for details.
 
 ## 3. Changing Audio Playback
 

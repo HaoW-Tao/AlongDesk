@@ -42,6 +42,8 @@ Full 静音时，新建且归属未明的流先静音，匹配成功立即按所
 
 ## 安装与退出
 
+`session.status.fullAudioRouter` 缓存 `receiverReady`、`apoConnected`、`rebindRequired` 和 `muted`。默认静音属于正常行为。切换耳机后请保存工作并注销，再新建路由登录。使用 `audioPlugin.status` 检查 `attached`、`registered`、`hashesMatch`、`enhancementsEnabled`。确认 `audioPlugin.reset` 或 `audioPlugin.uninstall` 时可传 `verify:true`，返回 `installed`、`verified`、`verification`。播放和录音可能暂停。单次登录可向 `session.connect` 传 `{"route":"full","fullAudioMode":"native"}`，会失去独立混音。详见[诊断](../../docs/diagnostics.zh-CN.md)。
+
 Host、Worker 和会话 0 的 Broker 使用同一构建的 `WinPcmFork.dll`。`WinPcmForkSetup.exe` 管理 `%ProgramFiles%\WinPcmFork` 下的 `WinPcmForkEffect.dll`、`state.json` 及系统注册信息。控制数据存放在共享内存中，音效空闲时原样放行。一次只运行一个路由器。
 
 1. 用 `alongdeskctl.exe audioPlugin.status` 只读检查。发现 WindowsSessionAudio 或 AlongDeskAudio 旧插件时，返回 `legacyInstalled:true`、`legacy:true` 和 `ready:false`。

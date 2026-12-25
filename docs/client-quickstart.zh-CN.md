@@ -14,7 +14,7 @@
 
 ## 1. 运行随包完整示例
 
-1. 解压 `AlongDesk-0.9.1-win-x64.zip`，以管理员身份启动 `AlongDesk.exe`，点击「连接桌面」并等待状态显示「已就绪」。
+1. 解压 `AlongDesk-1.0.0-win-x64.zip`，以管理员身份启动 `AlongDesk.exe`，点击「连接桌面」并等待状态显示「已就绪」。
 2. 在同一 Windows 账户的 PowerShell 中进入解压目录，执行：
 
 ```powershell
@@ -34,7 +34,7 @@ dotnet run --project .\examples\QuickStart -c Release -- .\src\Worker\bin\Releas
 
 ## 2. 自绘启动器与双进程示例
 
-在已就绪的 **0.9.1 Host** 子桌面且无其他客户端占用 Worker 时，可运行视觉与 RDP 扫描码模式：
+在已就绪的 **1.0.0 Host** 子桌面且无其他客户端占用 Worker 时，可运行视觉与 RDP 扫描码模式：
 
 ```powershell
 .\examples\QuickStart\AlongDesk.QuickStart.exe --visual .\alongdesk-worker.exe .\examples\DemoApp\AlongDesk.DemoApp.exe
@@ -46,6 +46,8 @@ dotnet run --project .\examples\QuickStart -c Release -- .\src\Worker\bin\Releas
 4. 在坐标提示处输入 `pause` 可测试人工接管（`worker.pause`），在查看窗口手动操作后输入 `resume` 即可恢复选窗与抓图。
 
 ## 3. 接入自己的 .NET 10 项目
+
+用 `ConnectFullAsync("native")` 或 `ConnectFullAsync("relay")` 覆盖单次 Full 登录音频，查看 `SessionStatus.AppliedFullAudioMode`、`FullAudioRouter`、`Display` 和 `ConnectionFailure`。`ApiException.DiagnosticCode` 与 `DiagnosticStage` 可为空。确认修复可用[本地 CLI](diagnostics.zh-CN.md)。
 
 目标框架设为 `net10.0-windows`（`x64`），任选源码引用或 DLL 引用：
 

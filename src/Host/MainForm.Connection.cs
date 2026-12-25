@@ -1,14 +1,55 @@
 using AxMSTSCLib;
+using System.Text.Json;
 
 namespace AlongDesk;
 
 internal sealed partial class MainForm
 {
-    private bool EnsureSignIn(AccountSnapshot account)
+    private ConnectionFailure? _connectionFailure;
+    private bool _fullSignOutUncertain;
+    private string? _recoveryCode, _recoveryDomain;
+
+    private bool ManagedTaskActive => _computers.State != null || _worker.Current != null;
+
+    private void RecordFailure(ConnectionFailure failure, bool reveal = true)
     {
-        if (!SessionAuth.EnsurePasswordSignInAllowed(account)) return false;
-        _account = account with { PasswordlessBuildVersion = 0 };
-        return true;
+        _connectionFailure = failure;
+        DiagnosticLog.Host.Write(failure.Stage, errorCode: failure.Code);
+        if (reveal) OpenFailureDiagnostics();
+    }
+
+    private void RecoveryFailed(string domain, string code)
+    {
+        _recoveryDomain = domain;
+        _recoveryCode = code;
+        _restoreError = ConnectionDiagnosis.Message(code, UiText.Language);
+        DiagnosticLog.Host.Write("recovery", errorCode: code);
+    }
+
+    private void Recovered(string? domain = null)
+    {
+        if (domain != null && domain != _recoveryDomain) return;
+        if (_connectionFailure != null && _connectionFailure.Code == _recoveryCode) _connectionFailure = null;
+        _restoreError = _recoveryCode = _recoveryDomain = null;
+    }
+
+    private async Task ConnectAsync(JsonElement? parameters)
+    {
+        try { await ConnectCoreAsync(parameters); }
+        catch (ApiException ex) when (ex.Code is "credential_required" or "full_password_required" or
+            "auth_passwordless_restricted" or "recovery_required" or "session_changed" or "full_login_failed" or "connection_failed")
+        {
+            if (ex.DiagnosticCode != null) throw;
+            var failure = new ConnectionFailure(_sessions.Active.Route, "preflight", _recoveryCode ?? ex.Code);
+            RecordFailure(failure);
+            throw failure.Error(ex.Code, UiText.Language);
+        }
+        catch (Exception ex) when (Full && ex is not (OperationCanceledException or ApiException or ArgumentException or JsonException))
+        {
+            var failure = new ConnectionFailure("full", "preflight", "full_login_failed", HResult: ex.HResult);
+            RecordFailure(failure);
+            throw failure.Error("full_login_failed", UiText.Language);
+        }
     }
 
     private bool ClearCredential()
@@ -66,6 +107,7 @@ internal sealed partial class MainForm
     {
         if (_exiting || _setup == null) return;
         bool signedOut = stage == "disconnected" && _ready && reason is 1 or 2 or 3;
+        bool reveal = !ManagedTaskActive;
         _computers.Interrupt(lost: true);
         _rdpInput.ReleaseAll();
         _viewerInput.ReleaseAll();
@@ -80,6 +122,10 @@ internal sealed partial class MainForm
         RestoreGuard();
         _lastError = signedOut ? null : ConnectionText.FailureText(stage, reason);
         SetState(signedOut ? "disconnected" : "error");
-        if (!signedOut) _ = ShowDiagnosticsAsync(stage, reason);
+        if (!signedOut)
+        {
+            if (_connectionFailure?.Code != "credential_rejected" || reason == 516)
+                RecordFailure(new("rdp", stage, reason == 516 ? "transport_failed" : "connection_failed", reason), reveal);
+        }
     }
 }

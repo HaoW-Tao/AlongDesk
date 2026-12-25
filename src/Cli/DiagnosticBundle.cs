@@ -40,7 +40,8 @@ internal static class DiagnosticBundle
             Text("environment.json", JsonSerializer.Serialize(new { schema = 1, product = "AlongDesk",
                 version = Capabilities.AssemblyVersion, protocolVersion = Protocol.Version,
                 windowsVersion = Environment.OSVersion.Version.ToString(), runtimeVersion = Environment.Version.ToString(),
-                architecture = RuntimeInformation.OSArchitecture.ToString(), checks }, Protocol.Json));
+                architecture = RuntimeInformation.OSArchitecture.ToString(), checks,
+                diagnosticVersion = 1, diagnostics = ConnectionDiagnostics.Summary(cancellation) }, Protocol.Json));
             foreach (string component in DiagnosticLog.Components)
             {
                 using StreamWriter writer = new(archive.CreateEntry("logs/" + component + ".jsonl").Open(), new UTF8Encoding(false));

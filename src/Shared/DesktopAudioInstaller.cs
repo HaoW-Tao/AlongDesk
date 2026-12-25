@@ -19,6 +19,31 @@ internal static class DesktopAudioInstaller
 
     public static object Command(string method, JsonElement p)
     {
+        try { return Execute(method, p); }
+        catch (Exception ex)
+        {
+            string code = ex is InvalidOperationException or FormatException ? "invalid_request" : Protocol.ErrorCode(ex);
+            var error = Error(code, method == "audioPlugin.status" ? "audioStatus" : "audioSetup");
+            if (code is "invalid_request" or "confirmation_required" or "access_denied")
+                throw new ApiException(code, error.Message);
+            throw error;
+        }
+    }
+
+    internal static ApiException Error(string code, string stage) => new(code, code switch
+    {
+        "enhancements_disabled" => "Enable audio enhancements on the default output.",
+        "audio_conflict" => "Conflicting audio installation.",
+        "busy" => "Close the audio router or wait for setup to complete.",
+        "access_denied" => "Administrator access required.",
+        "confirmation_required" => "Explicit confirmation required.",
+        "invalid_request" => "Invalid audio plugin parameters.",
+        _ => "Audio operation failed. Check audioPlugin.status."
+    }) { DiagnosticCode = code switch { "busy" => "audio_router_busy", "enhancements_disabled" => "audio_enhancements_disabled",
+        "audio_conflict" => "audio_plugin_conflict", _ => "audio_unavailable" }, DiagnosticStage = stage };
+
+    private static object Execute(string method, JsonElement p)
+    {
         if (method == "audioPlugin.status") return Status(new WindowsAudioMachine(BuildDirectory));
         if (!p.TryGetProperty("confirm", out var confirm) || confirm.ValueKind != JsonValueKind.True)
             throw new ApiException("confirmation_required", "Explicit confirmation required.");
@@ -28,7 +53,16 @@ internal static class DesktopAudioInstaller
         string source = p.TryGetProperty("buildDirectory", out var directory) ? Path.GetFullPath(directory.GetString()!) : BuildDirectory;
         int capacity = p.TryGetProperty("capacity", out var slots) ? slots.GetInt32() : 1024;
         if (p.TryGetProperty("ifNeeded", out var needed)) _ = needed.GetBoolean();
+        bool verify = p.TryGetProperty("verify", out var check) && check.GetBoolean();
         Run(source, capacity, uninstall);
+        if (verify)
+        {
+            var after = Status(new WindowsAudioMachine(source));
+            bool verified = after.IssueCode == null && !after.LegacyInstalled && (uninstall
+                ? !after.Installed && !after.Busy
+                : after.Ready && after.Installed && after.DefaultMatches == true && after.EnhancementsEnabled == true);
+            return new { installed = after.Installed, verified, verification = after };
+        }
         return new { installed = !uninstall };
     }
 
@@ -58,9 +92,19 @@ internal static class DesktopAudioInstaller
         bool legacy = machine.LegacyInstalled;
         // The pinned upstream state.json schema is v1. Status can fail to resolve
         // the default output, but legacy detection must still work in that case.
+        string? issue = null;
+        bool busy = current.Busy || current.Error?.StartsWith("busy:", StringComparison.Ordinal) == true;
+        if (!busy)
+        {
+            try { current.RequireSuccess(); }
+            catch (ApiException error) { issue = Error(error.Code, "audioStatus").DiagnosticCode; }
+        }
         return new(current.Installed, current.Status == "ready" && current.Ready && !legacy,
-            current.Busy || machine.LegacyBusy, current.Installed ? current.SameEndpoint : null,
-            current.EnhancementsEnabled, current.Installed ? 1 : null, legacy);
+            busy || machine.LegacyBusy, current.Installed ? current.SameEndpoint : null,
+            current.EnhancementsEnabled, current.Installed ? 1 : null, legacy)
+        {
+            Attached = current.Attached, Registered = current.Registered, HashesMatch = current.HashesMatch, IssueCode = issue
+        };
     }
 
     internal static string? Apply(IAudioMachine machine, bool uninstall)

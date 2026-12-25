@@ -146,8 +146,7 @@ API CheckFullSupport(){
 struct DisplayMode { DWORD width,height,hz; LONG x,y; DWORD orientation; };
 static int displayMode(DWORD session,DWORD width,DWORD height,DWORD hz,DisplayMode* mode,bool wait){
     if(!mode||!session||selfSession()!=session||session==WTSGetActiveConsoleSessionId())return 132;
-    if(width<640||width>8192||height<480||height>8192||
-        !(hz==60||hz==120||hz==144||hz==240||hz==333))return 133;
+    if(width<640||width>8192||height<480||height>8192||!hz)return 133;
     for(int i=0;i<(wait?150:1);++i){
         auto desk=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
         WCHAR name[64]{};DWORD need=0;
@@ -238,7 +237,8 @@ static bool validRun(PCWSTR dir){
        wcsspn(dir+prefix.size(),L"0123456789abcdef")!=32)return false;
     return protectedPath(root)&&protectedPath(runs)&&protectedPath(dir)&&protectedPath(wstring(dir)+L"\\FullBroker.exe");
 }
-API RunDesktopInDirectory(PendingLogin* prepared,PCWSTR runDirectory){
+API RunDesktopInDirectoryEx(PendingLogin* prepared,PCWSTR runDirectory,DWORD* serviceError){
+    *serviceError=0;
     unique_ptr<PendingLogin> login(prepared);
     if(!login||selfSession()!=WTSGetActiveConsoleSessionId())return 60;
     if(!validRun(runDirectory))return 70;
@@ -246,32 +246,39 @@ API RunDesktopInDirectory(PendingLogin* prepared,PCWSTR runDirectory){
     auto image=dir+L"FullBroker.exe";
     if(GetFileAttributesW(image.c_str())==INVALID_FILE_ATTRIBUTES)return 70;
     auto scm=OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CREATE_SERVICE);
-    if(!scm)return 69;
+    if(!scm){*serviceError=GetLastError();return 69;}
     auto svc=CreateServiceW(scm,brokerName,brokerName,SERVICE_START|SERVICE_QUERY_STATUS|DELETE,
         SERVICE_WIN32_OWN_PROCESS,SERVICE_DEMAND_START,SERVICE_ERROR_NORMAL,
         (L"\""+image+L"\" --broker").c_str(),nullptr,nullptr,nullptr,nullptr,nullptr);
+    if(!svc)*serviceError=GetLastError();
     CloseServiceHandle(scm);
     if(!svc)return 69;
     PCWSTR args[]={login->nonce};
     BOOL started=StartServiceW(svc,1,args);
+    if(!started)*serviceError=GetLastError();
     BOOL marked=DeleteService(svc);
     HANDLE serviceProcess=nullptr;
     int rc=started?117:116;
     while(started){
         SERVICE_STATUS_PROCESS state{};DWORD bytes=0;
-        if(!QueryServiceStatusEx(svc,SC_STATUS_PROCESS_INFO,reinterpret_cast<BYTE*>(&state),sizeof(state),&bytes))break;
+        if(!QueryServiceStatusEx(svc,SC_STATUS_PROCESS_INFO,reinterpret_cast<BYTE*>(&state),sizeof(state),&bytes)){*serviceError=GetLastError();break;}
         if(!serviceProcess && state.dwProcessId)serviceProcess=OpenProcess(SYNCHRONIZE,FALSE,state.dwProcessId);
         if(state.dwCurrentState==SERVICE_STOPPED){
+            if(state.dwWin32ExitCode!=ERROR_SERVICE_SPECIFIC_ERROR)*serviceError=state.dwWin32ExitCode;
             rc=state.dwWin32ExitCode==ERROR_SERVICE_SPECIFIC_ERROR?static_cast<int>(state.dwServiceSpecificExitCode):
                 state.dwWin32ExitCode==ERROR_SUCCESS?0:118;
             break;
         }
         Sleep(200);
     }
-    if(!marked&&!DeleteService(svc)&&!rc)rc=119;
+    if(!marked&&!DeleteService(svc)&&!rc){*serviceError=GetLastError();rc=119;}
     if(serviceProcess){WaitForSingleObject(serviceProcess,INFINITE);CloseHandle(serviceProcess);}
     CloseServiceHandle(svc);
     return rc;
+}
+API RunDesktopInDirectory(PendingLogin* prepared,PCWSTR runDirectory){
+    DWORD ignored=0;
+    return RunDesktopInDirectoryEx(prepared,runDirectory,&ignored);
 }
 #else
 #include "../../third_party/WinPcmFork/include/winpcmfork.h"
@@ -305,12 +312,23 @@ static struct Result {
     bool created=false,signedOut=false;
     DWORD id=0,error=0;
     LONGLONG time=0;
+    const char* stage=nullptr;
+    HRESULT hr=S_OK;
+    int seat=-1;
+    int fail(int code,const char* where,HRESULT detail=S_OK){
+        if(!stage){stage=where;hr=detail;}
+        return code;
+    }
     void publish(int code) const {
         auto file=directory()+L"broker.json";
         auto tmp=file+L".tmp";
         ofstream out(tmp.c_str());
         out<<boolalpha<<"{\"created\":"<<created<<",\"sessionId\":"<<id<<",\"logonTime\":"<<time
-            <<",\"win32Error\":"<<error<<",\"signedOut\":"<<signedOut<<",\"exitCode\":"<<code<<"}";
+            <<",\"win32Error\":"<<error<<",\"signedOut\":"<<signedOut<<",\"exitCode\":"<<code;
+        if(stage)out<<",\"stage\":\""<<stage<<"\"";
+        if(FAILED(hr))out<<",\"hResult\":"<<hr;
+        if(seat>=0)out<<",\"seatExitCode\":"<<seat;
+        out<<"}";
         out.close();
         if(out)MoveFileExW(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
     }
@@ -328,11 +346,15 @@ static int launchSeat(DWORD id){
         !exe.ends_with(L"\\alongdesk-worker.exe"))return 91;
     auto command=L"\""+exe+L"\" --full-seat "+to_wstring(id)+L" \""+dir.substr(0,dir.size()-1)+L"\"";
     HANDLE token=nullptr;
-    if(!WTSQueryUserToken(id,&token))return 92;
+    if(!WTSQueryUserToken(id,&token)){outcome.error=GetLastError();return 92;}
     DWORD check=0,bytes=0;
     LPVOID env=nullptr;
-    if(!GetTokenInformation(token,TokenSessionId,&check,sizeof(check),&bytes)||check!=id||
-       !CreateEnvironmentBlock(&env,token,FALSE)){CloseHandle(token);return 93;}
+    BOOL queried=GetTokenInformation(token,TokenSessionId,&check,sizeof(check),&bytes);
+    if(!queried||check!=id||!CreateEnvironmentBlock(&env,token,FALSE)){
+        outcome.error=queried&&check!=id?ERROR_INVALID_DATA:GetLastError();
+        CloseHandle(token);
+        return 93;
+    }
     WCHAR desktop[]=L"WinSta0\\Default";
     STARTUPINFOW startup{};startup.cb=sizeof(startup);startup.lpDesktop=desktop;
     PROCESS_INFORMATION proc{};
@@ -349,12 +371,16 @@ static int launchSeat(DWORD id){
         recorded=fclose(peer)==0 && count>0;
     }
     if(!recorded||ResumeThread(proc.hThread)==MAXDWORD){
+        outcome.error=recorded?GetLastError():ERROR_WRITE_FAULT;
         printf("seatMetadataFailed=1\n");
         TerminateProcess(proc.hProcess,95);
     }
     CloseHandle(proc.hThread);
     DWORD result=95;
-    if(WaitForSingleObject(proc.hProcess,INFINITE)==WAIT_OBJECT_0)GetExitCodeProcess(proc.hProcess,&result);
+    if(WaitForSingleObject(proc.hProcess,INFINITE)!=WAIT_OBJECT_0 || !GetExitCodeProcess(proc.hProcess,&result)){
+        if(!outcome.error)outcome.error=GetLastError();
+        result=95;
+    }
     CloseHandle(proc.hProcess);
     printf("inputWorkerResult=%lu\n",result);
     return result<=255?static_cast<int>(result):95;
@@ -362,23 +388,23 @@ static int launchSeat(DWORD id){
 
 static int run(PCWSTR nonce){
     full::Api api;
-    if(int rc=api.status())return rc;
+    if(int rc=api.status())return outcome.fail(rc,"preflight");
     const auto console=WTSGetActiveConsoleSessionId();
     vector<DWORD> before,now;
-    if(!console||console==MAXDWORD||!snapshot("before",before)||!contains(before,console))return 44;
+    if(!console||console==MAXDWORD||!snapshot("before",before)||!contains(before,console))return outcome.fail(44,"broker");
     unique_ptr<WPF_Receiver,decltype(&WPF_StopReceiver)> receiver(nullptr,WPF_StopReceiver);
     auto dir=directory();
     if(GetFileAttributesW((dir+L"desktop-audio").c_str())!=INVALID_FILE_ATTRIBUTES){
         wstring device;
-        if(!getline(wifstream((dir+L"desktop-audio").c_str()),device) || device.empty())return 130;
+        if(!getline(wifstream((dir+L"desktop-audio").c_str()),device) || device.empty())return outcome.fail(130,"audioDescriptor");
         WPF_Receiver* stream=nullptr;
         auto hr=WPF_StartReceiver(device.c_str(),5000,&stream);
         printf("audioReceiver=0x%08lx\n",hr);
-        if(FAILED(hr))return 130;
+        if(FAILED(hr))return outcome.fail(130,"audioReceiver",hr);
         receiver.reset(stream);
     }
     console_login::Request request;
-    if(!request.read(nonce,console))return 39;
+    if(!request.read(nonce,console))return outcome.fail(39,"broker");
     full::Params p{};
     p.Size=full::v1;
     p.Kind=full::WTSHeadlessSessionKindFull;
@@ -386,7 +412,7 @@ static int run(PCWSTR nonce){
     p.LogonTimeoutMs=30000;
     p.cbAuthIdentity=request.size;
     p.pAuthIdentity=reinterpret_cast<SEC_WINNT_AUTH_IDENTITY_EX2*>(request.storage);
-    if(console!=WTSGetActiveConsoleSessionId())return 38;
+    if(console!=WTSGetActiveConsoleSessionId())return outcome.fail(38,"sessionCreate");
     LONG sid=-1;
     SetLastError(0);
     BOOL ok=api.create(&p,&sid);
@@ -394,36 +420,38 @@ static int run(PCWSTR nonce){
     request.reset();
     printf("create=%d error=%lu id=%ld\n",ok,error,sid);
     outcome.error=error;
-    if(!ok)return 32;
+    if(!ok)return outcome.fail(32,"sessionCreate");
     outcome.created=true;
     const auto id=static_cast<DWORD>(sid);
-    if(sid<=0||id==console||contains(before,id)||id==WTSGetActiveConsoleSessionId())return 33;
+    if(sid<=0||id==console||contains(before,id)||id==WTSGetActiveConsoleSessionId())return outcome.fail(33,"sessionCreate");
     // Publish only the verified new login, before waiting for the display and seat.
     if(receiver)ofstream((dir+L"full.id").c_str())<<id;
     outcome.id=id;
     for(int i=0;i<100 && !(outcome.time=logonTime(id));++i)Sleep(100);
     const auto createdAt=outcome.time;
-    if(!createdAt)return 34;
+    if(!createdAt)return outcome.fail(34,"sessionIdentity");
     outcome.publish(-1);
     int worker=96;
     if(snapshot("created",now)&&contains(now,id)&&console==WTSGetActiveConsoleSessionId()&&logonTime(id)==createdAt)
         worker=launchSeat(id);
-    if(!snapshot("exit",now))return 35;
+    outcome.seat=worker;
+    if(worker)outcome.fail(worker,worker>=131&&worker<=133?"display":worker>=91&&worker<=96?"seatLaunch":"seat");
+    if(!snapshot("exit",now))return outcome.fail(35,"cleanup");
     if(!contains(now,id)){outcome.signedOut=true;printf("signedOut=1\n");return worker;}
-    if(id==WTSGetActiveConsoleSessionId())return 34;
+    if(id==WTSGetActiveConsoleSessionId())return outcome.fail(34,"sessionIdentity");
     if(logonTime(id)!=createdAt){
         printf("logonTimeMismatch=1\n");
-        return 34;
+        return outcome.fail(34,"sessionIdentity");
     }
     BOOL closed=api.stop(sid);
-    if(!closed)outcome.error=GetLastError();
+    if(!closed && !outcome.stage)outcome.error=GetLastError();
     printf("stop=%d error=%lu\n",closed,closed?0:GetLastError());
     for(int i=0;i<40;i++){
         Sleep(500);
-        if(!snapshot("cleanup",now))return 35;
+        if(!snapshot("cleanup",now))return outcome.fail(35,"cleanup");
         if(!contains(now,id)){outcome.signedOut=true;printf("signedOut=1\n");return worker;}
     }
-    return 36;
+    return outcome.fail(36,"logoff");
 }
 static DWORD WINAPI brokerControl(DWORD control,DWORD,LPVOID,LPVOID) {
     return control==SERVICE_CONTROL_INTERROGATE?NO_ERROR:ERROR_CALL_NOT_IMPLEMENTED;
@@ -434,7 +462,7 @@ static DWORD tryServiceCall(PCWSTR nonce){
     if(_wfreopen_s(&log,(directory()+L"broker.log").c_str(),L"wx",stdout)||!log)return 43;
     setvbuf(stdout,nullptr,_IONBF,0);
     auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-    int result=FAILED(com)?130:run(nonce);
+    int result=FAILED(com)?outcome.fail(130,"comInitialize",com):run(nonce);
     outcome.publish(result);
     if(SUCCEEDED(com))CoUninitialize();
     printf("serviceResult=%d\n",result);

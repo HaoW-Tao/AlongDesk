@@ -9,7 +9,7 @@
 | 根目录 | Host、CLI、Worker、MCP、两条路线共用的 `AlongDesk.Preview.dll`、`AlongDesk-环境诊断与修复.cmd` 及声明 |
 | `runtime/` 和 `sdk/` | 分别存放共享 .NET 10 桌面运行时和公共 .NET 客户端 |
 | `HeadlessSession/` | 兼容启动器、`out/FullBroker.exe`、`out/FullHost.dll`、`out/Audio/` 和 `licenses/WinPcmFork-MIT.txt` |
-| `docs/`、`skills/alongdesk/` 和 `examples/` | 双语参考文档、Skill 镜像与客户端示例 |
+| `docs/`、`skills/alongdesk/` 和 `examples/` | 双语参考文档、Skill 镜像（含 `agents/openai.yaml` 与 `install-skill.ps1`）及客户端示例 |
 
 从源码仓库运行 `python tests/Check-Docs.py`。打包后分别追加舞台目录和 ZIP 解压目录作为参数复查。在两处分别运行 `pwsh -File tests/Check-Package.ps1 -Package <目录>`。导出探针不会登录。核对 `computer.describe`、`system.inspect`、`diagnostic.check`、`audioPlugin.status` 和 MCP `tools/list`（agent 6 个，all 27 个）。
 
@@ -29,7 +29,7 @@ dotnet build .\AlongDesk.sln -c Release
 .\scripts\package.ps1 -OutputDirectory .\artifacts\run-a
 ```
 
-`scripts/package.ps1` 会发布 Host、CLI、Worker 与 MCP Server、`sdk/AlongDesk.Client.dll`、可运行示例与源码、[SKILL.md](../SKILL.md)（同步复制至 `skills/alongdesk/`）、许可文件及随包文档，生成 `AlongDesk-0.9.1-win-x64.zip` 并保留临时 `stage-*` 目录供核查。包内所有可执行文件共享 `runtime/` 目录下的私有 .NET 10 桌面运行时。
+`scripts/package.ps1` 会发布 Host、CLI、Worker 与 MCP Server、`sdk/AlongDesk.Client.dll`、可运行示例与源码、[SKILL.md](../SKILL.md)（同步复制至 `skills/alongdesk/`）、许可文件及随包文档，生成 `AlongDesk-1.0.0-win-x64.zip` 并保留临时 `stage-*` 目录供核查。包内所有可执行文件共享 `runtime/` 目录下的私有 .NET 10 桌面运行时。
 
 ## 校验与可重现构建
 
@@ -46,7 +46,7 @@ CI 递归检出子模块。`tests/Check-Package.ps1` 核对原生导出、MIT �
 
 实机子会话测试仅在已连接子桌面的本地交互机器上按需手动执行：
 
-- `dotnet run --project tests/Live -c Release -- --run`（将发行包解压至 `dist/AlongDesk-0.9.1` 后附加 `--dist` 可测试打包二进制）。
+- `dotnet run --project tests/Live -c Release -- --run`（将发行包解压至 `dist/AlongDesk-1.0.0` 后附加 `--dist` 可测试打包二进制）。
 - `dotnet run --project tests/InputLive -c Release -- --run` 配合 `tests/InteractionProbe` 验证跨调用持键、重复按键、鼠标轨迹、拖拽以及 `sendInput` / `rdp` 双输入通道。
 - `.\tests\Live\ComputerUse.ps1 -Package <解压路径> -Run` 使用独立 CLI 进程对随包示例应用验证托管 `computer.*` 全链路。
 

@@ -8,6 +8,10 @@ Use a trusted installation directory for the Host, Worker and shared `runtime/`.
 
 `diagnostic.check` and `audioPlugin.status` are local read-only operations. Review changes before using an elevated CLI with `confirm:true` or approving a repair in `AlongDesk-环境诊断与修复.cmd`. RDP blank-password leases and Classic trials use a machine mutex, `HKLM\SOFTWARE\AlongDesk\ConnectionRecovery` and a `--watch-policy` process. Rollback checks for external changes. A successful permanent Classic change persists until explicitly restored. Full requires a Windows password and uses no blank-password lease. Audio plugin changes may interrupt recording or playback. See [diagnostics](docs/diagnostics.md) and [release layout](docs/release.md).
 
+Neither route silently changes `DevicePasswordLessBuildVersion`. On a Hello-only Microsoft account device, review **Accounts → Sign-in options**. An approved local `diagnostic.repair` with `action:"passwordless"` records the original DWORD 2 in `HKLM\SOFTWARE\AlongDesk\ConnectionRecovery` before writing and verifying 0. This permits Microsoft account password sign-in on this PC and keeps console PIN unlock available. Restore only this setting with `diagnostic.restore` and `{"action":"passwordless","confirm":true}`. A conflicting value stops restoration. Omitting `action` targets Classic policy instead.
+
+Diagnostic checks never test passwords or decrypt saved secrets. Runtime evidence comes from an existing same-session Host. A retry requires an idle desktop and may create a real login. `startupRestore` leaves live or unverifiable owners and external edits alone. Never send a credential through a diagnostic command.
+
 AlongDesk is a local Windows session and automation runtime, **not a security sandbox**.
 
 ## Optional session features

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](rdp-child-session.zh-CN.md) · [README](../README.md) · [Controls and status](interfaces.md#rdp-frame-buffer-redirection) · [Earlier experiments](rdp-evidence.md)
 
-Live measurements below are from the RDP build before integration. The 0.9.1 offline checks do not remeasure performance.
+Live measurements below are from the RDP build before integration. The 1.0.0 offline checks do not remeasure performance.
 
 ## Usage
 
@@ -10,7 +10,7 @@ This build keeps the native RDP ActiveX viewer, Child Sessions, manual interacti
 
 - **Frame buffer redirection (FBR)** offers System default, On and Off for the next connection. System default leaves the optional property untouched. A failed write triggers a fresh control before login. Unknown or mismatched readback after login keeps the connection open and displays a warning.
 - **GPU shared texture preview** supports normal, PiP and ghost windows, crop and 1:1 sizing. Hiding stops capture. The RDP viewer stays in place until the first GPU frame. Capture failures return to RDP and expose a code in `preview.fallback`.
-- **RDP connection frame interval** leaves Windows unchanged by default. Selecting 15, 8, 4 or 3 ms temporarily sets `DWMFRAMEINTERVAL` under WinStations when connecting or reconnecting. Other simultaneous remote connections may be affected. The Host restores the original DWORD or removes a previously absent value on readiness, failure, disconnect or timeout. A 20-second timer, recovery helper and startup journal cover interrupted operations. Reattaching preserves apps without signing out. Actual refresh rates vary.
+- **RDP refresh rate & connection frame interval** leaves Windows unchanged by default. Selecting a preset or custom refresh rate in `Hz` (`rdpRefreshHz`, or legacy `rdpFrameIntervalMs`) temporarily sets `DisplayRefreshRate` and `DWMFRAMEINTERVAL` (`max(1, 1000 / hz)` ms) under WinStations when connecting or reconnecting. Other simultaneous remote connections may be affected. The Host restores the original DWORDs or removes previously absent values on readiness, failure, disconnect or timeout. A 20-second timer, recovery helper and startup journal cover interrupted operations. Reattaching preserves apps without signing out. Actual refresh rates vary by hardware and OS scheduling.
 
 Use `AlongDesk.exe --portable` for separate preferences in `%LOCALAPPDATA%\AlongDesk\rdp-lab.json` without installation or on-demand task registration. Builds still share account credentials, a single-instance lock and a pipe. Verify the active Host first.
 
@@ -23,6 +23,10 @@ Before a new login, the Host records eligible Run, Run32 and Startup folder entr
 Keep the session connected until automatic restoration about 90 seconds after readiness. Avoid calling `startup.restore` at ready. Check `appliedStartupPolicy`, `startupSettling`, `startupRestoreDue` and `recoveryError`. Only matching temporary markers are restored to their previous value or absence. Disconnect, logoff and exit can restore entries early.
 
 ## Implementation
+
+Standard WGC in an opaque RDP GPU viewer checks the monitor under the viewer once a second. The child's reported refresh seeds the initial choice. Every half second the Host compares successful submissions with the monitor rate. It follows refresh at 97% or above and switches to immediate submission below 85%. The gap prevents frequent switches due to jitter. If at least a fifth of submissions take over 1.5 refresh periods, the Host backs off for four sampling windows. The timed interval starts after acquiring the texture and ends when Present returns. It includes CPU-side waiting and excludes the wait for the child.
+
+The shared GPU WGC producer waits for the single texture to be available before draining buffered updates to the newest frame. A size change rebuilds the preview and resets its measurements. There is no resolution table or fixed sampling target. A display mode does not guarantee an application will provide that many distinct frames. The historical measurements below predate adaptive pacing.
 
 `native/Preview.cpp` captures the entire RDP child desktop. WGC keeps the newest frame when updates accumulate. DXGI duplicates the primary output and composites separate pointers on the GPU, uploading shape changes only. Low latency submits immediately. Synchronized mode uses three buffers, a sync interval of 1 and a two-frame queue limit. DXGI failures trigger a WGC attempt before returning to RDP. See [controls and fallback](interfaces.md#rdp-frame-buffer-redirection).
 

@@ -6,7 +6,7 @@
 
 点击、拖拽、按住和释放的 `button` 取值均为 `left/right/middle/x1/x2`。使用 `transport:"rdp"` 时，侧键、横滚轮与相对移动由 RDP 子桌面的 Worker 或 Full 的认证 Seat 执行，结果含 `effectiveTransport:"sendInput"`。同一手势保持原请求通道。人工相对鼠标捕获另见[查看器设置](usage.zh-CN.md)。
 
-适用 AlongDesk 0.9.1（协议 `0.9`）。调用前请确认子桌面已就绪（`ready`）且宿主运行在交互 `WinSta0\Default` 桌面上，随后启动 Worker 并选择目标窗口。指针坐标以最近一次 `window.capture` 返回的 PNG 像素为准。
+适用 AlongDesk 1.0.0（协议 `0.9`）。调用前请确认子桌面已就绪（`ready`）且宿主运行在交互 `WinSta0\Default` 桌面上，随后启动 Worker 并选择目标窗口。指针坐标以最近一次 `window.capture` 返回的 PNG 像素为准。
 
 Full 的兼容传输 `rdp` 由 Seat 执行扫描码、绝对移动、鼠标按键和纵向滚轮。`input.forward` 返回 `transport`、`effectiveTransport`、`sessionRoute`、`inputReleased`。每批 `receipt` 包含 `sequence`、`executed`、`heldKeys`、`heldButtons`、`errorCode`、`inputReleased`。部分执行或回执缺失时，重试前先检查现状。预览失焦只释放人工按键。暂停或停止 Worker 只释放自动化按键。Windows 输入完整性限制仍然适用。
 

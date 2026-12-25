@@ -6,7 +6,7 @@ Choose `route` in `host.start`, `session.connect` or `computer.open`. The GPU vi
 
 `button` supports `left/right/middle/x1/x2` for click, drag, down and up. With `transport:"rdp"`, side buttons, horizontal wheel and relative movement use the local Worker on RDP or the authenticated Seat on Full. The result exposes `effectiveTransport:"sendInput"`. Keep the same requested transport through a gesture. Manual relative capture is a separate [viewer setting](usage.md).
 
-Applies to AlongDesk 0.9.1 (protocol `0.9`). Ensure the child desktop is `ready` (with the Host running on the interactive `WinSta0\Default` desktop) before starting a Worker and selecting a target window. Pointer coordinates use pixels from the latest `window.capture` PNG.
+Applies to AlongDesk 1.0.0 (protocol `0.9`). Ensure the child desktop is `ready` (with the Host running on the interactive `WinSta0\Default` desktop) before starting a Worker and selecting a target window. Pointer coordinates use pixels from the latest `window.capture` PNG.
 
 On Full, the compatibility transport `rdp` forwards scan codes, absolute moves, buttons and vertical wheel events to Seat. `input.forward` reports `transport`, `effectiveTransport`, `sessionRoute` and `inputReleased`. Each `receipt` contains `sequence`, `executed`, `heldKeys`, `heldButtons`, `errorCode` and `inputReleased`. A partial or missing receipt requires checking the current state before retrying. Losing viewer focus releases only manual holds. Pausing or stopping the Worker releases only its holds. Windows input integrity restrictions still apply.
 

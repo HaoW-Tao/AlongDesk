@@ -35,6 +35,7 @@ public sealed class AlongDeskClient : IAsyncDisposable
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(TimeSpan.FromSeconds(method switch
         {
+            "session.connect" => 185,
             "process.wait" => 100,
             "process.launch" => Protocol.LaunchRpcTimeoutSeconds,
             _ => 30
@@ -47,6 +48,9 @@ public sealed class AlongDeskClient : IAsyncDisposable
 
     public async Task<SessionStatus> ConnectAsync(string? route = null, CancellationToken cancellationToken = default) =>
         Decode<SessionStatus>(await CallHostAsync("session.connect", new { route }, cancellationToken).ConfigureAwait(false));
+
+    public async Task<SessionStatus> ConnectFullAsync(string fullAudioMode, CancellationToken cancellationToken = default) =>
+        Decode<SessionStatus>(await CallHostAsync("session.connect", new { route = "full", fullAudioMode }, cancellationToken).ConfigureAwait(false));
 
     public async Task<SessionStatus> StartHostAsync(string? route = null, bool connect = false, bool waitReady = false,
         CancellationToken cancellationToken = default)

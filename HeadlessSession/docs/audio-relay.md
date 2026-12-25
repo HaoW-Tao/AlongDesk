@@ -42,6 +42,8 @@ When Full is muted, the effect silences newly opened, unidentified streams until
 
 ## Installation and cleanup
 
+`session.status.fullAudioRouter` caches `receiverReady`, `apoConnected`, `rebindRequired` and `muted`. A muted start is expected. If headphones change, save work and sign out before starting a fresh relay login. Use `audioPlugin.status` to check `attached`, `registered`, `hashesMatch` and `enhancementsEnabled`. An approved `audioPlugin.reset` or `audioPlugin.uninstall` accepts `verify:true` and returns `installed`, `verified` and `verification`. Playback and recording may pause. For one login, `session.connect` accepts `{"route":"full","fullAudioMode":"native"}`. This skips independent mixing. See [diagnostics](../../docs/diagnostics.md).
+
 The Host, Worker and Session 0 broker use the same `WinPcmFork.dll` build. `WinPcmForkSetup.exe` manages `WinPcmForkEffect.dll`, registration and `state.json` under `%ProgramFiles%\WinPcmFork`. Control data lives in shared memory. The effect passes audio through when idle. Run one router at a time.
 
 1. Check `alongdeskctl.exe audioPlugin.status`. Finding either WindowsSessionAudio or AlongDeskAudio sets `legacyInstalled:true`, `legacy:true` and `ready:false`.

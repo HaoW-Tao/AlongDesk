@@ -8,11 +8,15 @@ internal sealed record AudioPluginStatus(bool Installed, bool Ready, bool Busy, 
     bool? EnhancementsEnabled, int? Version, bool Legacy)
 {
     public bool LegacyInstalled => Legacy;
+    public bool? Attached { get; init; }
+    public bool? Registered { get; init; }
+    public bool? HashesMatch { get; init; }
+    public string? IssueCode { get; init; }
 }
 
 internal sealed record AudioSetupResult(string Status, string? Device = null, bool Installed = false,
     bool Ready = false, bool Busy = false, bool? SameEndpoint = null, bool? EnhancementsEnabled = null,
-    string? Error = null)
+    string? Error = null, bool? Attached = null, bool? Registered = null, bool? HashesMatch = null)
 {
     internal static AudioSetupResult Parse(int exitCode, string json)
     {
@@ -31,7 +35,7 @@ internal sealed record AudioSetupResult(string Status, string? Device = null, bo
         if (Error?.Contains("enhancements_disabled", StringComparison.Ordinal) == true)
             throw new ApiException("enhancements_disabled", "Enable audio enhancements on the default output.");
         if (Status == "error" || Error != null)
-            throw new ApiException("audio_unavailable", Error ?? "Audio endpoint or APO setup unavailable.");
+            throw new ApiException("audio_unavailable", "Audio endpoint or APO setup unavailable.");
     }
 }
 

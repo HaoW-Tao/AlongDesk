@@ -8,7 +8,11 @@ namespace AlongDesk;
 
 internal sealed record BrokerResult(bool Created, uint SessionId, long LogonTime, int Win32Error, bool SignedOut, int ExitCode)
 {
-    internal bool CredentialRejected => ExitCode == 32 && Win32Error is 1326 or 1315;
+    public string? Stage { get; init; }
+    public int? HResult { get; init; }
+    public int? SeatExitCode { get; init; }
+    internal bool CredentialRejected => ExitCode == 32 && Win32Error == 1326;
+    internal ConnectionFailure Failure => ConnectionFailure.Full(ExitCode, Win32Error, Stage, HResult, SeatExitCode);
     public bool Confirmed => Created && SignedOut && LogonTime > 0 && ExitCode is not (>= 33 and <= 36);
     internal bool AllowRecovery(bool requested) => requested && Confirmed;
     internal static BrokerResult Read(string root, int fallback)
@@ -39,6 +43,10 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
     public bool Active => Completion is { IsCompleted: false } || Current != null;
     public Task<BrokerResult>? Completion { get; private set; }
     public string? AudioStatus { get; private set; }
+    public ConnectionFailure? LastFailure { get; private set; }
+    public string? AppliedAudioMode { get; private set; }
+    public AudioRouterStatus? AudioRouter => activeSpeaker?.Snapshot;
+    private string stage = "staging";
     private volatile DesktopSpeaker? activeSpeaker;
     public bool? AudioRebindRequired => activeSpeaker?.RebindRequired;
     private Channel<byte[]>? commands;
@@ -61,6 +69,8 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
     {
         if (Active) throw new ApiException("busy", "Full is already running.");
         AudioStatus = null;
+        LastFailure = null;
+        stage = "staging";
         var ready = new TaskCompletionSource<FullLogin>(TaskCreationOptions.RunContinuationsAsynchronously);
         commands = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
         FullRun start = runner ?? Run;
@@ -69,16 +79,29 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         {
             var secret = password;
             password = "";
-            return start(worker, settings, secret, ready, reader, token);
+            try { return start(worker, settings, secret, ready, reader, token); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                string code = stage switch
+                {
+                    "audioSetup" or "audioRouter" => DesktopAudioInstaller.Error(Protocol.ErrorCode(ex), stage).DiagnosticCode!,
+                    "staging" => "full_staging_failed",
+                    "display" => "full_display_defaults_failed",
+                    _ => "full_handshake_failed"
+                };
+                LastFailure = new("full", stage, code, HResult: ex.HResult);
+                throw LastFailure.Error(ex is ApiException api ? api.Code : "full_login_failed", UiText.Language);
+            }
         });
         await Task.WhenAny(Completion, ready.Task);
         if (!ready.Task.IsCompletedSuccessfully || Completion.IsCompleted)
         {
             var result = await Completion;
-            throw new ApiException(result.CredentialRejected ? "credential_rejected" : "full_login_failed",
-                UiText.Choose("Full 登录失败", "Full sign-in failed") + $" ({result.ExitCode}, {result.Win32Error})");
+            LastFailure = result.Failure;
+            throw LastFailure.Error(result.CredentialRejected ? "credential_rejected" : "full_login_failed", UiText.Language);
         }
         Attach(await ready.Task);
+        AppliedAudioMode = settings.FullAudioMode;
     }
 
     internal void Attach(FullLogin login)
@@ -110,19 +133,24 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         using var run = new FullRunDirectory(worker, settings);
         string root = run.Root;
         using var pipe = PipeApiServer.CreateSameUserPipe(FullTransport.PipeName(root));
+        stage = "prepareLogin";
         int code = FullNative.PrepareLogin(password, out var pending);
         password = "";
-        if (code != 0) return new(false, 0, 0, 0, false, code);
+        if (code != 0) return new(false, 0, 0, 0, false, code) { Stage = stage };
         DesktopSpeaker? speaker = null;
         Task<int>? broker = null;
+        int serviceError = 0;
         BrokerResult result = new(false, 0, 0, 0, false, 117);
         try
         {
             token.ThrowIfCancellationRequested();
-            activeSpeaker = speaker = DesktopSpeaker.StartAsync(root, stage =>
+            stage = "audioSetup";
+            activeSpeaker = speaker = DesktopSpeaker.StartAsync(root, name =>
             {
-                if (stage == "full.audio_rebind_required") DiagnosticLog.Host.Write(stage);
+                if (name == "full.audio_rebind_required") DiagnosticLog.Host.Write(name);
+                if (name == "audioRouter") stage = name;
             }).GetAwaiter().GetResult();
+            stage = "display";
             FullLogin login;
             using (var defaults = new DisplayDefaults(settings))
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -130,15 +158,19 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
                 timeout.CancelAfter(TimeSpan.FromSeconds(100));
                 token.ThrowIfCancellationRequested();
                 var handle = pending;
-                broker = Task.Factory.StartNew(() => FullNative.RunDesktopInDirectory(handle, root),
+                stage = "seatHandshake";
+                broker = Task.Factory.StartNew(() => FullNative.RunDesktop(handle, root, out serviceError),
                     CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 pending = 0;
                 var handshake = AcceptAsync(pipe, root, settings, timeout.Token);
                 if (Task.WhenAny(broker, handshake).GetAwaiter().GetResult() == broker) timeout.Cancel();
                 login = handshake.GetAwaiter().GetResult();
+                stage = "audioRouter";
                 speaker?.Attach((int)login.Identity.SessionId);
+                stage = "display";
             }
             token.ThrowIfCancellationRequested();
+            stage = "seat";
             ready.SetResult(login);
             using var stop = new CancellationTokenSource();
             var read = ReadSeatAsync(pipe, speaker, stop.Token);
@@ -163,7 +195,11 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
                 {
                     int exit = broker.GetAwaiter().GetResult();
                     result = BrokerResult.Read(root, exit);
-                    if (result.ExitCode != exit) result = result with { SignedOut = false, ExitCode = exit };
+                    // A failed SCM query can race the protected final broker record. Keep the first
+                    // recorded failure, but never rely on a mismatched result to authorize recovery.
+                    if (result.ExitCode != exit)
+                        result = result with { SignedOut = false, ExitCode = result.ExitCode > 0 ? result.ExitCode : exit };
+                    if (serviceError != 0 && result.ExitCode == exit) result = result with { Win32Error = serviceError };
                 }
             }
             finally
@@ -327,6 +363,7 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
         commands?.Writer.TryComplete();
         commands = null;
         Current = null;
+        AppliedAudioMode = null;
         foreach (var pending in displays.Values) pending.TrySetException(SessionCoordinator.Changed());
         foreach (var pending in pendingReceipts.Values) pending.TrySetException(SessionCoordinator.Changed());
         WorkerReleased = true;
