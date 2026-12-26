@@ -1,417 +1,301 @@
-# AlongDesk · 伴随桌面
+# AlongDesk
 
-### 让后台程序拥有自己的前台。
-
-**一台 Windows 电脑，两个互不抢焦点的独立桌面——把后台交给 AI 与自动化，把鼠标、键盘和当前窗口留给自己。**
+**让后台程序拥有自己的前台。**
 
 [![Release](https://img.shields.io/github/v/release/HaoW-Tao/AlongDesk?label=Release)](https://github.com/HaoW-Tao/AlongDesk/releases)
 [![Stars](https://img.shields.io/github/stars/HaoW-Tao/AlongDesk?style=flat&label=Stars&color=EAB308)](https://github.com/HaoW-Tao/AlongDesk/stargazers)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4)
-![Architecture](https://img.shields.io/badge/Driverless-Zero%20Injection-2EA043)
+![Architecture](https://img.shields.io/badge/Native%20Session-No%20Driver-2EA043)
 ![Agent Ready](https://img.shields.io/badge/AI%20Agent-MCP%20%C2%B7%20Skill%20%C2%B7%20SDK-7C3AED)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 
-[English](README.md) · **简体中文** · [下载 Windows 开箱即用包](https://github.com/HaoW-Tao/AlongDesk/releases) · [实测性能](#实机性能对比突破原生-rdp-瓶颈) · [底层架构深潜](#架构设计与底层原理点击展开) · [快速开始](#快速开始) · [接入 AI Agent](#接入-ai-agent-与代码) · [使用指南](docs/usage.zh-CN.md)
+[English](README.md) · **简体中文** · [下载发行包](https://github.com/HaoW-Tao/AlongDesk/releases) · [系统要求](#系统要求) · [快速开始](#快速开始) · [实测数据](#实测数据) · [接入方式](#接入方式) · [架构解析](#架构解析)
 
-AlongDesk 在同一 Windows 用户账户下，直接从操作系统的**会话（Session）层**分叉出第二个完整交互桌面。两个桌面天然共用本机已安装的软件、登录态与本地文件，免维护虚拟机镜像、免重复配环境；同时伴随桌面拥有独立的鼠标光标、键盘队列与前台窗口焦点，结合**多方案跨会话 D3D11 GPU 共享纹理直传**、**独立全功能键鼠（含 3D 相对鼠标与输入法隔离）**、**内置后台通用 Computer Use 运行时**以及 `full` 路线下的自研 **[WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) 混音前分桌面音频引擎**，让后台任务全速运转的同时，你的主桌面全程零抢焦、零打断：
+本项目工作在 Windows 会话（Session）层。两个会话共用当前账户已安装的软件、配置和本地文件，同时各自拥有独立的桌面句柄、键鼠输入与前台焦点。
 
-| 🖥️ 主桌面 · `Session 1`（你的日常前台） | ⚡ 伴随桌面 · `Session N`（独立的后台前台） |
-| :--- | :--- |
-| **物理键鼠与焦点完全归你**：正常写代码、开会、聊微信、全屏打游戏，输入法与剪贴板互不串扰 | **拥有自己的前台与光标**：独立焦点、五键鼠标、双轴滚轮、`Ctrl+Alt+M` 3D 相对鼠标与纯英文键盘锁 |
-| **四种查看姿态随时切**：普通窗口 / 置顶画中画（PiP） / **半透明鼠标穿透悬浮窗（Ghost）** / 收进托盘 | **隐藏也不停渲染**：即使查看窗彻底收起，内部软件与 3D 画面仍保持完整 DWM 合成与 GPU 硬件加速 |
-| **一键人工接管**：需要输验证码或确认时点工具栏**「暂停并接管」**，处理完一键恢复自动化 | **原生 AI Computer Use**：毫秒级读取剪枝 UIA 控件树 + 按需视觉截图 + 原生文件弹窗交接 + 幂等回执 |
+## 后台运行与独立输入
 
----
+AlongDesk 在同一台电脑上为当前用户创建一个独立的后台 Windows 会话。AI Agent 和自动化程序可以在其中操作应用，你仍可在主会话中正常使用电脑。
 
-## 为什么选择 AlongDesk？
+两个会话分别维护光标位置、按键状态和前台活动窗口。后台程序执行点击、拖拽、组合键或切换窗口时，主会话的物理键鼠和当前窗口焦点不受干扰。
 
-在 Windows 上跑 AI Agent 的 Computer Use、桌面 GUI 自动化或挂机流水线，传统路线往往两头受堵：直接在本机跑会抢走物理鼠标和当前活动窗口，电脑没法同时干活；开虚拟机或 Windows Sandbox 动辄吃掉数 GB 内存，所有软件、登录态和本地文件都要重装搬运；至于系统自带的 `Win + Tab` 虚拟桌面，本质仍处于同一个 Windows 会话内，后台点一下照样让主桌面瞬间失焦。
+针对中文输入法可能拦截快捷键的问题，托管自动化任务默认在后台会话中使用英文键盘布局，任务结束后自动恢复。主会话的输入法保持原有设置。
 
-| 关键特性 | `Win + Tab` 虚拟桌面 | 传统后台消息 / 进程注入 | 虚拟机 / Sandbox | 修改 `termsrv.dll` 等方案 | **AlongDesk** |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **独立的光标、键盘队列与前台窗口焦点** | ❌ 共用焦点与光标 | ⚠️ 最小化易停渲染或丢输入 | ✅ | ✅ | **✅ 原生会话级隔离** |
-| **直接使用本机已装软件、配置与本地文件** | ✅ | ✅ | ❌ 需重装与同步文件 | ✅ | **✅ 零重装、同账户直通** |
-| **运行开销（免跑第二套客户机操作系统）** | 极低 | 极低 | ❌ 数 GB 内存起步 | 低 | **✅ 轻量宿主（空闲 `20 MiB`）** |
-| **高分高刷跨会话画面预览（突破 60 Hz）** | — | — | ⚠️ 视显卡直通而定 | ❌ 受限于 RDP 图形栈 | **✅ WGC / DXGI + D3D11 共享纹理** |
-| **主/副桌面独立音频控制（互不抢声失声）** | ❌ | ❌ | ✅ | ⚠️ 仅基础重定向 | **✅ 自研 [WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork)（[`full` 路线](#4-分桌面独立音频路由full-路线)）** |
-| **内置 AI Computer Use（MCP / Skill / SDK）** | ❌ | ❌ | ❌ 需自行搭桥 | ❌ | **✅ UIA 语义 + 视觉 + 回执 + 接管** |
-| **零内核驱动、零 DLL 注入、零改系统文件** | ✅ | ❌ 易触发防护或导致崩溃 | ✅ | ❌ 系统更新易失效 | **✅ 纯系统原生机制** |
-| **操作系统与账户级强安全沙箱边界** | ❌ | ❌ | ✅ | ❌ | ❌ *共用当前账户权限* |
+需要处理登录、验证码或其他人工操作时，点击「暂停并接管」即可暂停自动化并释放已按下的键鼠。完成操作后，点击「恢复自动化」继续执行任务。
 
----
+查看窗支持普通窗口、置顶画中画和半透明穿透悬浮窗。即使将窗口隐藏到系统托盘，后台会话中的应用仍可保持正常的画面合成与 GPU 硬件渲染。
 
-## 核心优势
+## 两种 Windows 会话路线
 
-### 1. 一个宿主，两条原生会话路线（`rdp` + `full`）
+AlongDesk 提供标准 RDP 子会话和实验性 Full 无头交互会话。两条路线共用同一套查看窗口、GPU 图像传输通道、自动化执行器与客户端接口。
 
-单个 `AlongDesk.exe` 宿主统一抽象并管理两条 Windows 原生会话后端。两条路线**均支持下拉选择常用预设或手动自定义分辨率（宽 `640–8192`、高 `480–8192`，覆盖 16:9 / 16:10 / 21:9 / `5K` / `8K`）与刷新率（`Hz`）**，且完全共用设置、本机 DPAPI 加密凭据、跨会话 GPU 预览引擎、Worker 执行器、CLI、SDK、MCP 工具名与 Computer Use 协议（详见[会话路线与升级说明](docs/session-routes.zh-CN.md)）：
+### RDP · 标准子会话
 
-| 路线 | 定位与适用场景 | 底层机制与运行特性 |
-| :--- | :--- | :--- |
-| **`rdp`**（默认） | 兼容性最广，开箱首选 | 基于 `WTSEnableChildSessions` 与按需创建的 RDP ActiveX。支持**本地空密码账户直连**；按所选或自定义刷新率（`Hz`）自动配置连接节奏并在就绪后还原，随时在原生画面、GPU 共享纹理预览与 `Eco` 仅查看省电模式间无损切换。 |
-| **`full`**（可选） | 原生无头高刷显示与分桌面独立混音 | 基于 `EXPERIMENTAL_WTSCreateHeadlessSession`、Session 0 临时服务 Broker 与会话内可信 Seat，彻底脱离 RDP 控件。支持预设与自定义分辨率、刷新率（实际模式以 Windows 显示回读为准），默认启用分桌面独立音频路由。 |
+Windows 提供了基于远程桌面控件的子会话机制，允许当前用户在本机建立第二个交互会话。AlongDesk 将其作为默认路线，兼顾系统兼容性与使用便利性。
 
-### 2. 多方案、高性能跨会话画面传输
+RDP 支持本地空密码账户直接连接。连接后可以在原生 RDP 画面、GPU 共享纹理预览和 Eco 省电模式之间切换。
 
-- **WGC + DXGI 双主力采集与多级平滑回退**：同时提供 **WGC（`Windows Graphics Capture`）** 与 **DXGI 桌面复制**（含 HLSL 着色器硬件鼠标指针合成）两套 GPU 采集链路，可与下游游戏工具或视觉脚本的窗口级 WGC 采集并行共存；同时保留 `rdp` 原生画面兜底、`Eco` 仅查看省电模式（请求暂停后台冗余原生输出）以及 `full` 自动多级协商（`同显卡 DXGI` → `WGC GPU` → `CPU 共享内存` 兼容回退）。
-- **D3D11 跨会话共享纹理零编码直传**：伴随会话采集到的桌面纹理在显存内经 Keyed-Mutex 跨会话共享纹理直接移交主会话交换链呈现，省去整帧 CPU 内存回读与视频编解码流水线（`2K 240Hz` 实测从采集取帧到主端 `Present` 提交前合计仅 **`0.221 ms`**）。
-- **多显卡协商、自适应呈现与无软件帧率上限**：在核显 + 独显或多独显机器上自动协商两端共同可用的 `AdapterLUID`；不透明 RDP WGC 查看窗根据所在物理显示器刷新率与供帧速度自动切换同步/立即提交。分辨率与刷新率不设人为软件白名单，吞吐上限仅取决于硬件与系统显示调度。
+### Full · 原生无头交互会话
 
-### 3. 独立全功能键鼠、3D 相对鼠标与输入法隔离
+Full 基于 Windows 实验性无头会话接口 `EXPERIMENTAL_WTSCreateHeadlessSession` 构建。将该底层接口补齐为具备独立显示、键鼠输入、混音前音频分流与自动化的完整会话环境，在开源项目中仍属少见。
 
-- **独立光标焦点与智能视口映射**：伴随桌面维护独立的活动窗口、光标坐标与按键按下状态；等比智能缩放、1:1 原始像素及局部裁切视口自动对齐点击与拖拽坐标。
-- **五键鼠标、双轴滚轮与 3D 相对鼠标捕获**：双路线完整支持五键鼠标（`left/right/middle/x1/x2`）、纵横双轴滚轮以及 `sendInput` / `rdp` 扫描码输入通道。聚焦可交互 GPU 预览后按 **`Ctrl+Alt+M`** 即可锁定本地光标并直传未缩放相对位移，流畅操控 3D 游戏或建模软件视角（按 **`Esc`** 或失焦立即释放）。
-- **任务期英文键盘锁定与防误触接管**：自动化任务期默认将伴随桌面锁定为纯英文键盘布局（关闭任务自动还原），杜绝中文输入法候选框拦截快捷键，同时主桌面照常输入中文；任务运行中自动启用查看窗点击保护防误触，随时点工具栏**「暂停并接管」**（或启用可选全局热键，预设 `Ctrl+Shift+Space`）暂停并人工接管。
+微软公开文档仅提供了有限的函数与参数说明。围绕这一接口，AlongDesk 自行实现了 Session 0 临时服务、会话内可信控制端、显示模式管理与跨会话 GPU 画面直传，打通了**完全脱离 RDP 控件栈的原生交互会话**。
 
-### 4. 分桌面独立音频路由（`full` 路线）
+针对无头会话登录导致主控制台失声的问题，AlongDesk 还集成了自研的 [WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) 音频引擎。通过系统混音前的音频分流与跨会话转播，主会话和 Full 会话可以分别调节音量。
 
-Windows 原生机制在创建 `full` 无头交互会话时会将主控制台音频策略增益清零，导致主桌面物理失声。AlongDesk 集成了自研的 MIT 开源混音前音频分叉引擎 **[WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork)**（零虚拟声卡驱动、零目标进程 DLL 注入，挂载于 `audiodg.exe` 共享模式 SFX 链最前端并经 Session 0 同源时钟零漂移转播）：
+从身份验证、会话创建到断开重连与注销回收，以上能力均已集成到同一个主程序中。用户可以直接切换会话路线，无需单独部署服务或配置独立的自动化环境。
 
-- **双桌面独立混音条**：在主桌面与 Full 桌面的 Windows 原生音量合成器中分别提供 **`AlongDesk · 主桌面`** 与 **`AlongDesk · Full`** 独立总控，同时完整保留各应用原有独立音量条与第三方声卡音效。
-- **默认静音、设备热迁与自动恢复**：Full 启动默认整体静音以免后台突然出声（首次安装或更新音频组件时会短暂重启一次 `Windows Audio`）；切换耳机或音箱后在下次路由登录时自动单次迁移绑定；确认注销后自动探测主桌面输出并在持续无声时按依赖恢复音频服务（详见 [Full 跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md)）。
+| 特性 | RDP | Full |
+|---|---|---|
+| 会话类型 | 标准子会话 | 原生无头会话 |
+| RDP 控件 | 使用 | 无需 |
+| 本地空密码 | 支持 | 需要密码 |
+| GPU 画面直传 | 可选 | 默认启用 |
+| 音频 | RDP 重定向 | 分会话混音 |
+| 自动化接口 | 完整支持 | 完整支持 |
 
-### 5. 面向实战的后台通用 Computer Use
+[会话路线说明](docs/session-routes.zh-CN.md) · [Full 实现与验证](HeadlessSession/docs/design.zh-CN.md) · [跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md)
 
-- **UIA 控件树语义优先 + 按需视觉截图**：优先读取批量预取并剪枝空容器后的 UI Automation 控件树（支持 Win32、WPF、WinForms、WebView2 与 XAML），毫秒级定位读写控件、大幅节省视觉 Token；遇到自绘画布、系统托盘或游戏画面再按需截取单窗口或全桌面图像。
-- **单次复合 `steps`、原生文件框交接与断点回执**：单次请求可串联 1～16 步「快捷键唤出菜单 → 等待 Windows 原生『打开/另存为』模态框 → 校验焦点并极速注入路径 → 回车确认」，自动完成模态框焦点交接；通信超时可凭 `operationId` 查询 `dispatch` 真实执行回执，防止盲目重放副作用点击。
-- **跳过开机自启与单应用配置沙盒**：新建伴随桌面时可临时跳过常规系统开机自启项（就绪后自动恢复），并支持按 `profileName` 为同款软件注入独立 `AppData` / `Temp` 目录，实现主/副桌面同账户隔离多开。
+## 跨会话 GPU 图像传输
 
-### 6. 引导式环境诊断与可控修复
+原生 RDP 图形通道的画面更新受远程桌面图形栈及其帧率调度影响。针对本机高分辨率、高刷新率预览，AlongDesk 开发了独立的跨会话 GPU 图像传输通道。
 
-工具栏与托盘内置中英双语非模态**诊断与修复中心**，覆盖 RDP 服务链、LSA 来宾映射、Microsoft 账户 `Windows Hello` 登录限制、Full 服务启动阶段、显卡传输降级（如提示为何落入约 30 FPS 内存传输回退）及音频端点变更等连接与运行期状态。每项系统级修复在用户确认前均清晰列出故障根因、影响范围以及是否支持回滚与恢复方式，绝不静默篡改登录策略，并由独立进程 `--watch-policy` 看守临时策略还原；同时支持离线 `alongdeskctl.exe diagnostic.check`、脱敏诊断包导出与随包单文件 `AlongDesk-环境诊断与修复.cmd`（详见[日志与诊断修复](docs/diagnostics.zh-CN.md)）。
+后台会话通过 WGC 或 DXGI 桌面复制直接采集 GPU 中的画面纹理，再通过跨会话共享纹理交给主会话显示，省去整帧 CPU 内存回读和视频编解码环节。
 
----
+即使使用标准 RDP 子会话，也可以独立启用这条 GPU 通道。在核显与独显并存的电脑上，AlongDesk 会自动协商两个会话共同可用的显卡。
 
-## 实机性能对比：突破原生 RDP 瓶颈
+| 预览方案 | 适用场景 |
+|---|---|
+| WGC | 高刷新率、持续流畅预览 |
+| DXGI 低延迟 | 实时操控、降低画面延迟 |
+| DXGI 同步显示 | 稳定画面更新节奏 |
+| Eco 省电 | RDP 后台挂机与低负载监看 |
+| 原生 RDP | 兼容性优先 |
 
-> **v1.0.0 统一实测基准**：Windows 11 Pro 25H2 (`26200.9711`) · Ryzen 7 9800X3D · GeForce RTX 5070 Ti · 64 GB RAM · 主屏 `3840×2160 @ 240 Hz` · 主桌面预览视口 `1280×720`。伴随桌面运行逐帧唯一编号的 D3D11 全屏动态场景，每档连续采样 **30 秒**，在主/副桌面合成输出端分别读回帧号逐帧配对去重（以下展示**主屏真实可见不同帧 FPS** 与**伴随桌面合成 → 主桌面合成的跨会话延迟中位数**）。
+两条路线均支持预设及自定义分辨率，覆盖 16:9、16:10、21:9、5K、8K 等显示规格。自定义宽度范围为 640–8192 像素，高度为 480–8192 像素。
 
-### 同机同场景：AlongDesk 跨会话 GPU 方案 vs 传统原生 RDP
+刷新率可以自由输入正整数，不受预设档位限制。实际生效的显示模式与可达到的帧率取决于 Windows、显卡、驱动及应用自身的渲染能力。
 
-传统原生 RDP 图形栈在高分辨率与高刷新率下会触发严重跳帧（`4K 240Hz` 下可见帧率跌至 `85.1 FPS`）；切换为 AlongDesk 的跨会话 GPU 共享纹理方案后，无论是默认 `rdp` 路线还是 `full` 无头路线，均可稳定跑满目标高刷，并将跨会话传输延迟压入 **1～3 毫秒**量级：
+查看窗支持等比缩放、原始像素显示和局部裁切，并根据画面位置自动换算点击坐标。人工查看与自动化程序的独立窗口采集可以同时运行。
 
-| 伴随桌面显示档位 | 传统原生 RDP 画面 | AlongDesk `rdp` · WGC（稳态满帧） | AlongDesk `rdp` · DXGI（超低延迟） | AlongDesk `full` · 无头 GPU（WGC） |
-| :--- | :---: | :---: | :---: | :---: |
-| **`1920×1080 @ 144 Hz`** | 91.4 FPS · `5.13 ms` | **143.9 FPS** · `1.85 ms` | **139.9 FPS** · `2.56 ms` | **144.0 FPS · `1.16 ms`** |
-| **`1920×1080 @ 240 Hz`** | 105.8 FPS · `5.15 ms` | **237.2 FPS** · `5.03 ms` | **234.6 FPS · `2.28 ms`** | **239.0 FPS · `2.62 ms`** |
-| **`2560×1440 @ 165 Hz`** | 90.8 FPS · `6.63 ms` | **164.7 FPS** · `2.57 ms` | **161.9 FPS** · `2.82 ms` | **165.0 FPS · `1.48 ms`** |
-| **`2560×1440 @ 240 Hz`** | 102.1 FPS · `6.01 ms` | **239.9 FPS** · `5.34 ms` | **232.6 FPS · `3.19 ms`** | **238.7 FPS · `1.96 ms`** |
-| **`3840×2160 @ 120 Hz`** | 70.3 FPS · `11.33 ms` | **119.9 FPS** · `3.72 ms` | **117.8 FPS · `2.32 ms`** | **120.0 FPS · `1.02 ms`** |
-| **`3840×2160 @ 240 Hz`** | 85.1 FPS · `9.46 ms` | **240.0 FPS** · `8.40 ms` | **234.3 FPS · `2.41 ms`** | **238.7 FPS · `2.07 ms`** |
+## 内置后台 Computer Use
 
-- **全矩阵满帧覆盖 + 自由自定义无上限**：在 `720p@60Hz` 至 `4K@240Hz`（涵盖 16:9 主流屏、16:10 笔记本屏及 `3440×1440` 21:9 带鱼屏）的双路线各 **40 组**完整测试中，两条路线均在 **39 / 40 组**中达到 **99% 以上**目标可见帧率；同时支持任意自定义宽高与 `Hz`——实测非标自定义 **`3008×1692 @ 421 Hz`**（输出 `~420 FPS`）与极限 **`8K (7680×4320) @ 480 Hz`**（`full` 连续 40 秒伴随桌面实测合成 **`479.0 FPS`**，主屏 `240Hz` 满帧接收 **`239.9 FPS`**）均稳定跑通。
-- **`0.221 ms` 极速内部搬运**：在 `2K 240Hz` 1,628 帧逐阶段硬件计时中，AlongDesk 自身的「采集取帧 → GPU 复制 → 跨会话共享纹理交接（仅 **`0.076 ms`**）→ 主端 `Present` 提交前准备」中位总耗时仅 **`0.221 ms`**（仅占双端 240Hz 刷新合成周期的约 **2.5%**）。
-- **轻量常驻与按需省电**：未连接空闲态 Host 私有工作集仅 **`20.1 MiB`**；`2K 240Hz` 满载预览期间 AlongDesk 自身进程组仅占 **`117～271 MiB` RAM / `115～189 MiB` VRAM**；`rdp` 后台挂机切入 `Eco` 仅查看省电模式后，同场 `4K 240Hz` 整机 GPU 占用可直接从 **`29.4%` 降至 `6.0%`**。
+AlongDesk 内置面向 AI Agent 和自动化程序的后台执行器，开箱提供 MCP 服务、命令行、多 Agent Skill、Python 与 C# 客户端。
+
+- **界面观察**：优先读取 Windows 应用的控件结构，获取按钮、菜单、输入框和列表等界面信息。遇到自绘画布、游戏或系统托盘时，再按需获取单窗口或整张会话截图。
+- **复合操作**：支持在单次请求中连续执行最多 16 个步骤。打开「另存为」窗口、等待文件对话框出现、输入文件名并确认保存，整个过程可以在同一批操作中完成。
+- **执行回执**：记录输入发送情况、已完成步骤及后续观察结果。遇到超时、连接中断或意外弹窗时，Agent 可以根据已有记录判断如何继续，避免重复执行。
+- **环境与实例隔离**：支持新建会话时临时跳过常规登录自启动项，也可按应用分配独立配置目录，便于浏览器等单实例软件在两个会话中分别运行。
+
+对于计算机视觉和实时识别任务，AlongDesk 还提供最高 120 FPS 的单窗口共享内存帧流。视觉程序可以直接读取连续画面，独立于人工查看使用的 GPU 预览通道。
+
+[通用 Agent 接入](docs/computer-agent.zh-CN.md) · [MCP 服务](docs/mcp-computer-use.zh-CN.md) · [Worker 与扩展能力](docs/executor-interface.zh-CN.md)
+
+## 系统要求
+
+AlongDesk 支持 Windows 10 / 11 x64。发行包内置 .NET 10 桌面运行时，主程序需以管理员身份运行。
+
+默认 RDP 路线同时支持本地空密码账户与有密码账户；Full 路线需要 Windows 11 25H2 及非空的 Windows 账户密码。Windows Hello PIN 无法替代账户密码，本机环境可通过主程序内的[诊断与修复](docs/diagnostics.zh-CN.md)检查。
+
+## 快速开始
+
+1. **下载发行包**：从 [Releases](https://github.com/HaoW-Tao/AlongDesk/releases) 下载 Windows x64 版本，完整解压至独立目录，保留随包运行时和配套组件。
+2. **建立会话**：以管理员身份运行 `AlongDesk.exe`，点击「连接桌面 · RDP」。首次使用有密码的账户时，按提示输入 Windows 登录密码。
+3. **启动应用**：等待后台会话就绪，点击「启动程序…」，或通过后台会话的开始菜单打开应用。
+
+使用 RDP 时，可以打开「设置 / Settings…」，勾选「RDP GPU 共享纹理预览」并保存，启用独立的高刷新率画面传输通道。
+
+本地空密码账户可以直接连接 RDP。建立连接期间，AlongDesk 会按需临时调整本机空密码登录限制，并在登录完成后恢复原策略。
+
+若从隔离终端或 Agent 子进程启动主程序，可执行 `.\alongdeskctl.exe host.start`，将主程序拉起至当前主会话的交互桌面。
 
 <details>
-<summary><b>📊 点击展开：RDP / Full 分路线全方案横向数据、资源占用明细与本机一键复验命令</b></summary>
+<summary><b>使用 Full 会话</b></summary>
 
-#### 1. `rdp` 路线五种预览方案综合表现（9 个代表性 16:9 档位均值 / 中位数）
+首次连接前，点击「切换到 Full（实验）」，再点击「连接桌面 · Full」。此操作只切换当前路线，需要长期使用时可在设置中保存默认路线。
 
-| 评价维度 | 原生 RDP | **WGC GPU（默认推荐）** | **DXGI 低延迟（操控推荐）** | DXGI 同步显示 | Eco 仅查看省电 |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **9 档平均可见帧率达成率** | 66.3% | **99.8%** | 97.9% | 95.9% | 18.4%（主动降频） |
-| **最低一秒帧率达成率均值** | 60.3% | **98.8%** | 93.8% | 93.8% | 17.7% |
-| **跨会话延迟（P50 / P95）** | 6.01 / 13.56 ms | 3.72 / 5.17 ms | **2.74 / 4.94 ms** | 3.65 / 5.76 ms | —（暂停原生输出） |
-| **源提交至主屏全程（P50 / P95）** | 13.97 / 18.10 ms | 12.46 / 13.65 ms | **9.73 / 12.27 ms** | 18.71 / 21.00 ms | 33.59 / 36.45 ms |
-| **最佳适用场景** | 无可用共享 GPU 时的兼容兜底 | 日常监看、办公与满帧平滑显示 | 实时键鼠操作、3D 游戏或下游并行窗口 WGC 捕获 | 固定同步排队对照 | 纯后台低功耗挂机盯屏 |
+也可以通过命令行选择 Full。
 
-#### 2. `full` 路线三种 GPU 方案综合表现（9 个代表性 16:9 档位均值 / 中位数）
+```powershell
+.\AlongDesk.exe --full
+```
 
-| 评价维度 | **自动模式（实际优选 DXGI 低延迟）** | **WGC GPU** | DXGI 同步显示 |
-| :--- | :---: | :---: | :---: |
-| **9 档平均可见帧率达成率** | 99.2% | **99.8%** | **99.9%** |
-| **最低一秒帧率达成率均值** | 95.0% | 97.8% | **98.9%** |
-| **跨会话延迟（P50 / P95）** | **1.21 / 4.33 ms** | **1.20 / 4.36 ms** | 3.65 / 5.09 ms |
-| **源提交至主屏全程（P50 / P95）** | 8.97 / **11.66 ms** | **8.66** / 11.79 ms | 10.93 / 12.73 ms |
-| **最佳适用场景** | 默认首选（优先同卡 DXGI，失败自动回退 WGC / 内存传输） | 高分高刷稳定满帧预览 | 同步呈现节奏对照 |
+选择 Full 并自动发起连接。
 
-#### 3. AlongDesk 自身进程组内存与专用显存占用（中位数）
+```powershell
+.\AlongDesk.exe --full --connect
+```
 
-| 运行状态 / 显示档位 | `rdp` 路线（RAM / 专用 VRAM） | `full` 路线（RAM / 专用 VRAM） | 口径说明 |
-| :--- | :---: | :---: | :--- |
-| **Host 未连接空闲态** | **20.1 MiB** / `0 MiB` | **20.1 MiB** / `0 MiB` | 仅打开管理窗口、未启动伴随会话 |
-| **`1920×1080 @ 144 Hz` 动态预览** | 222–226 MiB / 113–130 MiB | **76–81 MiB** / **76–84 MiB** | Host + 采集/Seat + 辅助进程私有工作集之和 |
-| **`2560×1440 @ 240 Hz` 动态预览** | 263–271 MiB / 174–189 MiB | **117–119 MiB** / **115–130 MiB** | 若计入伴随桌面 Windows 系统进程，总内存约 `1.3 GiB` |
-| **`3840×2160 @ 240 Hz` 动态预览** | 306–311 MiB / 309–404 MiB | **126–168 MiB** / **216–248 MiB** | 4K 240Hz 连续满载预览 |
+Full 默认启用跨会话音频路由，后台会话初始静音。首次安装或更新音频组件时，Windows 音频服务可能短暂重启。
 
-#### 4. 在你的电脑上一键复验
+如需跳过音频插件，可以在设置中选择原生音频模式。已有后台登录时，请先保存工作并结束当前会话，再切换路线。
 
-连接就绪、伴随桌面空闲且查看窗完整可见时，点击工具栏 **「画面对比」** 或在终端执行以下命令，即可在本机实测各预览档位（RDP 五档 / Full 三档）的真实可见帧率与 P95 延迟（内置对比使用 GDI 滚动测试源，无需安装额外工具）：
+</details>
+
+### 常用操作
+
+| 操作 | 效果 |
+|---|---|
+| 隐藏窗口 | 收起至托盘，保持后台运行 |
+| 显示窗口 | 从托盘重新打开查看窗 |
+| 暂停并接管 | 暂停自动化并释放键鼠 |
+| 允许人工操作 | 解除仅查看限制 |
+| 恢复自动化 | 将操作交还给自动化任务 |
+| 停止自动化 | 结束任务，保留已打开的应用 |
+| 断开（保留应用） | 停止自动化，保留后台登录 |
+| 结束子桌面 | 注销后台会话，关闭其中的应用 |
+
+如果暂停后查看窗仍处于仅查看状态，请点击「允许人工操作」。需要快速接管时，可以在设置中启用全局热键 `Ctrl+Shift+Space`。
+
+分辨率、刷新率、启动项抑制、输入法及音频选项见[使用指南](docs/usage.zh-CN.md)。
+
+## 实测数据
+
+以下数据来自 2026 年 12 月 25 日的 AlongDesk v1.0.0 本机测试，共记录 134 组常规画面测试结果。
+
+### 测试环境
+
+| 项目 | 测试配置 |
+|---|---|
+| 操作系统 | Windows 11 Pro 25H2，Build 26200.9711 |
+| 处理器与内存 | Ryzen 7 9800X3D · 64 GB（2 × 32 GB） |
+| 显卡与驱动 | GeForce RTX 5070 Ti 16 GB GDDR7 · 616.64 |
+| 显示器 | 4K 240Hz 显示器 |
+| 采样时间 | 30 秒 |
+
+后台会话运行带逐帧唯一编号的 D3D11 全屏动态场景，在两端合成输出中读取并配对帧号，统计实际画面更新及跨会话延迟。
+
+### 主屏可见帧率
+
+RTX 5070 Ti 16 GB · 4K 240Hz 显示器 · 单位 FPS
+
+| 后台会话设置 | 原生 RDP | RDP WGC | RDP DXGI | Full WGC |
+|---|---:|---:|---:|---:|
+| 1080p 144 Hz | 91.40 | 143.87 | 139.90 | 143.97 |
+| 1080p 240 Hz | 105.77 | 237.17 | 234.57 | 239.03 |
+| 1440p 165 Hz | 90.80 | 164.73 | 161.87 | 165.00 |
+| 1440p 240 Hz | 102.10 | 239.93 | 232.60 | 238.73 |
+| 4K 120 Hz | 70.30 | 119.90 | 117.83 | 120.00 |
+| 4K 240 Hz | 85.07 | 239.97 | 234.27 | 238.67 |
+
+后台会话设为 4K 240 Hz 时，原生 RDP 在主屏测得 85.07 FPS。切换至 GPU 共享纹理通道后，RDP WGC 达到 **239.97 FPS**，Full WGC 达到 238.67 FPS。
+
+在覆盖 16:9、16:10 和 21:9 的 40 个分辨率与刷新率组合中，两条路线采用 WGC 时，各有 39 组达到目标刷新率的 99% 以上。
+
+### GPU 利用率与省电模式
+
+在同一张 RTX 5070 Ti 16 GB 上，将后台会话设为 4K 240 Hz，显示器保持 4K 240Hz，对比五种 RDP 预览方案。
+
+| 预览方案 | 主屏可见 FPS | 整卡平均利用率 |
+|---|---:|---:|
+| 原生 RDP | 85.07 | 41.3% |
+| WGC | 239.97 | 29.4% |
+| DXGI 低延迟 | 234.27 | 27.6% |
+| DXGI 同步显示 | 219.17 | 28.3% |
+| Eco 省电 | 32.50 | 6.0% |
+
+需要长时间监看后台进度时，可以选择「WGC · 仅查看省电」。在本次测试中，Eco 将画面更新节奏降至约 32.50 FPS，整卡平均利用率由 WGC 模式下的 **29.4% 降至 6.0%**。
+
+整卡利用率包含测试程序与同时运行的其他应用。Eco 会暂停冗余的原生 RDP 输出，同时影响源程序的实际画面提交节奏。
+
+### 内存与显存占用
+
+在 Ryzen 7 9800X3D、64 GB 内存和 RTX 5070 Ti 16 GB 的测试平台上，主程序以隐藏模式启动、尚未连接后台会话时，24 次采样的私有工作集中位数为 **20.1 MiB**。
+
+连接后统一使用 WGC 预览。下表统计 AlongDesk 相关进程的私有工作集与专用显存中位数，单位均为 MiB。
+
+| 后台会话设置 | RDP 内存 | RDP 显存 | Full 内存 | Full 显存 |
+|---|---:|---:|---:|---:|
+| 1080p 144 Hz | 222.0 | 129.8 | 81.4 | 83.9 |
+| 1440p 240 Hz | 263.3 | 188.7 | 118.9 | 129.8 |
+| 4K 240 Hz | 306.0 | 404.4 | 168.3 | 248.0 |
+
+同一平台上，Full 自动模式选择 DXGI 后，1440p 240 Hz 预览的内存和专用显存分别为 116.6 MiB 和 114.8 MiB。
+
+上述数据覆盖主程序及相关采集、执行和辅助进程。后台会话中的 Windows 系统进程与用户应用需要另外占用资源。
+
+<details>
+<summary><b>跨会话延迟与传输方案完整对照</b></summary>
+
+使用上述 Ryzen 7 9800X3D、RTX 5070 Ti 16 GB 与 4K 240Hz 显示器平台，选取 9 个 16:9 代表档位对比不同传输方案。
+
+**RDP 子会话**
+
+| 预览方案 | 平均帧率达成率 | 跨会话 P50 | 跨会话 P95 |
+|---|---:|---:|---:|
+| 原生 RDP | 66.3% | 6.01 ms | 13.56 ms |
+| WGC | 99.8% | 3.72 ms | 5.17 ms |
+| DXGI 低延迟 | 97.9% | 2.74 ms | 4.94 ms |
+| DXGI 同步显示 | 95.9% | 3.65 ms | 5.76 ms |
+| Eco 省电 | 18.3% | — | — |
+
+**Full 无头交互会话**
+
+| 预览方案 | 平均帧率达成率 | 跨会话 P50 | 跨会话 P95 |
+|---|---:|---:|---:|
+| 自动 | 99.2% | 1.21 ms | 4.33 ms |
+| WGC | 99.8% | 1.20 ms | 4.36 ms |
+| DXGI 同步显示 | 99.9% | 3.65 ms | 5.09 ms |
+
+帧率达成率按各档主屏可见帧率除以目标刷新率计算，再取平均值。延迟列分别取各档对应分位数的中位数。
+
+跨会话延迟从后台会话画面合成完成开始，计时至主会话首次观察到同一帧为止，不包含显示器物理扫描与面板响应。
+
+在 4K 240 Hz 档位，RDP DXGI 低延迟模式的跨会话中位延迟为 2.41 ms，Full WGC 为 2.07 ms。
+
+Eco 暂停原生输出后无法进行相同的后台独立读回，因此未列出跨会话延迟。
+
+</details>
+
+<details>
+<summary><b>自定义刷新率与 8K 后台输出测试</b></summary>
+
+使用上述 Windows 11 Pro 25H2、Ryzen 7 9800X3D、RTX 5070 Ti 16 GB 和 64 GB 内存测试平台，将预览窗移至屏幕外，在后台会话的合成输出端独立采样。
+
+| 路线 | 后台会话设置 | 采样时间 | 实际输出 |
+|---|---|---:|---:|
+| RDP | 3008×1692 @ 421 Hz | 10 秒 | 420.90 FPS |
+| Full | 3008×1692 @ 421 Hz | 10 秒 | 418.90 FPS |
+| Full | 7680×4320 @ 480 Hz | 40 秒 | 479.00 FPS |
+
+这些结果展示后台会话的自定义显示与高刷新率输出能力。测试机的物理主屏为 4K 240 Hz，主屏可见帧率仍受实际显示链路限制。
+
+</details>
+
+<details>
+<summary><b>测试方法与本机复验</b></summary>
+
+常规实验在后台会话运行带唯一帧号的 D3D11 动态场景，同时读取后台会话和主会话的合成输出，并对重复帧进行去重。
+
+两端出现的相同帧按时间戳配对，用于计算跨会话延迟。资源采样分别记录进程私有工作集、GPU 专用显存和 NVIDIA 整卡利用率。
+
+每个常规档位保留一次有效的 30 秒测试结果。独立读回工具可能合并连续更新，因此可见帧数与目标帧数的差额不能全部归因于传输丢帧。
+
+如需比较自己电脑上的预览方案，请在后台会话空闲时打开普通查看窗口，点击「画面对比」，选择测试帧率并点击「开始对比」。
+
+也可以通过命令行运行。
 
 ```powershell
 .\alongdeskctl.exe viewer.benchmark --params '{"fps":144}' --timeout 75
 ```
 
-更多历史实验细节见 [RDP 子会话与 GPU 预览实测](docs/rdp-child-session.zh-CN.md) 与 [Full 测试与音频实测](HeadlessSession/docs/testing.zh-CN.md)。
+内置画面对比使用滚动测试图案，适用于本机各方案之间的比较，与上述 D3D11 实验采用不同的测试源和采样方式。
+
+测试期间请保持查看窗口完整可见、不透明、无遮挡，并启用等比缩放。
+
+[RDP 子会话与 GPU 预览实测](docs/rdp-child-session.zh-CN.md) · [Full 测试与音频实测](HeadlessSession/docs/testing.zh-CN.md)
 
 </details>
 
----
+## 接入方式
 
-## 架构设计与底层原理（点击展开）
+两条会话路线共用同一套自动化接口。支持 MCP 的客户端可以直接加载随包服务，本地 Agent 可以使用 Skill 和命令行，常驻程序可以通过 Python 或 C# 客户端接入。
 
-AlongDesk 将系统分叉点精准卡在**同一 Windows 用户账户之下、桌面与输入队列之上**，并采用「`AlongDesk` 管会话/显示/输入/自动化 + `WinPcmFork` 管混音前跨会话音频 + 下游 Agent/工具管业务策略」的清晰分层：
+### MCP Server
 
-```text
-同一台 Windows 电脑 · 同一用户账户（直接共用本地文件、登录态与已装软件）
-│
-├── 主会话 · WinSta0\Default（你的日常桌面）
-│   ├── 物理键鼠与当前前台工作（全程零抢焦、零打断）
-│   └── AlongDesk.exe 查看窗 ◄──────┐  普通窗 / 画中画 / 穿透窗 / 托盘
-│                                   │
-│                     [ WGC / DXGI 多方案桌面采集 ]
-│                     [ 跨会话 D3D11 GPU 共享纹理 ]
-│                     [ 多显卡 LUID 协商与呈现调度 ]
-│                                   │
-└── 伴随会话 · 独立的 WinSta0\Default ─┘  可选 rdp 子会话 / full 无头
-    ├── 独立前台、光标、五键 / 3D 相对鼠标与任务期英文键盘锁定
-    ├── 自研 WinPcmFork 同源时钟音频路由（full，双桌面独立音量条）
-    └── alongdesk-worker.exe ◄── MCP / CLI Skill / 120FPS 窗口帧流
-```
+发行包内置标准 stdio MCP 服务。通用 AI Agent 推荐使用精简的六工具模式，覆盖任务创建、状态查询、界面观察、动作执行、暂停接管及任务关闭。
 
-点击下方任意模块，展开查看完整的跨会话拓扑图、逐帧耗时链路与底层工程拆解：
-
-<details>
-<summary><b>🧩 1. 全局跨会话进程拓扑与 <code>alongdesk-worker.exe</code> 单二进制五角色解耦</b></summary>
-
-AlongDesk 横跨 **主桌面会话（Session 1）**、**系统服务会话（Session 0）**、**伴随桌面会话（Session N）** 与 **Windows 音频引擎进程（`audiodg.exe`）** 四个系统边界协同工作：
-
-```mermaid
-flowchart TB
-    subgraph External["外部接入层"]
-        USER["人工查看与键鼠接管"]
-        AGENT["AI Agent · MCP / CLI Skill"]
-        SDK["下游程序 · C# SDK / Python"]
-    end
-
-    subgraph MainSession["主桌面 · Session 1"]
-        HOST["AlongDesk.exe · 统一管理宿主"]
-        COORD["SessionCoordinator · 双路线会话协调"]
-        COMP["ComputerSessions · 托管任务状态机"]
-        VIEW["GpuPreview · D3D11 交换链查看器"]
-        SPK["DesktopSpeaker · 音频路由控制器"]
-    end
-
-    subgraph ServiceSession["系统服务 · Session 0"]
-        BROKER["FullBroker.exe · Full 临时服务"]
-        RX["WinPcmFork 同源时钟接收流"]
-    end
-
-    subgraph CompanionSession["伴随桌面 · Session N"]
-        SEAT["Full Seat · 会话常驻控制"]
-        CAP["PreviewCapture · WGC / DXGI 采集"]
-        WORK["WorkerLoop · UIA / 输入 / 帧流执行器"]
-        APPS["浏览器 / 游戏 / 桌面业务软件"]
-    end
-
-    subgraph AudioGraph["Windows 音频引擎 · audiodg.exe"]
-        APO["WinPcmForkEffect.dll · SFX 混音前分叉"]
-    end
-
-    USER --> HOST
-    AGENT --> HOST
-    SDK --> HOST
-    SDK -.->|"双管道直连 / 120FPS 共享内存"| WORK
-
-    HOST --> COORD
-    HOST --> COMP
-    HOST --> VIEW
-    HOST --> SPK
-
-    COORD -->|"WTSEnableChildSessions"| APPS
-    COORD --> BROKER
-    BROKER -->|"WTSCreateHeadlessSession"| SEAT
-    BROKER --> RX
-
-    SEAT --> APPS
-    COMP --> WORK
-    WORK --> APPS
-    APPS --> CAP
-    CAP -->|"跨会话 D3D11 Keyed-Mutex 共享纹理"| VIEW
-
-    SPK --> APO
-    RX --> APO
-    APPS --> APO
-```
-
-为了保证**断开预览或停止 AI 自动化时绝不误杀伴随桌面内正在运行的软件与音频路由**，`alongdesk-worker.exe` 按启动参数拆分为 **5 种独立生命周期角色**：
-
-| 启动角色 | 驻留位置 | 独立生命周期 | 核心职责 |
-| :--- | :--- | :--- | :--- |
-| **`--full-seat`** | 伴随桌面（`full`） | 随 Full 登录全程常驻 | 绑定管道 PID/SessionId/登录时间握手，负责显示模式请求、混音同步、人工输入与批次回执 |
-| **`--rdp-preview`** | 伴随桌面 | 仅在开启 GPU 查看窗期间运行 | 执行 WGC / DXGI 桌面帧抓取并写入跨会话 D3D11 共享纹理；隐藏窗口即刻停采省电 |
-| **`--pointer-seat`** | 伴随桌面（`rdp`） | 按需随扩展鼠标激活 | 补齐传统 RDP 控件缺失的 X1/X2 侧键、横向滚轮与未缩放 3D 相对鼠标位移注入 |
-| **`--launch-helper`** | 伴随桌面 | 单次启动瞬态进程 | 处理环境变量注入、`profileName` 目录沙盒重定向与跨会话应用拉起 |
-| **常规 `WorkerLoop`** | 伴随桌面 | 仅在自动化任务期间运行 | 提供动作/控制双命名管道、剪枝 UIA 树、窗口截图、`ADFRM001` 120FPS 帧流与静音音频采样 |
-
-</details>
-
-<details>
-<summary><b>🔀 2. 双会话构建引擎：<code>rdp</code> 子会话与 <code>full</code> 无头会话的统一抽象及崩溃自愈租约</b></summary>
-
-上层 `SessionCoordinator` 通过统一的 `ISessionBackend` 接口屏蔽底层差异，使所有 CLI、SDK、MCP 工具与 GPU 查看器无需关心伴随桌面由哪条机制创建：
-
-```mermaid
-flowchart LR
-    API["统一接口 · CLI / MCP / SDK / UI"] --> CO["SessionCoordinator"]
-    CO --> RDP["RdpSessionBackend"]
-    CO --> FULL["FullSessionBackend"]
-
-    RDP --> R1["临时刷新率与空密码策略租约"]
-    R1 --> R2["WTSEnableChildSessions + ActiveX"]
-    R2 --> DESK["独立的伴随交互桌面 (独立 WinSta0)"]
-
-    FULL --> F1["FullHost.dll + 受保护运行目录"]
-    F1 --> F2["Session 0 FullBroker.exe"]
-    F2 --> F3["EXPERIMENTAL_WTSCreateHeadlessSession"]
-    F3 --> F4["可信 Full Seat 握手"]
-    F4 --> DESK
-```
-
-- **`rdp` 路线的无残留临时租约设计**：当用户指定高刷新率（如 `144` / `240` / `480 Hz`）或使用本地空密码账户直连时，Host 仅在建立连接瞬间临时写入 `DisplayRefreshRate` / `DWMFRAMEINTERVAL`（`max(1, 1000 / hz)` ms）或空密码登录策略，**连接就绪、失败或超时后立即恢复原值**，同时配备 20 秒超时计时器、启动恢复日志与独立进程 `--watch-policy` 看守——哪怕宿主进程被强制结束，系统注册表策略也会自动还原。
-- **`full` 路线的零 RDP 栈与可信运行目录**：Host 在受 ACL 保护的 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` 中部署固定原生载荷并拉起临时 `FullBroker.exe`，创建原生无头会话并在新桌面启动 `--full-seat`，通过核验命名管道对端 PID、会话 ID 与登录时间戳完成双向可信绑定，彻底绕开全部 RDP 图形与输入控件。
-
-</details>
-
-<details>
-<summary><b>⚡ 3. 跨会话 GPU 图形管线与 <code>0.221 ms</code> 逐帧生命周期拆解</b></summary>
-
-AlongDesk 在内部将**「给人看的跨会话高刷查看窗」**与**「给 AI / OpenCV 用的高频窗口视觉流」**彻底拆成互不阻塞的独立通道：
-
-```mermaid
-flowchart LR
-    SCENE["伴随桌面 DWM / 目标应用窗口"]
-
-    SCENE -->|"桌面级 WGC / DXGI"| CAP["PreviewCapture (AlongDesk.Preview.dll)"]
-    CAP -->|"同 LUID GPU CopyResource"| SHARED["跨会话 D3D11 Keyed-Mutex 共享纹理"]
-    CAP -.->|"无共享 GPU 时 ~30FPS 兜底"| SHM_FALL["跨会话共享内存回退"]
-    SHARED --> SWAP["Host DXGI 交换链 (自适应 / 立即呈现)"]
-    SHM_FALL --> SWAP
-
-    SCENE -->|"兼容兜底"| AX["原生 RDP ActiveX 控件"]
-
-    SCENE -->|"窗口级 CreateForWindow"| FSTREAM["Worker FrameStreamService"]
-    FSTREAM -->|"ADFRM001 v1 双缓冲共享内存 (1-120 FPS)"| CV["Python numpy / OpenCV / C# SDK"]
-```
-
-- **一帧画面跨越两个 Windows 会话到底花多少时间？**（基于 `2560×1440 @ 240 Hz` DXGI 低延迟模式 `1,628` 帧硬件时间戳逐段实测中位数）：
-
-```text
-T0 伴随桌面源应用提交新帧
- │  ├─ 伴随桌面自身刷新与 DWM 合成等待 ....... 4.305 ms (随子桌面 Hz)
-T1 伴随桌面合成输出就绪
- │  ├─ [AlongDesk] DXGI / WGC 捕获桌面纹理 ... 0.038 ms ┐
- │  ├─ [AlongDesk] GPU 复制指令提交共享纹理 .. 0.010 ms │ 内部搬运合计
- │  ├─ [AlongDesk] 跨会话 Keyed-Mutex 交接 ... 0.076 ms │ 仅 0.221 ms
- │  └─ [AlongDesk] 主端复制、裁切与提交准备 .. 0.081 ms ┘ (全链路 ~2.5%)
-T2 主端调用交换链 Present(0)
- │  └─ 主桌面 DWM 选帧合成与 240Hz 刷新等待 .. 4.328 ms (最快 1.023 ms)
-T3 主桌面合成图像更新完成
-```
-
-- **为什么高负载下不会积压历史旧帧？** 跨会话共享纹理采用单槽最新帧交接 + 采集端 `8 ms` 写锁超时跳帧机制，配合低延迟模式 `Present(0)` + `SetMaximumFrameLatency(1)`：一旦主桌面短暂繁忙，采集端自动释放当前帧并在下一拍直接抓取 Windows 合并后的最新桌面状态，绝不让用户看到几秒前的积压画面。不透明 RDP WGC 查看窗另内置 `PreviewPacing` 自适应控制器（供帧达主屏刷新率 `97%` 时同步平滑呈现，低于 `85%` 或偶发阻塞时秒切立即呈现，跨显示器拖动自动重配）。
-
-</details>
-
-<details>
-<summary><b>🔊 4. 破局无头会话失声：自研 <code>WinPcmFork</code> 混音前音频分叉架构（<code>full</code> 路线）</b></summary>
-
-- **Windows 原生痛点**：当系统通过无头会话创建第二个交互登录时，Windows 音频服务会将活动控制台焦点切走，把主桌面的音频策略增益直接清零——不装内核虚拟声卡驱动或不注入应用进程，传统方案几乎无解。
-- **AlongDesk × WinPcmFork 零驱动解法**：自研子模块 [WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) 将轻量级音效组件 `WinPcmForkEffect.dll` 透明挂载在 `audiodg.exe` **共享模式 SFX 音效链最前端**（早于第三方声卡空间音效与硬件端点混音），配合 `AudioSrv ETW` 会话流身份关联与 Session 0 同源时钟接收流，在音频引擎内部直接完成跨会话转播与三级独立控音：
-
-```text
-主桌面应用（音乐 / 浏览器 / 会议）     Full 桌面应用（游戏 / 网页 / 提示音）
-             │                                       │
-             ▼                                       ▼
-  audiodg.exe · WinPcmForkEffect          audiodg.exe · WinPcmForkEffect
-  ├─ 保留主桌面各应用独立音量条           ├─ 施加「AlongDesk · Full」总增益
-  ├─ 施加「AlongDesk · 主桌面」增益       └─ 保留 Full 内各应用独立音量条
-  └─ 混音前零漂移分叉 ─► Session 0 同源时钟接收流 ┐
-                                                  ▼
-                              第三方声卡音效 & 物理扬声器 / 耳机总音量
-```
-
-- **主机侧与会话内零 PCM 搬运开销**：全部 PCM 音频帧始终留在 Windows 音频引擎内部流转，Host（`DesktopSpeaker`）与 `Full Seat` 之间仅通过命名管道同步音量百分比、静音状态与默认播放设备变更标记（`fullAudioRebindRequired`），共调用 11 个原生 `WPF_*` 接口，并在确认注销后通过 `probe` 静音探测自动守护主桌面声音恢复。
-
-</details>
-
-<details>
-<summary><b>🤖 5. 双模式 Computer Use 引擎、动作/控制双管道与会话生命周期状态机</b></summary>
-
-AlongDesk 同时满足**「无状态 CLI / MCP Agent 逐步调用」**与**「高频 C# / Python 程序持久直连」**两类自动化需求，并在底层通过双管道避免长耗时动作阻塞紧急暂停：
-
-```mermaid
-flowchart TB
-    subgraph AgentMode["托管模式 · 面向 AI Agent"]
-        MCP_CLI["alongdesk-mcp (6 工具) / alongdeskctl computer.*"]
-        HOST_CS["Host ComputerSessions · 跨调用持久化上下文与幂等回执表"]
-    end
-
-    subgraph DirectMode["直连模式 · 面向高频脚本与工具箱"]
-        SDK_PY["AlongDesk.Client (.NET 10) / Python worker.bridge"]
-    end
-
-    MCP_CLI --> HOST_CS
-    HOST_CS --> WC["WorkerClient"]
-    SDK_PY --> WC
-
-    WC -->|"动作管道 Action Pipe"| LOOP["伴随桌面 WorkerLoop"]
-    WC -->|"独立控制管道 Control Pipe (抢占暂停 / 取消 / 释放键鼠)"| LOOP
-
-    LOOP --> UIA["批量预取剪枝 UIA 控件树"]
-    LOOP --> STEP["1-16 步复合 steps + 原生文件弹窗焦点交接"]
-    LOOP --> IME["任务期纯英文键盘锁定 (plainLayout) + 内存态防误触盾"]
-```
-
-- **为什么暂停、隐藏、断开互不干扰？** 会话状态机严格区分**查看器状态**、**自动化 Worker 状态**与**Windows 登录会话状态**：
-
-| 用户或 Agent 操作 | 伴随桌面登录态 | 桌面内已打开的软件 | 自动化 Worker | `full` 独立音频路由 |
-| :--- | :---: | :---: | :---: | :---: |
-| **隐藏查看窗到托盘 / 切穿透悬浮窗** | ✅ 保留 | ✅ 继续运行与 GPU 渲染 | ✅ 全速继续 | ✅ 保留 |
-| **点击「暂停并接管」** | ✅ 保留 | ✅ 保留（开放人工键鼠） | ⏸️ 暂停并释放已按住键鼠 | ✅ 保留 |
-| **停止自动化 / `computer.close`** | ✅ 保留 | ✅ 保留 | ⏹️ 停止并还原输入法锁 | ✅ 保留 |
-| **断开连接（`session.disconnect`）** | ✅ 保留后台登录 | ✅ 保留现场，约 `0.5s` 重连附着 | ⏹️ 停止 | ✅ 保留原设备绑定 |
-| **结束桌面（`session.logoff`）** | 🔴 注销会话 | 🔴 全部关闭 | ⏹️ 停止 | 🔄 解绑并复查主桌面声音 |
-
-</details>
-
----
-
-## 典型并行场景
-
-- **AI Agent 后台全自动干活，前台专心写代码**：让 Claude Desktop、Codex、Cursor、Claude Code、DeepSeek Harness 或 Antigravity 在伴随桌面内操控浏览器、企业客户端与本地 Office/专业软件，自动完成跨软件填表、原生文件框上传下载与 GUI 回归测试，彻底告别物理鼠标被 AI 抢着乱跑。
-- **游戏 / 视觉自动化工具箱免置顶满帧运行**：下游 Python / C# 视觉工具通过 `ADFRM001` 共享内存以最高 `120 FPS` 零闪烁读取目标窗口画面并注入五键/扫描码输入；伴随桌面即使完全收进系统托盘，3D 游戏客户端依然保持前台焦点与完整 GPU 帧率。
-- **耗时 GUI 工作流同机双开盯屏**：将视频导出、3D 渲染、大批量客户端导出或需要保持窗口激活的软件丢进伴随桌面，主桌面切一个半透明鼠标穿透小窗（`Ghost`）挂在屏幕角落实时瞄进度，遇到弹窗随时一键暂停接管。
-
----
-
-## 快速开始
-
-1. **解压即用**：在 **Windows 10 或 Windows 11（x64）** 上完整解压 `AlongDesk-1.0.0-win-x64.zip`，保留可执行文件同目录的 .NET 10 `runtime/` 文件夹（零额外运行时安装）。
-2. **启动并连接**：右键 `AlongDesk.exe` 选择**「以管理员身份运行」**，点击**「连接桌面」**即可使用默认 `rdp` 路线（连接后可在设置或工具栏开启 **GPU 共享纹理预览** 获得高刷低延迟画面）；若需使用 `full` 路线，可执行 `AlongDesk.exe --full`（附加 `--connect` 自动登录；从受限终端拉起可执行 `alongdeskctl.exe host.start`）。
-3. **登录与运行应用**：本地空密码账户在 `rdp` 路线下直接连接；有密码账户（`full` 路线需非空账户密码，Windows Hello PIN 不能代替账户密码）输入一次密码后，可选择在登录成功后经本机 Windows DPAPI 加密保存。状态变为**「已就绪」**后，点击工具栏**「启动程序…」**或使用伴随桌面开始菜单打开任意软件。
-
-### 日常查看与会话控制速查
-
-| 操作 / 快捷键 | 作用 |
-| :--- | :--- |
-| **窗口 / 画中画 / 穿透悬浮窗** | 在标准窗口、置顶小窗（PiP）与**半透明鼠标穿透悬浮窗（Ghost）**间即时切换 |
-| **`Ctrl+Alt+M`（`Esc` 释放）** | 在聚焦且可交互的 GPU 预览窗内开启/退出 3D 视角未缩放相对鼠标捕获 |
-| **暂停并接管（工具栏 / 可选热键）** | 点击工具栏**「暂停并接管」**（或在设置中启用全局热键，预设 `Ctrl+Shift+Space`）立即暂停自动化、释放键鼠并人工操作 |
-| **隐藏到托盘 / 断开连接 / 结束桌面** | 隐藏托盘保持一切全速运行；断开连接停止 Worker 但保留后台已开软件；结束桌面正式注销伴随会话 |
-
-更多预设/自定义分辨率与刷新率、启动项抑制、输入法策略及音频说明详见[使用指南](docs/usage.zh-CN.md)。
-
----
-
-## 接入 AI Agent 与代码
-
-`rdp` 与 `full` 两条会话路线完全共用同一套工具名与协议（打开或连接时可选传 `"route": "full"`；省略则沿用当前路线，新安装默认 `"rdp"`）：
-
-### 1. MCP Server（Claude Desktop / Cursor / Windsurf / Cline 等）
-
-随包内置零外部依赖的 `alongdesk-mcp.exe`。通用 Agent 推荐使用 `--toolset agent`（收敛为 `computer_open / status / observe / act / control / close` 6 个托管工具，单次动作直接返回执行回执与后置截图；默认 `--toolset all` 暴露全部 27 个细分工具）：
+将以下配置中的路径替换为实际解压目录。
 
 ```json
 {
@@ -424,74 +308,352 @@ flowchart TB
 }
 ```
 
-### 2. CLI 与 Agent Skill（Codex / DeepSeek Harness / Claude Code / Antigravity 等）
+精简模式由 Host 跨调用保存任务上下文，支持执行回执及操作后截图。需要更细粒度控制时，可使用默认的 27 工具完整模式。
 
-无需常驻 MCP：直接让支持本地命令的 Agent 读取 [SKILL.md](SKILL.md)（随包镜像于 `skills/alongdesk/`，内置 Codex `agents/openai.yaml`），或运行一键部署脚本自动注册到本机各 Agent 全局技能目录：
+[MCP 配置与工具说明](docs/mcp-computer-use.zh-CN.md)
+
+### Agent Skill 与 CLI
+
+AlongDesk 提供统一的 [SKILL.md](SKILL.md)，支持 Codex、DeepSeek Harness、Claude Code 和 Antigravity。在发行包目录使用 PowerShell 7 安装 Skill：
 
 ```powershell
-# 一键部署到 Codex / DeepSeek Harness / Claude Code / Antigravity 全局技能目录（源码目录用 .\scripts\install-skill.ps1）
 pwsh -NoProfile -File .\skills\alongdesk\install-skill.ps1 -Target all
+```
 
-.\alongdeskctl.exe computer.describe
+查询当前主机与后台任务状态：
+
+```powershell
 .\alongdeskctl.exe computer.status
+```
+
+安装脚本会将 Skill 部署至上述 Agent 的用户技能目录。使用源码仓库时，将安装脚本路径替换为 `.\scripts\install-skill.ps1`。
+
+无需安装 Skill 也可以直接使用命令行创建托管任务。
+
+```powershell
 .\alongdeskctl.exe computer.open --json '{"openRequestId":"task-01"}'
 ```
 
-### 3. Python 与 C#（.NET 10）高频视觉流与类型化 SDK
+[通用 Agent 接入指南](docs/computer-agent.zh-CN.md) · [Host 与命令行接口](docs/interfaces.zh-CN.md)
 
-- **Python**：使用 `examples/alongdesk_client.py` 配合 `alongdeskctl.exe worker.bridge` 持久管道桥接，内置 `AlongDeskFrameReader` 可读取最高 **120 FPS** 的 `ADFRM001` 窗口级共享内存视频流（零编码直转 `numpy` / OpenCV），并支持离线飞行记录回放包与伴随会话静音音频采样。
-- **C# (.NET 10)**：直接引用 `sdk/AlongDesk.Client.dll` 强类型客户端，完整可运行示例见 `examples/QuickStart/` 与[客户端快速上手](docs/client-quickstart.zh-CN.md)。
+### Python 与 C# SDK
 
----
+Python 客户端位于 `examples/alongdesk_client.py`，支持直连后台执行器、界面观察、键鼠操作、截图和共享内存窗口帧流。图像可以交给 NumPy、OpenCV 等工具继续处理。
 
-## 架构原则与能力边界
+C# 客户端基于 .NET 10，发行包提供 `sdk/AlongDesk.Client.dll` 及可运行的示例程序，适用于常驻应用和自动化工具集成。
 
-- **零驱动、零注入、后台完整渲染**：不安装内核驱动、不向目标进程注入 DLL、不修改 `termsrv.dll` 等系统文件；伴随桌面即使彻底隐藏到托盘，内部窗口依然保持完整的 DWM 与 GPU 硬件加速渲染。
-- **交互隔离而非安全沙箱**：两个桌面运行在同一 Windows 用户账户下，共用文件系统与网络权限，不构成不可信恶意代码的安全隔离边界（详见[安全边界](SECURITY.zh-CN.md)）。对于 Chrome / Edge 等全局单实例软件，在伴随桌面启动时请配合 `profileName` 或独立 `--user-data-dir`，避免窗口合并回主桌面。
-- **系统机制边界**：受 Windows 原生会话机制约束，同一宿主/账户同一时刻运行一个伴随桌面；`full` 路线依赖 Windows 实验性无头会话导出且需非空账户密码，在不支持的系统版本或空密码本地账户上可直接使用默认 `rdp` 路线。
+[Worker 与 Python 接口](docs/executor-interface.zh-CN.md) · [C# 客户端快速上手](docs/client-quickstart.zh-CN.md)
 
----
+## 方案对比
 
-## 文档导航
+| 对比项 | 虚拟桌面 | 消息 / 注入 | 虚拟机 | 修改 termsrv.dll | 原生 RDP<br>环回子会话 | AlongDesk |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| 独立键鼠与焦点 | 否 | 视实现 | 是 | 是 | 是 | 是 |
+| 复用本机环境 | 是 | 是 | 需配置 | 是 | 是 | 是 |
+| 原生无头会话 | — | — | — | 否 | 否 | Full |
+| GPU 纹理直传 | — | — | 视平台 | 需另配 | 否 | 是 |
+| 会话音频 | 共用 | 共用 | 独立 | 重定向 | 重定向 | Full 分控 |
+| 内置 Computer Use | 否 | 否 | 否 | 否 | 否 | 是 |
+| 免装额外驱动 | 是 | 视实现 | 视平台 | 是 | 是 | 是 |
+| 免改系统文件 | 是 | 视实现 | 是 | 否 | 是 | 是 |
+| 独立系统沙箱 | 否 | 否 | 是 | 否 | 否 | 否 |
+
+Windows 原生 RDP 环回子会话已经具备独立键鼠和前台焦点，也能复用当前账户的软件与文件。AlongDesk 在此基础上提供跨会话 GPU 共享纹理直传、内置自动化和人工接管。选择 Full 还可脱离 RDP 控件栈，分别调节两个会话的音量。
+
+## 架构解析
+
+AlongDesk 负责 Windows 会话管理、跨会话图像传输、键鼠输入与自动化执行。WinPcmFork 负责 Full 路线的音频分流，外部 Agent 和客户端负责具体业务逻辑。
+
+```text
+同一台 Windows 电脑 · 当前用户账户
+│
+├── 主会话
+│   ├── 物理键鼠、当前输入法与前台应用
+│   ├── AlongDesk.exe · 主程序与查看窗
+│   └── AI Agent / MCP / CLI / SDK
+│
+│       ▲ 画面、界面结构与执行回执
+│       │
+│       │ WGC / DXGI 画面采集
+│       │ D3D11 跨会话 GPU 共享纹理
+│       │ 本机通信与输入控制
+│       ▼
+│
+└── 后台会话 · RDP 或 Full
+    ├── 独立桌面、键鼠输入队列与前台焦点
+    ├── Windows 应用、DWM 合成与 GPU 渲染
+    ├── WinPcmFork · Full 跨会话音频路由
+    └── alongdesk-worker.exe · 自动化执行器
+```
 
 <details>
-<summary><b>📚 点击展开：完整中英文技术文档与接口参考索引（11 篇）</b></summary>
+<summary><b>1. Host、Worker 与会话生命周期</b></summary>
 
-| 文档 | 内容范围 |
-| :--- | :--- |
-| [使用指南](docs/usage.zh-CN.md) | 安装、连接、预设与自定义分辨率/刷新率、画中画/穿透模式、相对鼠标、输入法与音频 |
-| [会话路线与升级说明](docs/session-routes.zh-CN.md) | `rdp` 与 `full` 机制对比、显示模式请求、双桌面混音与 `0.9.0` 升级指南 |
-| [通用 Agent 接入](docs/computer-agent.zh-CN.md) | 使用 `alongdeskctl` 跨进程操作伴随桌面的托管协议、复合 `steps` 与中断恢复 |
-| [MCP 与 Computer Use](docs/mcp-computer-use.zh-CN.md) | `alongdesk-mcp.exe` 启动参数、客户端配置模板与 `agent` / `all` 工具集 |
-| [Host 与命令行接口](docs/interfaces.zh-CN.md) | 会话生命周期、GPU 预览与画面对比、配置沙盒、诊断修复及 JSON RPC 参考 |
-| [Worker 与扩展能力](docs/executor-interface.zh-CN.md) | 直连管道、120 FPS 共享内存窗口视频流、飞行记录回放包与静音音频采样 |
-| [键鼠、输入法与输入通道](docs/input.zh-CN.md) | `sendInput` 与 `rdp` 扫描码通道、五键/横滚轮、相对位移与键盘布局锁定 |
-| [C# 客户端与示例](docs/client-quickstart.zh-CN.md) | `AlongDesk.Client` 类型化 SDK 与随包可运行示例说明 |
-| [RDP 子会话与 GPU 预览实测](docs/rdp-child-session.zh-CN.md) | RDP 兼容路线、WGC 自适应提交节奏、FBR 与多档位帧率/功耗测量记录 |
-| [日志与诊断修复](docs/diagnostics.zh-CN.md) | 连接与运行期结构化诊断、引导式可控修复、策略还原看守与脱敏诊断包导出 |
-| [应用场景与双桌面协作](docs/scenarios.zh-CN.md) | 典型人机并行流水线模式与系统边界说明 |
+主程序 `AlongDesk.exe` 在主会话中运行，负责登录凭据、连接管理、查看窗口、GPU 预览与托管自动化任务。
+
+`alongdesk-worker.exe` 根据启动参数承担不同职责，包括后台自动化、RDP 画面采集及 Full 会话内控制。各角色按需启动，独立管理通信和退出流程。
+
+```mermaid
+flowchart TB
+    subgraph MAIN["主会话"]
+        USER["用户"]
+        CLIENT["AI Agent / MCP / CLI / SDK"]
+        HOST["AlongDesk Host"]
+        VIEW["GPU 查看窗"]
+    end
+
+    subgraph SERVICE["系统服务会话"]
+        BROKER["FullBroker"]
+    end
+
+    subgraph BACKGROUND["后台会话"]
+        SEAT["Full Seat"]
+        WORKER["Worker"]
+        CAPTURE["画面采集"]
+        APP["Windows 应用"]
+    end
+
+    USER --> HOST
+    CLIENT --> HOST
+    HOST -->|"RDP 子会话"| APP
+    HOST -->|"Full"| BROKER
+    BROKER --> SEAT
+    HOST <-->|"本机通信"| WORKER
+    WORKER --> APP
+    APP --> CAPTURE
+    CAPTURE -->|"GPU 共享纹理"| VIEW
+```
+
+查看窗口、自动化任务与后台登录会话分别管理生命周期。
+
+| 操作 | 后台登录 | 已打开应用 | 自动化 |
+|---|---|---|---|
+| 隐藏窗口 | 保留 | 运行 | 运行 |
+| 暂停并接管 | 保留 | 运行 | 暂停 |
+| 停止自动化 | 保留 | 运行 | 停止 |
+| 断开连接 | 保留 | 保留 | 停止 |
+| 结束会话 | 注销 | 关闭 | 停止 |
+
+隐藏查看窗时可以停止不必要的预览采集。断开后重新连接可以复用已有登录，结束会话则由 Windows 注销该会话并释放其应用资源。
+
+[Host 与会话接口](docs/interfaces.zh-CN.md)
 
 </details>
 
 <details>
-<summary><b>🛠️ 点击展开：从源码离线构建与打包命令</b></summary>
+<summary><b>2. RDP 与 Full 会话创建机制</b></summary>
 
-环境要求：Windows x64、PowerShell 7、稳定版 .NET SDK 10.0.x、Visual Studio C++ x64 生成工具、Windows SDK 10.0.26100.0 以及带 CTest 的 CMake 3.21+。构建前请先初始化固定版本的 `third_party/WinPcmFork` 子模块，在仓库根目录执行以下[构建与发布](docs/release.zh-CN.md)命令：
+RDP 路线通过 `WTSEnableChildSessions` 启用 Windows 子会话功能，按需创建微软 RDP ActiveX 控件，并通过本机回环地址和 `ConnectToChildSession` 属性建立子会话连接。
+
+Full 路线通过 `FullHost.dll` 动态检查 Windows 无头会话接口，使用受保护的运行目录和独立的临时系统服务完成登录。
+
+```text
+主会话 · AlongDesk Host
+    │
+    ├── 检查系统入口与账户凭据
+    ├── 准备受保护的运行目录
+    │
+    ▼
+Session 0 · FullBroker
+    │
+    ├── 绑定当前活动控制台
+    ├── 创建 Full 类型的无头交互会话
+    ├── 验证新会话身份
+    │
+    ▼
+后台会话 · Full Seat
+    │
+    ├── 显示模式与输入控制
+    ├── 音频状态与自动化回执
+    └── 建立可信通信
+```
+
+Host 与 Full Seat 通过命名管道通信，核对进程身份、会话编号和登录时间戳，确保控制请求交给当前登录实例。
+
+断开连接时保留 Full 登录及控制端。结束会话时调用系统停止接口，确认登录实例退出后再执行资源清理及音频恢复。
+
+[Full 实现与验证](HeadlessSession/docs/design.zh-CN.md) · [会话路线说明](docs/session-routes.zh-CN.md)
+
+</details>
+
+<details>
+<summary><b>3. GPU 共享纹理管线与 0.221 ms 内部传输实测</b></summary>
+
+人工查看和自动化视觉采集使用独立的图像通道。前者面向整会话预览，后者面向单窗口连续帧读取。
+
+```mermaid
+flowchart LR
+    SCENE["后台会话图像"]
+    SCENE --> CAP["WGC / DXGI"]
+    CAP --> GPU["D3D11 共享纹理"]
+    GPU --> VIEW["主会话交换链"]
+    CAP -.-> MEM["共享内存回退"]
+    MEM --> VIEW
+
+    SCENE --> WIN["单窗口 WGC"]
+    WIN --> FRAME["共享内存帧流"]
+    FRAME --> CV["Python / C# / OpenCV"]
+```
+
+采集端与显示端通过 Adapter LUID 匹配共同可用的显卡。后台会话将画面复制到 D3D11 共享纹理，主会话通过键控互斥量取得纹理并提交至交换链。
+
+DXGI 采集支持在 GPU 上合成独立硬件光标。预览采用最新帧交接策略，主端繁忙时可以跳过尚未消费的旧帧。
+
+RDP 的 DXGI 路径失败时可以尝试 WGC，再回退至原生 RDP。Full 自动模式优先尝试 DXGI，其次使用 WGC 共享纹理，必要时使用限帧共享内存传输。
+
+**内部传输分段实测**
+
+在 RTX 5070 Ti 16 GB 与 4K 240Hz 显示器平台上，将后台会话设为 2560×1440 @ 240 Hz，使用 RDP DXGI 低延迟模式。
+
+独立计时实验连续采样 7 秒，获得 1,628 个有效配对帧。
+
+| 处理阶段 | 耗时中位数 |
+|---|---:|
+| 取得画面纹理 | 0.038 ms |
+| 提交共享纹理复制 | 0.010 ms |
+| 跨会话纹理交接 | 0.076 ms |
+| 主端复制与提交准备 | 0.081 ms |
+| 内部传输总耗时 | 0.221 ms |
+
+总耗时按每帧各阶段相加后取中位数，因此与各阶段中位数直接相加存在差异。
+
+该指标覆盖采集取帧至主端调用画面提交接口前的软件处理阶段。会话刷新、Windows 画面合成和主屏显示等待会进一步影响最终可见延迟。
+
+[RDP 与 GPU 预览机制](docs/rdp-child-session.zh-CN.md) · [早期实验记录](docs/rdp-evidence.zh-CN.md)
+
+</details>
+
+<details>
+<summary><b>4. WinPcmFork 混音前音频分流</b></summary>
+
+在已验证的 Windows 系统上，Full 登录会触发 Windows 音频服务切换主音频会话，导致原主会话的播放流受到静音策略影响。
+
+[WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) 将音频处理模块接入 Windows 共享模式音频引擎，在端点混音及第三方声卡音效之前分离播放流，并结合系统音频事件识别其所属会话。
+
+```text
+主会话应用                      Full 会话应用
+    │                              │
+    ▼                              ▼
+混音前播放流分离                  Full 播放流识别
+    │                              │
+主会话独立增益                    Full 独立增益
+    │                              │
+Session 0 同源时钟转播              │
+    │                              │
+    └──────────────┬───────────────┘
+                   ▼
+          系统音效与物理输出设备
+```
+
+主会话默认保持声音输出，Full 默认静音。两个会话可以分别调节总增益，各应用原有的音量控制仍然有效，扬声器或耳机的物理主音量由两者共享。
+
+音频采样和处理保留在 Windows 音频引擎内完成，无需安装虚拟声卡驱动或向目标应用注入模块。
+
+默认播放设备发生变化后，主程序会报告是否需要重新绑定音频路由。确认 Full 注销后，系统按设置检查主会话声音并在必要时尝试恢复。
+
+[音频路由说明](HeadlessSession/docs/audio-relay.zh-CN.md) · [音频实测与验证](HeadlessSession/docs/testing.zh-CN.md)
+
+</details>
+
+<details>
+<summary><b>5. Computer Use 执行器、复合动作与回执</b></summary>
+
+自动化执行器支持托管模式与直连模式。托管模式由 Host 维护任务上下文及近期执行记录，适用于 MCP 和命令行 Agent。直连模式面向持续运行的 Python 与 C# 客户端。
+
+动作执行和控制信号分别使用独立的通信通道，使暂停、取消及输入释放能够独立于普通操作进行处理。
+
+```mermaid
+flowchart TB
+    AGENT["MCP / CLI"] --> HOST["托管任务与回执"]
+    HOST --> ACTION["动作通道"]
+    HOST --> CONTROL["控制通道"]
+    SDK["Python / C# SDK"] --> ACTION
+    SDK --> CONTROL
+
+    ACTION --> WORKER["后台 Worker"]
+    CONTROL --> WORKER
+
+    WORKER --> UIA["UI Automation"]
+    WORKER --> IMAGE["窗口与会话截图"]
+    WORKER --> INPUT["键鼠输入"]
+    WORKER --> STREAM["独立窗口帧流"]
+```
+
+观察层使用 Windows UI Automation，支持批量预取控件属性、裁剪无关容器以及按需截图。
+
+复合操作支持 1–16 个步骤。批次内的 `window.wait` 可以等待并交接新出现的模态窗口，让后续输入继续作用于新的目标窗口。
+
+操作通过 `operationId` 标识，执行回执分别报告输入发送情况、已完成步骤和后续观察结果。遇到超时或连接中断时，可以查询已有记录再决定是否重试。
+
+独立窗口帧流使用 `ADFRM001` 双缓冲共享内存格式，支持 1–120 FPS，可供外部视觉程序直接读取。
+
+[通用 Agent 协议](docs/computer-agent.zh-CN.md) · [Worker 接口](docs/executor-interface.zh-CN.md) · [输入接口](docs/input.zh-CN.md)
+
+</details>
+
+## 使用边界
+
+AlongDesk 使用 Windows 原生会话和图形能力，无需安装内核驱动、向目标应用注入 DLL 或修改 Windows 远程桌面系统文件。
+
+主会话与后台会话共用同一 Windows 用户账户，具有相同的用户文件访问范围及账户权限。请勿将后台会话作为运行不可信程序的安全沙箱。
+
+部分应用只允许同一账户运行一个实例。对于 Chrome、Edge 等浏览器，建议使用独立的用户配置目录，避免新窗口被已有实例接管。
+
+同一宿主和账户在同一时间管理一个后台登录会话。切换会话路线前，请先保存工作并结束当前后台会话。
+
+[安全说明](SECURITY.zh-CN.md) · [应用场景](docs/scenarios.zh-CN.md) · [诊断与修复](docs/diagnostics.zh-CN.md)
+
+## 文档与构建
+
+<details>
+<summary><b>使用指南与技术文档索引</b></summary>
+
+| 使用与配置 | 开发与集成 |
+|---|---|
+| [使用指南](docs/usage.zh-CN.md) | [通用 Agent 接入](docs/computer-agent.zh-CN.md) |
+| [会话路线与升级说明](docs/session-routes.zh-CN.md) | [MCP 与 Computer Use](docs/mcp-computer-use.zh-CN.md) |
+| [应用场景](docs/scenarios.zh-CN.md) | [Host 与命令行接口](docs/interfaces.zh-CN.md) |
+| [诊断与修复](docs/diagnostics.zh-CN.md) | [Worker 与扩展能力](docs/executor-interface.zh-CN.md) |
+| [键鼠与输入法](docs/input.zh-CN.md) | [C# 客户端快速上手](docs/client-quickstart.zh-CN.md) |
+| [Full 使用指南](HeadlessSession/README.zh-CN.md) | [接口命名约定](docs/interface-naming.zh-CN.md) |
+
+| 技术实现 | 测试与发布 |
+|---|---|
+| [RDP 子会话与 GPU 预览](docs/rdp-child-session.zh-CN.md) | [RDP 实验记录](docs/rdp-evidence.zh-CN.md) |
+| [Full 实现与验证](HeadlessSession/docs/design.zh-CN.md) | [Full 测试记录](HeadlessSession/docs/testing.zh-CN.md) |
+| [跨会话音频路由](HeadlessSession/docs/audio-relay.zh-CN.md) | [构建与发布](docs/release.zh-CN.md) |
+
+</details>
+
+<details>
+<summary><b>从源码构建</b></summary>
+
+构建需要 Windows x64、PowerShell 7、.NET SDK 10.0.x 稳定版、Visual Studio C++ x64 生成工具、Windows SDK 10.0.26100.0，以及包含 CTest 的 CMake 3.21 或更高版本。
+
+在仓库根目录初始化 WinPcmFork 子模块。
 
 ```powershell
 git submodule update --init --recursive
-.\native\build.cmd
-.\HeadlessSession\build.cmd --native-only
+```
+
+构建托管项目。
+
+```powershell
 dotnet build .\AlongDesk.sln -c Release
+```
+
+打包脚本会编译两套原生组件并生成完整发行包。
+
+```powershell
 .\scripts\package.ps1 -OutputDirectory .\artifacts\release
 ```
 
+详细的构建依赖、原生组件编译与发布校验流程见[构建与发布说明](docs/release.zh-CN.md)。
+
 </details>
 
----
+## 许可证
 
-## 支持与许可证
+AlongDesk 采用 [GPL-3.0-only](LICENSE) 许可证开源。跨会话音频子模块 [WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) 采用 MIT 许可证独立开源。
 
-如果 AlongDesk 帮你把物理鼠标、键盘和主桌面焦点从后台任务手里解放了出来，欢迎在右上角点一颗 **Star ⭐** 支持项目持续演进，也欢迎分享给正在折腾 Windows AI Agent、Computer Use 或桌面自动化的开发者。
-
-项目源码采用 [GPL-3.0-only](LICENSE) 许可证开源（自研跨会话混音前音频子模块 [WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) 采用 MIT 许可证独立开源）。第三方组件声明与安全边界说明见 [THIRD_PARTY.zh-CN.md](THIRD_PARTY.zh-CN.md) 与 [SECURITY.zh-CN.md](SECURITY.zh-CN.md)。
+[第三方声明](THIRD_PARTY.zh-CN.md) · [安全说明](SECURITY.zh-CN.md)
