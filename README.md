@@ -652,8 +652,10 @@ See the [build and release guide](docs/release.md) for dependency requirements, 
 
 </details>
 
-## License
+## License and thanks
 
 AlongDesk is distributed under the [GPL-3.0-only](LICENSE) license. The [WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) cross-session audio component is independently licensed under MIT.
 
 [Third-party notices](THIRD_PARTY.md) · [Security](SECURITY.md)
+
+Thanks: [LINUX DO](https://linux.do)

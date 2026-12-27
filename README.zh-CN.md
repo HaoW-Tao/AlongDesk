@@ -652,8 +652,10 @@ dotnet build .\AlongDesk.sln -c Release
 
 </details>
 
-## 许可证
+## 许可证与致谢
 
 AlongDesk 采用 [GPL-3.0-only](LICENSE) 许可证开源。跨会话音频子模块 [WinPcmFork](https://github.com/HaoW-Tao/WinPcmFork) 采用 MIT 许可证独立开源。
 
 [第三方声明](THIRD_PARTY.zh-CN.md) · [安全说明](SECURITY.zh-CN.md)
+
+致谢：[LINUX DO](https://linux.do)
