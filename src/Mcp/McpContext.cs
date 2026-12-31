@@ -27,6 +27,8 @@ internal sealed class McpRuntime(uint hostSessionId, AlongDeskClient client, str
 
     public async Task<McpToolResponse> InvokeAsync(McpTool tool, JsonElement args, CancellationToken cancellation)
     {
+        if (tool.Method.StartsWith("recording.", StringComparison.Ordinal))
+            return new(await Client.CallHostAsync(tool.Method, args, cancellation).ConfigureAwait(false));
         if (args.TryGetProperty("desktopId", out var target) && target.ValueKind == JsonValueKind.String &&
             Client.Worker is { } worker && !target.ValueEquals(worker.DesktopId))
             throw new ApiException("session_changed", "desktopId does not match the current Worker.");
@@ -119,8 +121,6 @@ internal sealed class McpRuntime(uint hostSessionId, AlongDeskClient client, str
 
     public async Task<McpToolResponse> SelectWindowAsync(string windowId, CancellationToken cancellation)
     {
-        SelectedWindow = null;
-        ClearCapture();
         WindowInfo info = await Client.SelectWindowAsync(windowId, cancellation).ConfigureAwait(false);
         UpdateSelectedWindow(info);
         return new McpToolResponse(info);

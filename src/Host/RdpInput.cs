@@ -9,6 +9,8 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
     private readonly HashSet<(int Scan, bool Extended)> _keys = [];
     private readonly HashSet<int> _buttons = [];
     internal Action<SeatEvent>? Extra { get; init; }
+    internal Action<SeatEvent>? Dispatch { get; set; }
+    internal Action? GateChanged { get; set; }
     internal bool RelativeMode { get; set; }
     internal void ForgetExtra() => _buttons.RemoveWhere(button => button >= 3 || RelativeMode);
     private uint _x, _y;
@@ -114,9 +116,14 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
         }
         return events;
     }
-    private void Run(Action<IRdpInputSink> action)
+    private void Run(SeatEvent input, Action<IRdpInputSink> action)
     {
-        try { action((IRdpInputSink)control()); }
+        try
+        {
+            var sink = (IRdpInputSink)control();
+            Dispatch?.Invoke(input);
+            action(sink);
+        }
         catch (Exception error) when (error is ExternalException or InvalidComObjectException or InvalidCastException or InvalidOperationException)
         { throw new ApiException("rdp_input_failed", $"RDP input failed (0x{error.HResult:X8})."); }
     }
@@ -124,21 +131,22 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
     {
         _x = x;
         _y = y;
-        Run(sink => sink.SendMouseMoveEvent(x, y));
+        Run(new(SeatCommand.Move, (int)x, (int)y), sink => sink.SendMouseMoveEvent(x, y));
     }
     public void HorizontalWheel(int delta) => Extra!(new(SeatCommand.Wheel, delta, 1));
     public void Relative(int dx, int dy) => Extra!(new(SeatCommand.Relative, dx, dy));
     public void Wheel(int delta)
     {
         if (RelativeMode) Extra!(new(SeatCommand.Wheel, delta));
-        else Run(sink => sink.SendMouseWheelEvent(unchecked((ushort)delta)));
+        else Run(new(SeatCommand.Wheel, delta), sink => sink.SendMouseWheelEvent(unchecked((ushort)delta)));
     }
     public void Key(int scan, bool extended, bool up, bool repeat)
     {
         if (up && !_keys.Contains((scan, extended))) return;
         bool wasHeld = _keys.Contains((scan, extended));
         if (!up) _keys.Add((scan, extended));
-        Run(sink => sink.SendKeyboardEvent(0, (ushort)scan, up, !up && (repeat || wasHeld), extended));
+        Run(new(SeatCommand.Key, scan, (extended ? 1 : 0) | (up ? 2 : 0)),
+            sink => sink.SendKeyboardEvent(0, (ushort)scan, up, !up && (repeat || wasHeld), extended));
         if (up) _keys.Remove((scan, extended));
     }
     public void MouseButton(int button, bool up)
@@ -146,7 +154,7 @@ internal sealed class RdpInput(Func<object> control, Func<(string Desktop, bool 
         if (up && !_buttons.Contains(button)) return;
         if (!up) _buttons.Add(button);
         if (button >= 3 || RelativeMode) Extra!(new(SeatCommand.Button, FullTransport.Button(button, up)));
-        else Run(sink => sink.SendMouseButtonEvent(button, !up, _x, _y));
+        else Run(new(SeatCommand.Button, FullTransport.Button(button, up)), sink => sink.SendMouseButtonEvent(button, !up, _x, _y));
         if (up) _buttons.Remove(button);
     }
     public bool ReleaseAll()

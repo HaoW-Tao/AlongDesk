@@ -8,14 +8,14 @@
 
 `alongdesk-mcp.exe` 使用标准 MCP stdio（JSON-RPC 2.0）通信，与主程序共用发行包内的 `runtime/`。服务同时兼容 `2025-11-25` 初始化握手协议与 `2026-07-28` 无状态逐请求协议。
 
-`agent`（6 个工具）中的 `computer_open` 和 `all`（27 个工具）中的 `desktop_host_start` 均可传 `route`（`rdp` 或 `full`）。操作前检查 `sessionRoute`。两条路线共用工具名。
+`agent` 中的 `computer_open` 和 `all` 中的 `desktop_host_start` 均可传 `route`（`rdp` 或 `full`）。操作前检查 `sessionRoute`。两条路线共用工具名。
 
 | 使用场景 | 工具集参数 | 控制范围 |
 | --- | --- | --- |
-| 让通用 AI Agent 在主会话操作子桌面 | `--toolset agent` | **6 个托管工具**：由 Host 维护任务句柄、UIA/视觉观察、复合 `steps`、单步直接回图与取消 |
-| 沿用细粒度语义或单工具接入 | `all`（默认）、`semantic` 或 `computer` | 分别提供 `27`、`26`、`10` 个工具；由当前 MCP 进程直接持有 Worker |
+| 让通用 AI Agent 在主会话操作子桌面 | `--toolset agent` | 共 **10 个工具**，其中 6 个用于 Host 托管自动化，4 个用于录制 |
+| 沿用细粒度语义或单工具接入 | `all`（默认）、`semantic` 或 `computer` | 分别提供 **31**、**30**、**14** 个工具，均包含相同的 4 个录制工具。当前 MCP 进程直接持有自动化 Worker |
 
-同一时刻一个子桌面仅由一个 Worker 驱动，已有任务运行时新请求会返回 `busy`。不支持 MCP 的宿主可按 [SKILL.md](../SKILL.md) 与[通用 Agent 接入](computer-agent.zh-CN.md)直接调用 `alongdeskctl.exe`。
+同一时刻一个子桌面仅由一个自动化 Worker 驱动，启动第二个 Worker 会返回 `busy`。录制可以和托管或直连自动化并行。不支持 MCP 的宿主可按 [SKILL.md](../SKILL.md) 与[通用 Agent 接入](computer-agent.zh-CN.md)直接调用 `alongdeskctl.exe`。
 
 ## 1. 启动参数（`alongdesk-mcp.exe`）
 
@@ -38,7 +38,7 @@
 
 ## 2. MCP 客户端配置（`mcpServers`）
 
-### 推荐：托管 Agent 工具集（6 个工具）
+### 推荐使用托管 Agent 工具集（10 个工具）
 
 可先在本机执行 `alongdeskctl.exe computer.describe` 查看实际程序路径，再按宿主格式配置：
 
@@ -53,7 +53,7 @@
 }
 ```
 
-### 完整经典工具集（27 个工具）
+### 完整经典工具集（31 个工具）
 
 ```json
 {
@@ -93,6 +93,19 @@
 | `computer_act` | 必填 `computerId` 与唯一 `operationId`，支持单步 `method` + `params` 或复合序列 `steps`（`1..16` 步，支持批内 `window.wait` 模态弹窗平滑交接、`element.wait`、`expect.receiver`、`expect.focused` 与断点回执），配合 `observationId` 与可选 `after` |
 | `computer_control` | 传 `computerId` 与 `action: "pause"|"resume"|"cancel"`（取消需附带在途 `operationId`） |
 | `computer_close` | 关闭 `computerId`，释放输入、还原原输入法与查看窗状态，保留子桌面运行中的应用；若为临时冷启动测试会话，请继续通过 `alongdeskctl` 先调用 `session.logoff` 再调用 `host.quit` 完整清理 |
+
+### 所有工具集均可使用的录制功能
+
+以下工具直接调用 Host，无须启动 Worker 或传入 `desktopId`、`computerId`。伴随会话就绪后即可枚举录制源和开始录制。录制内容可能包含敏感画面与按键，须经用户授权后使用。
+
+| 工具 | Host RPC | 用法 |
+| --- | --- | --- |
+| `recording_sources` | `recording.sources` | 传 `{}` 列出整屏源及可见且未最小化的窗口。单窗录制时将返回的 `windowId` 传给 `target`。 |
+| `recording_start` | `recording.start` | 传 `{}` 默认以 60 FPS 录制子桌面整屏，保留原始尺寸并录入鼠标指针。可选 `target`（`"desktop"` 或窗口 ID）、整数 `fps`（1–240）、`maxHeight`（0 或正偶数）、`captureCursor`、`outputDirectory` 与 `note`。 |
+| `recording_status` | `recording.status` | 传 `{}` 查询活动标记 `active`、`current` 中的实时时长、帧数与事件数，以及最近一次录制摘要 `last`。 |
+| `recording_stop` | `recording.stop` | 传 `{}` 完成视频封尾、时间戳与 SQLite 索引校验。检查 `status`，完成后可通过 `files` 打开录制产物和本地复盘页面。 |
+
+单窗失焦时画面继续录制，只有目标窗口或同进程关联弹窗位于前台时才采集输入。输入事件来源分为 `manual`、`automation` 和 `session`。暂停自动化、人工接管或关闭 Worker 均可继续录制。断开、注销子会话或退出 Host 前，Host 会自动停止并完成封尾。独立的 `desktop_recorder` 工具控制 Worker 的内存步骤记录器。
 
 ### 读图通路校验
 

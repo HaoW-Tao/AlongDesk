@@ -11,6 +11,12 @@ internal static class Program
         try
         {
             if (args is ["--check-full-support"]) return FullNative.Probe();
+            if (args is ["--recording", var login, var recordingTicket, var recordingOwner])
+            {
+                Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+                return RecordingProcess.RunAsync(int.Parse(login), Guid.ParseExact(recordingTicket, "N"),
+                    int.Parse(recordingOwner)).GetAwaiter().GetResult();
+            }
             if (args is ["--pointer-seat", var pointerSession, var pointerTicket, var pointerOwner])
                 return FullSeat.PointerAsync(int.Parse(pointerSession), Guid.ParseExact(pointerTicket, "N"), int.Parse(pointerOwner)).GetAwaiter().GetResult();
             if (args is ["--full-seat", var target, var root])

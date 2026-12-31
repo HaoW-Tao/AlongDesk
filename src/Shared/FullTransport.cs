@@ -4,7 +4,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace AlongDesk;
 
-internal enum SeatCommand { Stop, Release, Move, Button, Wheel, Key, Volume, Batch, Receipt, Launch, Preview, Relative, Display, DisplayResult, ManualFailed, Benchmark }
+internal enum SeatCommand { Stop, Release, Move, Button, Wheel, Key, Volume, Batch, Receipt, Launch, Preview, Relative, Display, DisplayResult, ManualFailed, Benchmark, Recording }
 internal sealed record DisplayRequest(int Width, int Height, int Hz);
 internal sealed record DisplayReply(int Error, FullDisplay Mode);
 

@@ -98,7 +98,8 @@ internal sealed class PipeApiServer(string name, Func<ApiRequest, uint, Cancella
                     if (method == "process.wait") limit.CancelAfter(TimeSpan.FromSeconds(100));
                     if (method == "viewer.benchmark") limit.CancelAfter(TimeSpan.FromSeconds(75));
                     if (method is "computer.act" or "computer.observe" or "computer.close") limit.CancelAfter(TimeSpan.FromSeconds(135));
-                    if (method is "session.connect" or "session.logoff") limit.CancelAfter(TimeSpan.FromSeconds(180));
+                    if (method is "session.connect" or "session.logoff" or "session.disconnect" or
+                        "recording.start" or "recording.sources" or "recording.stop") limit.CancelAfter(TimeSpan.FromSeconds(180));
                     if (method == "process.launch")
                         limit.CancelAfter(TimeSpan.FromSeconds(Protocol.LaunchRpcTimeoutSeconds));
                     stage = "validate";

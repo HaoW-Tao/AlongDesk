@@ -8,7 +8,7 @@
 
 按钮支持 `left/right/middle/x1/x2`，横滚用 `horizontal:true`。坐标以截图为准，查看器等比黑边与裁切不改变 Worker 坐标。`viewer.set {"relativeMouse":true}` 供人工接管使用（Ctrl+Alt+M 开启，Esc 退出）。Worker 相对移动用 `input.move` 和 `mode:"relative"`。
 
-适用 AlongDesk 1.0.0（协议 `0.9`）。Host、Worker、客户端 SDK、CLI 桥接和内置 `alongdesk-mcp.exe` 均属底座组件。完整键鼠参数与 RDP 通道见[输入接口](input.zh-CN.md)，通用 Agent 生命周期见 [SKILL.md](../SKILL.md) 与[通用 Agent 接入](computer-agent.zh-CN.md)。
+适用 AlongDesk 1.0.1（协议 `0.9`）。Host、Worker、客户端 SDK、CLI 桥接和内置 `alongdesk-mcp.exe` 均属底座组件。完整键鼠参数与 RDP 通道见[输入接口](input.zh-CN.md)，通用 Agent 生命周期见 [SKILL.md](../SKILL.md) 与[通用 Agent 接入](computer-agent.zh-CN.md)。
 
 两条路线共用 Worker 方法。`worker.status` 返回 `sessionRoute` 和 `inputTransports.effectiveRdp`。在 Full 下，`transport:"rdp"` 与 `defaultTransport:"rdp"` 通过可信 Seat 执行，返回 `effectiveTransport:"sendInput"`。隐藏预览时自动化继续运行，断开连接会结束 Worker 连接。
 
@@ -70,7 +70,7 @@ Host、Worker 与客户端须使用同一版本构建。应用由 Host 启动，
 | --- | --- | --- |
 | `window.list` | 可选 `processId`、`titleContains`、`maxResults`（`1..128`，默认 `32`） | 返回最多 `maxResults` 个允许且可见的窗口及 `truncated` |
 | `window.wait` | `processId` 或 `titleContains`；可选 `maxResults`、`timeoutSeconds`（`1..90`）、`requireForeground` | 等待可见窗口出现（`requireForeground: true` 要求目标处于前台，托管批内可自动锚定接收者） |
-| `window.select` | `windowId` | 选择并尝试聚焦目标窗口 |
+| `window.select` | `windowId` | 仅在确认目标窗口已取得前台且未最小化后提交选择 |
 | `window.get` | `{}` | 当前选中窗口的实际 `bounds`/`state`、标题、进程与焦点状态 |
 | `window.set` | `bounds:{x,y,width,height}` 和/或 `state:"normal"\|"minimized"\|"maximized"` | 返回实际 `window` 与 `applied`，并清空旧截图和控件引用 |
 | `window.capture` | `source:"screen"\|"window"\|"desktop"`（默认 `screen`）；可选 `crop`、`maxWidth`、`maxHeight`、`returnImageBase64`、`writeFile` | Worker 端单次裁剪缩放编码 PNG（返回源物理尺寸 `width/height` 与交付像素 `imageWidth/imageHeight`）、`captureId`、`imageOrigin`、`window`、`capturedAt` |
@@ -139,7 +139,7 @@ Python 端可通过 `examples/alongdesk_client.py` 中的 `AlongDeskFrameReader(
 
 人工接管流程：`worker.pause` → 确认 `paused: true, inputReleased: true` → Host `viewer.show`（若开启了 `viewOnly` 则关闭仅查看）→ 人工操作 → `worker.resume` → 重新选择窗口并观察。
 
-Worker 状态包括 `ready`、`busy`、`pausing`、`paused`、`release_failed`。暂停关闭动作入口后最多等待 5 秒确认在途动作结束（超时返回 `pause_unconfirmed`；输入释放未确认返回 `input_release_unconfirmed`）。暂停期间普通方法返回 `worker_paused`，`status/resume/pause/stop` 走独立控制通道不受普通动作锁阻塞。错误、取消、暂停、停止和客户端退出均会自动释放 Worker 持有的按键与鼠标键。
+Worker 状态包括 `ready`、`busy`、`pausing`、`paused`、`release_failed`。暂停关闭动作入口后最多等待 5 秒确认在途动作结束。超时返回 `pause_unconfirmed`，输入释放未确认返回 `input_release_unconfirmed`。暂停期间普通方法返回 `worker_paused`，`status/resume/pause/stop` 走独立控制通道不受普通动作锁阻塞。取消、暂停、停止、客户端退出和动作异常时会自动释放 Worker 持有的按键与鼠标键。其中 `window.select` 和 `window.capture` 报错时保留已有按住状态。
 
 ### 进程与环境
 
@@ -147,6 +147,8 @@ Worker 状态包括 `ready`、`busy`、`pausing`、`paused`、`release_failed`�
 
 ### 窗口与控件
 
+- `window.select` 与 `window.capture` 全程不注入键鼠事件。选窗失败时，Worker 保留原选中窗口、截图与 UIA 控件引用。继续操作前请确认实际前台，焦点、窗口尺寸与引用有效期仍按原规则校验。
+- 若返回 `focus_not_acquired` 或抓帧期间发生 `focus_changed`，请查看 `error.details`（C# 的 `ApiException.Details`）。其中 `stage` 标识失败阶段，`anchorFocused` 表示本次锚点是否取得过前台。目标窗口 `target` 与实际前台窗口 `foreground` 均包含 `hwnd`、`pid`、`className`、`ownerHwnd`、`enabled` 和 `minimized`。句柄均为十六进制字符串，空前台对应 `hwnd: "0"`、`pid: 0`。
 - `window.get/set` 作用于已选窗口。`bounds` 使用子会话屏幕像素（宽高 `64..16384`，`x/y` `-32768..32768`，须与子会话桌面相交）；调整最小化或最大化窗口尺寸时应显式传 `state: "normal"`。
 - UIA 查询采用 `IUIAutomationCacheRequest`（`TreeScope_Element | TreeScope_Children`）批量预取所选窗口的 Control View，支持同子会话内跨进程嵌入子控件（如 WebView2、XAML Islands、通用文件对话框；显式配置 `--allow-exe` 时写操作亦校验子控件所属 EXE）。单次 provider 超时 1 秒，整次查询预算 5 秒。
 - `filter: "interactive"` 默认扫描最多 4096 节点并返回最多 128 个交互节点（深度上限 16），同时区分展示截断 `truncated` 与完备负证据 `complete`。密码控件不读取名称与值；普通 `name`/`value` 最多返回 `128`/`256` 字符，`automationId`/`className` 最多 `96`/`64` 字符，而只读 `element.check` 在截断前按原始完整属性与未剪枝祖先匹配。

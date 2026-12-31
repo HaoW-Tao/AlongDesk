@@ -3,6 +3,11 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using AlongDesk;
 
+if (args is ["--focus-live"]) { await FocusSmoke.LiveAsync(); return 0; }
+if (args is ["--recording-live", var output]) { await RecordingLive.RunAsync(output); return 0; }
+if (args is ["--recording-fixture", var login, var recordingPipe]) return RecordingLive.Fixture(int.Parse(login), recordingPipe);
+if (args is ["--focus-fixture", var session, var worker, var pipeName])
+    return FocusSmoke.Fixture(uint.Parse(session), uint.Parse(worker), pipeName);
 if (args.Length == 1 && args[0] == "--uia-fixture") { await ElementSmoke.NativeAsync(); return 0; }
 if (args.Length == 2 && args[0] == "--launch-marker") { File.WriteAllText(args[1], "started"); return 0; }
 if (args.Length == 1 && args[0] == "--worker-fixture") { await Task.Delay(120000); return 0; }
@@ -64,6 +69,7 @@ static Process Start(string executable, params string[] arguments)
     ("HostShutdown", HostShutdownSmoke.RunAsync),
     ("InputSession & RdpInput", InputSmoke.RunAsync),
     ("ManagedWorker", ManagedWorkerSmoke.RunAsync),
+    ("RecordingArtifacts", () => RecordingArtifactsSmoke.RunAsync(temporary)),
     ("ComputerSession", ComputerSessionSmoke.RunAsync),
     ("ComputerCLI", () => ComputerCliSmoke.RunAsync(root, temporary)),
     ("MCP agent", () => McpAgentSmoke.RunAsync(root)),

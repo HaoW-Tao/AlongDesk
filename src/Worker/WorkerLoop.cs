@@ -206,13 +206,13 @@ internal sealed class WorkerLoop(WorkerOptions options)
                     }
                     catch (OperationCanceledException) when (activeToken.IsCancellationRequested)
                     {
-                        await actions.ReleaseInputAsync();
+                        await actions.ReleaseOnErrorAsync(method);
                         response = Failure(new ApiException("operation_cancelled", "Worker paused or stopped; partial effects may remain. Do not replay automatically."));
                     }
                     catch (Exception error)
                     {
                         Volatile.Write(ref _lastHostCheckTick, 0);
-                        await actions.ReleaseInputAsync();
+                        await actions.ReleaseOnErrorAsync(method);
                         response = Failure(error);
                     }
                     commandFinished.TrySetResult();

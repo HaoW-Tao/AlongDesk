@@ -112,7 +112,7 @@ internal sealed partial class DesktopActions
         GuiThreadInfo info = new() { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
         uint thread = GetWindowThreadProcessId(window.Handle, out _);
         if (thread == 0 || !GetGUIThreadInfo(thread, ref info))
-            throw new ApiException("focus_changed", "Cannot verify keyboard focus for the selected window.");
+            throw FocusChanged(window, "gui_thread", "Cannot verify keyboard focus for the selected window.");
         return info;
     }
 
@@ -170,7 +170,7 @@ internal sealed partial class DesktopActions
         if (!SameGeometry(state, _selected))
             throw new ApiException("window_changed", "Target geometry or DPI changed. Observe again.");
         if (keyboard && !allowFocusTransition && FocusedHandle(state.Window) != state.Focus)
-            throw new ApiException("focus_changed", "Keyboard focus moved within the window. Observe again.");
+            throw FocusChanged(state.Window, "keyboard_focus", "Keyboard focus moved within the window. Observe again.");
     }
 
     private void CheckManagedInput() => CheckManagedInput(null);
@@ -241,7 +241,7 @@ internal sealed partial class DesktopActions
             if (paired) VerifyTarget(_observed, keyboard: true);
             return window;
         }
-        if (method is "window.select" or "process.launch") ForgetObservation();
+        if (method == "process.launch") ForgetObservation();
         bool input = method.StartsWith("input.", StringComparison.Ordinal);
         bool element = method is "element.invoke" or "element.setValue" or "element.toggle" or "element.select" or "element.expand" or "element.collapse";
         if (!input && !element && method != "window.set")

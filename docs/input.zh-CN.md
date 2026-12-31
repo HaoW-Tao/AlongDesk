@@ -6,7 +6,7 @@
 
 点击、拖拽、按住和释放的 `button` 取值均为 `left/right/middle/x1/x2`。使用 `transport:"rdp"` 时，侧键、横滚轮与相对移动由 RDP 子桌面的 Worker 或 Full 的认证 Seat 执行，结果含 `effectiveTransport:"sendInput"`。同一手势保持原请求通道。人工相对鼠标捕获另见[查看器设置](usage.zh-CN.md)。
 
-适用 AlongDesk 1.0.0（协议 `0.9`）。调用前请确认子桌面已就绪（`ready`）且宿主运行在交互 `WinSta0\Default` 桌面上，随后启动 Worker 并选择目标窗口。指针坐标以最近一次 `window.capture` 返回的 PNG 像素为准。
+适用 AlongDesk 1.0.1（协议 `0.9`）。调用前请确认子桌面已就绪（`ready`）且宿主运行在交互 `WinSta0\Default` 桌面上，随后启动 Worker 并选择目标窗口。指针坐标以最近一次 `window.capture` 返回的 PNG 像素为准。
 
 Full 的兼容传输 `rdp` 由 Seat 执行扫描码、绝对移动、鼠标按键和纵向滚轮。`input.forward` 返回 `transport`、`effectiveTransport`、`sessionRoute`、`inputReleased`。每批 `receipt` 包含 `sequence`、`executed`、`heldKeys`、`heldButtons`、`errorCode`、`inputReleased`。部分执行或回执缺失时，重试前先检查现状。预览失焦只释放人工按键。暂停或停止 Worker 只释放自动化按键。Windows 输入完整性限制仍然适用。
 
@@ -51,7 +51,7 @@ Full 的兼容传输 `rdp` 由 Seat 执行扫描码、绝对移动、鼠标按�
 - 托管 `computer.act` 中的 `input.keyDown` 与 `input.mouseDown` 带租约期限 `holdMs`（`1..120000`，默认 `10000` 毫秒）；对同一按键/鼠标键和原通道传 `renew: true` 可只续期而不重复发送按下事件。
 - `input.press` 会继承同一通道上已持有的修饰键，并在结束时保持该修饰键按下状态。
 - `keyUp` 与 `mouseUp` 仅释放当前 Worker 持有的输入，并沿用按下时记录的扫描码与传输通道。
-- 暂停、停止、取消、动作异常或客户端退出时会自动释放 Worker 持有的全部输入（若 Worker 进程异常终止，Host 也会自动回收其持有的 RDP 键鼠状态）。
+- 暂停、停止、取消或客户端退出时会自动释放 Worker 持有的全部输入。若 Worker 进程异常终止，Host 会回收其持有的 RDP 键鼠状态。动作异常也会触发释放，但 `window.select` 和 `window.capture` 除外，二者全程不注入键鼠事件，包括松开事件。
 - 持有键鼠期间允许继续截图或读取 UIA 树；切换窗口、调整窗口尺寸、执行 UIA 写操作及 `input.type` 前必须先释放已持有的输入（否则返回 `input_busy`）。
 
 C# `Shift + End` 选区示例：

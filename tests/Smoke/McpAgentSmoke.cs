@@ -146,11 +146,12 @@ internal static class McpAgentSmoke
             await Send(new { jsonrpc = "2.0", method = "notifications/initialized" });
             var list = (await Request("tools/list", new { })).GetProperty("result").GetProperty("tools");
             string[] names = list.EnumerateArray().Select(x => x.Text("name")!).ToArray();
-            Check(names.Length == (mode switch { "all" => 27, "semantic" => 26, "computer" => 10, _ => 6 }), "Wrong tool count.");
+            Check(names.Length == (mode switch { "all" => 31, "semantic" => 30, "computer" => 14, _ => 10 }), "Wrong tool count.");
+            Check(names.TakeLast(4).SequenceEqual(["recording_sources", "recording_start", "recording_status", "recording_stop"]), "Recording tools");
             Check(init.Text("instructions")!.Contains("desktop_elements") == names.Contains("desktop_elements"), "Instructions advertise unavailable UIA tools.");
             if (mode == "agent")
             {
-                Check(names.SequenceEqual(new[] { "computer_open", "computer_status", "computer_observe", "computer_act", "computer_control", "computer_close" }), "Agent tools");
+                Check(names.Take(6).SequenceEqual(new[] { "computer_open", "computer_status", "computer_observe", "computer_act", "computer_control", "computer_close" }), "Agent tools");
                 Check((await Call("computer_close", new { })).Flag("isError"), "An ordinary close must require a handle.");
                 Check((await Call("computer_control", new { computerId = "test", action = "cancel" })).Flag("isError"), "Unscoped cancellation");
                 Check((await Request("tools/list", new { _meta = Meta("changed") })).GetProperty("error").GetProperty("code").GetInt32() == -32022, "Ignored version after legacy initialize.");

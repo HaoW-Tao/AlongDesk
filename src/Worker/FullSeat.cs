@@ -17,6 +17,7 @@ internal static class FullSeat
         string args = kind switch
         {
             SeatCommand.Launch => $"--launch-helper AlongDesk-Launch-{ticket:N} {id}",
+            SeatCommand.Recording => $"--recording {id} {ticket:N} {host.Id}",
             SeatCommand.Benchmark => $"--rdp-preview {host.SessionId} {id} {ticket:N}",
             SeatCommand.Preview => $"--rdp-preview {host.SessionId} {id} {ticket:N} {host.Id}",
             _ => throw new ArgumentException("Invalid helper.")
@@ -125,6 +126,7 @@ internal static class FullSeat
                     send(FullTransport.Frame(SeatCommand.Receipt, p[1], owners.Execute(p[1], batch)));
                     break;
                 case SeatCommand.Launch:
+                case SeatCommand.Recording:
                 case SeatCommand.Benchmark:
                 case SeatCommand.Preview:
                     var ticket = await FullTransport.BodyAsync<Guid>(pipe, p[2]);

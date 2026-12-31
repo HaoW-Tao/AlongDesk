@@ -82,7 +82,7 @@ WGC 共享纹理采集端先等唯一的共享纹理空闲，再从缓冲区取�
 
 ## 原生画面暂停与高刷复测
 
-**焦点恢复**。本轮曾遇到不可见系统窗口持续占据子桌面前台。Worker 临时创建的 WinForms 窗口可能把异步等待送到没有消息循环的线程，导致选择和停止都超时。现将临时窗口限制在创建线程内使用和释放，等待焦点时不依赖窗口消息循环。复测得不到前台时返回 `focus_not_acquired`，未发送目标输入，随后可以停止 Worker。这项修改没有强制夺取系统窗口焦点。
+**焦点恢复**。不可见的系统窗口可能一直占据子桌面前台。此前临时 WinForms 窗口可能把后续操作投递给没有消息循环的线程，导致选窗和停止都超时。当前台为空或常规激活失败时，Worker 现在会在屏幕外创建原生 Win32 工具窗口作为锚点，先核实锚点取得前台，再在线程输入队列附着期间确认目标窗口取得前台。解绑并销毁锚点后再次检查目标是否仍处于前台且未最小化。失败时返回 `focus_not_acquired` 与[窗口诊断信息](executor-interface.zh-CN.md#窗口与控件)，全程不注入键鼠事件。
 
 2026-12-21，同一 RDP 子会话，2560×1440 合成滚动画面。实验分别核对了 [RDP 的输出开关](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpbcgr/0be71491-0b01-402c-947d-080706ccf91b) 和 [FreeRDP 的实现](https://github.com/FreeRDP/FreeRDP/blob/master/libfreerdp/gdi/gdi.c)。协议字段只表达暂停与恢复。Host 仅向自己隐藏的 ActiveX 控件发送最小化或恢复尺寸通知。下表采用 Windows RemoteFX Graphics 计数器，未抓包，无法据此断定发出了哪种协议消息。
 

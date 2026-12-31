@@ -185,6 +185,13 @@ internal static class ManagedWorkerSmoke
             Task Result(object value) => reply(new(id, true, value, null));
             switch (cmd.GetProperty("method").GetString())
             {
+                case "window.capture":
+                    await reply(Protocol.Failure(id, new ApiException("focus_changed", "capture interrupted")
+                    {
+                        Details = JsonSerializer.SerializeToElement(new { stage = "capture_after", anchorFocused = true,
+                            target = new { hwnd = "10", pid = 42 }, foreground = new { hwnd = "0", pid = 0 } })
+                    }));
+                    break;
                 case "input.type": input.SetResult(() => Result(new { inserted = true })); break;
                 case "worker.status":
                     if (Interlocked.Increment(ref statuses) == 1)
@@ -217,6 +224,16 @@ internal static class ManagedWorkerSmoke
             var p = JsonSerializer.SerializeToElement(new { desktopId = ready.GetProperty("desktopId").GetString() });
             Task<WorkerResult> Call(string method, CancellationTokenSource? token = null) =>
                 client.CallAsync(method, p, token?.Token ?? limit.Token);
+
+            try { await Call("window.capture"); throw new Exception("Missed focus change."); }
+            catch (ApiException ex) when (ex.Code == "focus_changed")
+            {
+                JsonElement details = JsonSerializer.SerializeToElement(Protocol.Failure("bridge", ex), Protocol.Json)
+                    .GetProperty("error").GetProperty("details");
+                Check(details.GetProperty("stage").GetString() == "capture_after" && details.GetProperty("anchorFocused").GetBoolean()
+                    && details.GetProperty("target").GetProperty("pid").GetInt32() == 42
+                    && details.GetProperty("foreground").GetProperty("hwnd").GetString() == "0", "Lost focus details in transit.");
+            }
 
             var typing = Call("input.type");
             var finishTyping = await input.Task.WaitAsync(limit.Token);

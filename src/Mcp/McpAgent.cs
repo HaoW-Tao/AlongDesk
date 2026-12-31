@@ -16,6 +16,8 @@ internal sealed class McpAgent(uint hostSessionId, string defaultTransport, stri
 
     public async Task<McpToolResponse> InvokeAsync(McpTool tool, JsonElement args, CancellationToken cancellation)
     {
+        if (tool.Method.StartsWith("recording.", StringComparison.Ordinal))
+            return new(await new PipeClient(hostSessionId).CallAsync(tool.Method, args, cancellation).ConfigureAwait(false));
         if (tool.Method == "computer.open")
         {
             args = OpenArguments(args);

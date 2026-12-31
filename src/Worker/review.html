@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>AlongDesk · Replay</title>
+<style>
+*{box-sizing:border-box}
+body{background:#10171e;color:#f0f5f8;font:15px/1.5 system-ui,sans-serif;max-width:1800px;margin:auto;padding:3vw}
+header,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header{justify-content:space-between;margin-bottom:18px}
+h1{font-size:22px;margin:0}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,22%);gap:24px}
+video{background:#05090c;width:100%;max-height:72vh;display:block}
+aside{background:#1c2732;border-radius:12px;padding:20px}
+b{display:block;font:16px/1.6 Consolas,monospace;margin:4px 0 16px;overflow-wrap:anywhere}
+small,span,footer{color:#adbfce}
+button,select{padding:9px 15px;font:inherit;cursor:pointer;color:inherit;border:0;border-radius:7px;background:#2b3a48}
+button:hover{background:#42576a}
+#play{background:#76e2c6;color:#0a2224}
+#changes{white-space:pre-wrap;max-height:220px;overflow:auto;color:#76e2c6}
+#seek{width:100%;margin:18px 0;accent-color:#76e2c6}
+footer{margin-top:20px}
+@media (max-width:880px){main{grid-template-columns:1fr}}
+</style>
+<header><h1 data-zh="AlongDesk · 录制回看">AlongDesk · Replay</h1><span id="summary"></span></header>
+<main>
+<section>
+<video id="video" preload="auto" src="video.mp4" playsinline></video>
+<input id="seek" type="range" min="0" value="0" aria-label="Frame">
+<nav>
+<button id="play" data-zh="播放">Play</button>
+<button id="prev" data-zh="← 上一帧">← Previous</button>
+<button id="next" data-zh="下一帧 →">Next →</button>
+<button id="jump" data-zh="下次按键或点击">Next key or click</button>
+<select id="rate" aria-label="Speed">
+<option value=".25">0.25×</option><option value=".5">0.5×</option><option selected value="1">1×</option>
+<option value="1.5">1.5×</option><option value="2">2×</option>
+</select>
+</nav>
+</section>
+<aside>
+<small data-zh="帧号 · 时间">Frame · Time</small><b id="time"></b>
+<small data-zh="帧开始时按住">Held at frame start</small><b id="held"></b>
+<small data-zh="事件来源">Event sources</small><b id="sources"></b>
+<small data-zh="帧内动作">Actions</small><b id="changes"></b>
+<small data-zh="相对位移 Δx / Δy">Relative Δx / Δy</small><b id="delta"></b>
+<small data-zh="帧末光标位置（视频像素）">Cursor at frame end (px)</small><b id="cursor"></b>
+<small data-zh="画面采集时间">Capture time</small><b id="stamp"></b>
+</aside>
+</main>
+<footer data-zh="空格播放或暂停，方向键逐帧。相对位移为原始鼠标计数。">Space to play or pause. Use ← and → to step by frame. Relative movement is in raw mouse counts.</footer>
+<script src="review.js"></script>
+<script>
+const zh = navigator.language.startsWith("zh");
+if (zh) {
+  document.documentElement.lang = "zh-CN";
+  document.querySelectorAll("[data-zh]").forEach(el => el.textContent = el.dataset.zh);
+}
+const get = id => document.getElementById(id);
+const video = get("video"), seek = get("seek"), play = get("play"), last = reviewFrames.length - 1;
+let current = 0;
+seek.max = last;
+get("summary").textContent = reviewFrames.length + (zh ? " 帧" : " frames") + " · " + fps + " FPS · " + (reviewFrames.length / fps).toFixed(2) + " s";
+function describe(event) {
+  const name = event.key || event.button || event.action;
+  const change = event.pressed === undefined ? "" : event.pressed ? " ↓" : " ↑";
+  return event.source + " · " + name + change + (event.delta ? " " + event.axis + " " + event.delta : "");
+}
+function draw(index) {
+  current = Math.max(0, Math.min(index, last));
+  const frame = reviewFrames[current];
+  seek.value = current;
+  get("time").textContent = "#" + current + " · " + (current / fps).toFixed(3) + " s";
+  get("held").textContent = [...frame.before.keys, ...frame.before.buttons].join(" + ") || "—";
+  get("sources").textContent = frame.sources.join(" · ") || "—";
+  get("changes").textContent = frame.actions.map(describe).join("\n") || "—";
+  get("delta").textContent = frame.dx + " / " + frame.dy;
+  get("cursor").textContent = frame.cursor_end ? frame.cursor_end.join(" / ") : "—";
+  get("stamp").textContent = (frame.capture_ns / 1e6).toFixed(2) + " ms" +
+    (frame.repeat ? (zh ? " · 重复帧" : " · repeat") : "");
+}
+function go(index) {
+  video.pause();
+  draw(index);
+  video.currentTime = (current + 0.25) / fps;
+}
+function tick(now, metadata) {
+  if (!video.paused) draw(Math.round(metadata.mediaTime * fps));
+  video.requestVideoFrameCallback(tick);
+}
+if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(tick);
+else video.ontimeupdate = () => { if (!video.paused) draw(Math.floor(video.currentTime * fps)); };
+video.onplay = () => play.textContent = zh ? "暂停" : "Pause";
+video.onpause = () => play.textContent = zh ? "播放" : "Play";
+video.onended = () => draw(last);
+play.onclick = video.onclick = () => video.paused ? video.play() : video.pause();
+seek.oninput = () => go(Number(seek.value));
+get("rate").onchange = event => video.playbackRate = Number(event.target.value);
+get("prev").onclick = () => go(current - 1);
+get("next").onclick = () => go(current + 1);
+get("jump").onclick = () => {
+  for (let i = current + 1; i <= last; i++)
+    if (reviewFrames[i].actions.some(e => e.action === "key" || e.action === "click")) return go(i);
+  go(last);
+};
+document.onkeydown = event => {
+  if (event.code === "Space") play.click();
+  else if (event.code === "ArrowLeft") go(current - 1);
+  else if (event.code === "ArrowRight") go(current + 1);
+  else return;
+  event.preventDefault();
+};
+draw(0);
+</script>
+</html>

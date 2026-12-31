@@ -12,9 +12,37 @@
 
 `session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`host.start`、`session.connect` 和 `computer.open` 均可传 `route`，省略时沿用当前路线。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:true`。开始自动化前请核对路线。[两种会话](session-routes.zh-CN.md)
 
+## 录制子会话
+
+连接就绪后可直接调用以下 Host 接口，无需启动 Worker。示例使用整屏。将 `target` 换为来源列表里的 `windowId` 可录制单窗。详见[参数与产物](interfaces.zh-CN.md)。
+
+```csharp
+var sources = await client.GetRecordingSourcesAsync();
+await client.StartRecordingAsync(target: "desktop", fps: 37, maxHeight: 720);
+try
+{
+    await Task.Delay(2000);
+    Console.WriteLine(await client.GetRecordingStatusAsync());
+}
+finally { Console.WriteLine(await client.StopRecordingAsync()); }
+```
+
+现有示例的两个客户端都支持以下写法。
+
+```python
+import time
+sources = client.recording_sources()
+client.recording_start(target="desktop", fps=37, max_height=720, capture_cursor=False)
+try:
+    time.sleep(2)
+    print(client.recording_status())
+finally:
+    print(client.recording_stop()["files"])
+```
+
 ## 1. 运行随包完整示例
 
-1. 解压 `AlongDesk-1.0.0-win-x64.zip`，以管理员身份启动 `AlongDesk.exe`，点击「连接桌面」并等待状态显示「已就绪」。
+1. 解压 `AlongDesk-1.0.1-win-x64.zip`，以管理员身份启动 `AlongDesk.exe`，点击「连接桌面」并等待状态显示「已就绪」。
 2. 在同一 Windows 账户的 PowerShell 中进入解压目录，执行：
 
 ```powershell
@@ -34,7 +62,7 @@ dotnet run --project .\examples\QuickStart -c Release -- .\src\Worker\bin\Releas
 
 ## 2. 自绘启动器与双进程示例
 
-在已就绪的 **1.0.0 Host** 子桌面且无其他客户端占用 Worker 时，可运行视觉与 RDP 扫描码模式：
+在已就绪的 **1.0.1 Host** 子桌面且无其他客户端占用 Worker 时，可运行视觉与 RDP 扫描码模式：
 
 ```powershell
 .\examples\QuickStart\AlongDesk.QuickStart.exe --visual .\alongdesk-worker.exe .\examples\DemoApp\AlongDesk.DemoApp.exe

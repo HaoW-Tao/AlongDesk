@@ -269,7 +269,9 @@ CLI 默认将观察图片写入 `%LOCALAPPDATA%\AlongDesk\computer\<computerId>\
 
 ## 6. MCP 托管入口（`--toolset agent`）
 
-启动 `alongdesk-mcp.exe --toolset agent` 可通过标准 stdio MCP 暴露对应的 6 个托管工具：`computer_open`、`computer_status`、`computer_observe`、`computer_act`、`computer_control`、`computer_close`。JSON 参数与上述 CLI 一致；返回的首个 `content` 块为 JSON 文本，存在截图时主图位于第一个 `type: "image"` 块（其后可选跟随标注图与前后对比拼图）。MCP 连接断开时会自动回收其持有的托管任务。协议握手与多工具集说明见[MCP 接入指南](mcp-computer-use.zh-CN.md)。
+启动 `alongdesk-mcp.exe --toolset agent` 可通过标准 stdio MCP 使用 10 个工具。其中 6 个托管工具为 `computer_open`、`computer_status`、`computer_observe`、`computer_act`、`computer_control`、`computer_close`。JSON 参数与上述 CLI 一致。返回的首个 `content` 块为 JSON 文本，存在截图时主图位于第一个 `type: "image"` 块，其后可选跟随标注图与前后对比拼图。
+
+Host 另提供独立于任务的 `recording_sources`、`recording_start`、`recording_status` 和 `recording_stop`。断开 MCP 连接时会自动回收其持有的托管任务。Worker 退出后录制仍会继续，可调用 `recording_stop` 完成封尾并取得文件路径。详见[录制工具](mcp-computer-use.zh-CN.md#所有工具集均可使用的录制功能)。
 
 ## 7. 常见错误速查
 

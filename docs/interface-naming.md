@@ -13,7 +13,7 @@
 - `session.connect.fullAudioMode` overrides one login. `session.status.appliedFullAudioMode` reports the effective mode. `display.pending` distinguishes a deferred change from `modeMatched:false`.
 - Use `diagnosticCode` and `diagnosticStage` on API errors, `connectionFailure.code` and `connectionFailure.stage` on session status, and `issues[].code` plus `remediations[].id` on the diagnostic report. These identifiers are stable across languages. `recoveryCode` and `recoveryDomain` identify unfinished restoration. `diagnosticVersion` versions the report independently of the protocol.
 
-Applies to AlongDesk 1.0.0 (protocol `0.9`). Method and field names are designed so callers can tell which object an operation targets without redundant aliases.
+Applies to AlongDesk 1.0.1 (protocol `0.9`). Method and field names are designed so callers can tell which object an operation targets without redundant aliases.
 
 ## Core Rules
 
@@ -34,6 +34,7 @@ Applies to AlongDesk 1.0.0 (protocol `0.9`). Method and field names are designed
 | `session` | `wait` | `alongdeskctl` client polling helper over `session.status` |
 | `inputMethod` | `list / set` | Host (queries or locks keyboard layouts / IMEs inside the child session without altering main-desktop defaults) |
 | `viewer` | `show / hide / get / set / benchmark` | Host viewer window (`normal / pip / ghost` modes, crop, summon, and takeover) |
+| `recording` | `sources / start / status / stop` | Host-managed synchronized video and input in the child session |
 | `display` | `set` | Host (session resolution or viewer smart-sizing) |
 | `profile` | `list / delete` | Host per-app isolated profile directories |
 | `host` | `capabilities / quit` (`host.start` is local CLI) | Host (`host.start` launches/escapes `AlongDesk.exe` onto `WinSta0\Default`) |

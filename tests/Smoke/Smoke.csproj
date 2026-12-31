@@ -7,6 +7,7 @@
     <Compile Include="../../HeadlessSession/tests/Checks.cs;../../HeadlessSession/tests/Compatibility/*.cs" Link="FullChecks/%(Filename)%(Extension)" />
     <Compile Include="../../src/Host/Sessions/*.cs" Exclude="../../src/Host/Sessions/RdpSessionBackend.cs" Link="Sessions/%(Filename)%(Extension)" />
     <Compile Include="../../src/Host/RelativeMouseCapture.cs" />
+    <Compile Include="../../src/Host/RecordingPanel.cs" />
     <Compile Include="../../src/Host/ViewportTransform.cs" />
     <Compile Include="../../src/Host/PreviewPacing.cs" />
     <Compile Include="../../src/Host/StartupSuppression.cs" />
@@ -57,6 +58,8 @@
     <Compile Include="..\..\src\Client\WorkerClient.cs" Link="WorkerClient.cs" />
     <Compile Include="..\..\src\Worker\WorkerPipeServer.cs" Link="WorkerPipeServer.cs" />
     <Compile Include="..\..\src\Worker\FlightRecorder.cs" Link="FlightRecorder.cs" />
+    <Compile Include="..\..\src\Worker\RecordingArtifacts*.cs" Link="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\src\Worker\review.html" LogicalName="AlongDesk.review.html" />
     <Compile Include="..\..\src\Worker\KeyNames.cs" Link="KeyNames.cs" />
   </ItemGroup>
 </Project>

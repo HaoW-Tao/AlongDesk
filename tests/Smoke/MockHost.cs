@@ -121,6 +121,8 @@ internal sealed class MockHost : IDisposable
                     state = Ready ? "ready" : "disconnected", ready = Ready, connected = Ready, hostDesktopInteractive = !IsolatedDesktop, hostDesktop = IsolatedDesktop ? "other" : "Default",
                     worker = WorkerStatus(), viewer = new { takeoverActive = false } };
             case "worker.status": return new { state = "stopped", worker = (object?)null, ownerAlive = false };
+            case "recording.sources" or "recording.status" or "recording.start" or "recording.stop":
+                return new { method = request.Method, options = p };
             case "session.status": return new { hostSessionId = HostId, childSessionId = ChildId, sessionRoute = Route, sessionGeneration = Generation,
                 instanceId = InstanceId, ready = Ready, state = Ready ? "ready" : "disconnected", recoveryError = (string?)null, lastError = (string?)null };
             case "process.launch":

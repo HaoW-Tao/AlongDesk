@@ -28,7 +28,7 @@ Both routes use `%LOCALAPPDATA%\AlongDesk\session-credential.dat`. If missing, t
 
 For a one-time Full login use `session.connect` with `{"route":"full","fullAudioMode":"native"}` or `"relay"`. Read `appliedFullAudioMode` to verify it. A live Full login retains its audio routing until sign-out. In [diagnostics](diagnostics.md), `retryNative` skips independent desktop mixing and `retryRdp` gives up the Full display. Both require an idle Host. Neither CLI retry persists preferences. The UI can save the selected default after verification. Neither route silently changes `DevicePasswordLessBuildVersion`. The confirmed `passwordless` action has its own restore target.
 
-`alongdesk-worker.exe`, CLI, .NET and Python SDKs and the six managed or 27 full MCP tools use the same operations. On Full, Seat executes legacy `transport:"rdp"` requests and returns `effectiveTransport:"sendInput"` with a batch receipt. See [input](input.md) and [managed automation](computer-agent.md).
+Both routes support the same Worker, CLI and SDK calls. All [MCP toolsets](mcp-computer-use.md) include four Host recording tools. The `agent` toolset has 10 tools including six for managed automation, and `all` has 31. On Full, Seat executes legacy `transport:"rdp"` requests and returns `effectiveTransport:"sendInput"` with a batch receipt. See [input](input.md) and [managed automation](computer-agent.md).
 
 ## Compatibility launchers and display settings
 
@@ -43,7 +43,7 @@ The mixer entries are **AlongDesk · 主桌面** and **AlongDesk · Full**. Full
 ## Upgrading from 0.9.0
 
 1. Finish automation, close the previous Host and replace the complete extracted directory. Keep the same location for existing paths. A running Host can still own the shared pipe. Verify `host.capabilities.hostVersion` and `session.status.sessionRoute` before starting work.
-2. Keep the CLI, Host, Worker and MCP from the same release. The wire protocol stays `0.9`, the computer protocol stays `1` and the frame header stays `ADFRM001` version 1. Existing .NET 10 and Python clients use the same public calls. Readers with strict schemas should allow the added status fields. Clients that pin a build number must accept 1.0.0. Refresh vendored copies separately.
+2. Keep the CLI, Host, Worker and MCP from the same release. The wire protocol stays `0.9`, the computer protocol stays `1` and the frame header stays `ADFRM001` version 1. Existing .NET 10 and Python clients use the same public calls. Readers with strict schemas should allow the added status fields. Clients that pin a build number must accept 1.0.1. Refresh vendored copies separately.
 3. `host.capabilities.fullSession.installed` checks the native payload and Worker. It cannot predict Windows login support. `automation` is true. For both routes the new fields and `viewer.benchmark` are documented in [Host interfaces](interfaces.md). GPU preview affects the viewer only. The Worker frame stream retains its separate 120 FPS ceiling. A comparison temporarily covers the child desktop and requires idle automation.
 
 4. Keep custom Workers paired with their matching builds. Port any private operations to the consuming application before switching. A .NET 8 project can call the CLI bridge, or retarget to .NET 10 to use the SDK. See [Client examples](client-quickstart.md).

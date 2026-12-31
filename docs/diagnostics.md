@@ -10,7 +10,7 @@ For WinPcmFork, `legacyInstalled:true` explains `ready:false` until the next rou
 
 The Host's `--watch-policy` process guards pending LSA changes. Do not edit or delete the recovery journal to force a retry. [Security boundaries](../SECURITY.md)
 
-Applies to AlongDesk 1.0.0 (protocol `0.9`). AlongDesk writes structured local metadata logs and provides `alongdeskctl diagnostic.export` with no telemetry or automatic upload.
+Applies to AlongDesk 1.0.1 (protocol `0.9`). AlongDesk writes structured local metadata logs and provides `alongdeskctl diagnostic.export` with no telemetry or automatic upload.
 
 ## Local Logs
 

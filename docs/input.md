@@ -6,7 +6,7 @@ Choose `route` in `host.start`, `session.connect` or `computer.open`. The GPU vi
 
 `button` supports `left/right/middle/x1/x2` for click, drag, down and up. With `transport:"rdp"`, side buttons, horizontal wheel and relative movement use the local Worker on RDP or the authenticated Seat on Full. The result exposes `effectiveTransport:"sendInput"`. Keep the same requested transport through a gesture. Manual relative capture is a separate [viewer setting](usage.md).
 
-Applies to AlongDesk 1.0.0 (protocol `0.9`). Ensure the child desktop is `ready` (with the Host running on the interactive `WinSta0\Default` desktop) before starting a Worker and selecting a target window. Pointer coordinates use pixels from the latest `window.capture` PNG.
+Applies to AlongDesk 1.0.1 (protocol `0.9`). Ensure the child desktop is `ready` (with the Host running on the interactive `WinSta0\Default` desktop) before starting a Worker and selecting a target window. Pointer coordinates use pixels from the latest `window.capture` PNG.
 
 On Full, the compatibility transport `rdp` forwards scan codes, absolute moves, buttons and vertical wheel events to Seat. `input.forward` reports `transport`, `effectiveTransport`, `sessionRoute` and `inputReleased`. Each `receipt` contains `sequence`, `executed`, `heldKeys`, `heldButtons`, `errorCode` and `inputReleased`. A partial or missing receipt requires checking the current state before retrying. Losing viewer focus releases only manual holds. Pausing or stopping the Worker releases only its holds. Windows input integrity restrictions still apply.
 
@@ -51,7 +51,7 @@ Pointer methods require `captureId`; keyboard methods (`input.keyDown`, `input.p
 - In managed `computer.act`, `input.keyDown` and `input.mouseDown` carry a bounded lease `holdMs` (`1..120000`, default `10000` ms); pass `renew: true` on the same key/button and transport to extend an active lease without sending a duplicate press.
 - `input.press` inherits modifiers already held on the same transport without releasing them afterward.
 - `keyUp` and `mouseUp` release only keys/buttons owned by the current Worker, using the exact scan code and transport recorded at press time.
-- Worker pause, stop, cancellation, action failure, or client exit automatically releases all held inputs (with Host-side RDP cleanup if a Worker process terminates unexpectedly).
+- Worker pause, stop, cancellation and client exit automatically release held inputs. The Host cleans up RDP holds after an unexpected Worker exit. Action errors also release held inputs except for `window.select` and `window.capture`, which never inject key or mouse events, including releases.
 - Capturing screenshots or reading UIA trees is allowed while keys/buttons are held; switching windows, resizing windows, UIA writes, and `input.type` require releasing held inputs first (`input_busy`).
 
 Example `Shift + End` selection in C#:

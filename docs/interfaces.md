@@ -2,6 +2,37 @@
 
 **English** · [简体中文](interfaces.zh-CN.md) · [README](../README.md) · [Worker Interface](executor-interface.md) · [Naming Conventions](interface-naming.md)
 
+## Synchronized recording
+
+These four parent-session Host methods work directly through `alongdeskctl`, through `worker.bridge` and in [SDK clients](client-quickstart.md). A ready RDP or Full desktop is required to enumerate or start. One Host manages one recording in a separate child process. It needs local `ffmpeg.exe` and `ffprobe.exe` on the child PATH. The existing `recorder.*` Worker flight recorder remains independent.
+
+| Method | Request and result |
+| --- | --- |
+| `recording.sources` | Returns `desktop` and `windows[]`. Visible, non-minimized top-level windows include `windowId`, `title`, `processId`, `executable`, `bounds` and `clientBounds`. IDs match Worker window IDs. |
+| `recording.start` | Optional `target` defaults to `"desktop"` or takes a window ID. Integer `fps` defaults to 60 (1–240). `maxHeight` is 0 for original size (default) or a positive even cap. Scaling preserves aspect ratio without enlargement, with even output dimensions. `captureCursor` defaults to true. Optional `outputDirectory` defaults to `%LOCALAPPDATA%\AlongDesk\recordings`. Optional `note` is saved with the take. Returns a snapshot after the first frame. |
+| `recording.status` | Returns `active`, `current`, `last` (latest completion in this Host) and `error`. Watch `status`, `durationSeconds`, `frames`, `repeats` and `events`. |
+| `recording.stop` | Waits for the encoder to finish, builds the SQLite index and checks row counts, then verifies every packet PTS and the total frame count. Returns a completed snapshot including `directory` and a `files` map from file names to absolute paths. |
+
+```powershell
+.\alongdeskctl.exe recording.sources
+.\alongdeskctl.exe recording.start --json '{"fps":37,"maxHeight":720,"captureCursor":false,"note":"Review"}'
+.\alongdeskctl.exe recording.status
+.\alongdeskctl.exe recording.stop
+```
+
+The Host finalizes before disconnect, sign-out or exit. Closing the control panel, hiding the viewer, pausing for takeover or closing an automation client leaves the take running. Closing or resizing the recorded source ends the take with `reason` set to `source_closed` or `source_resized`. A second start returns `recording_active`. Stopping without an active take returns `recording_inactive`.
+
+### Recording files and clock
+
+Each take has its own timestamped directory. WGC supplies the monitor or window image and the first frame's QPC origin. D3D11 converts BGRA to NV12 on the GPU. FFmpeg writes constant-rate H.264 without overlays using `h264_nvenc` when its encoder probe succeeds, otherwise `libx264` in YUV 4:2:0.
+
+- `video.mp4` and `session.json` carry the video and metadata. The manifest includes `schema`, `note`, `mode`, `target`, `fps`, `captureCursor`, `sourceSize`, `videoSize`, `encoder`, `firstFrameQpcNs`, `stopQpcNs`, `frames`, `repeats`, `events` and `status`.
+- `frames.csv` lists `frame_id,pts_ns,capture_ns,repeat`. IDs start at zero. Nanoseconds are relative to the first frame. Static intervals repeat the latest available image. Each frame covers `[pts_ns, end_ns)`, clipped at the stop time.
+- `inputs.jsonl` stores `id`, `t_ns`, `frame_id`, `source`, `action` and applicable key, scan, button, wheel, motion or position fields. `x,y` are video pixels, `screen_x,screen_y` are child screen pixels and `inside` tests the source bounds. Desktop mode covers child input only. Window mode requires the foreground target or its same-process owned popup. `blur` clears held state and suspends input logging until `focus`. Video continues.
+- `manual` denotes viewer or takeover input, `automation` denotes Worker input including RDP, Seat and Unicode, and `session` covers local session events. Native RDP has no per-event origin tag. AlongDesk matches forwarded events to Host dispatch and uses the interactive viewer state for unmatched native input. Input logs can contain typed content.
+- `actions.jsonl` gives each frame's `before`, accumulated `dx,dy`, `cursor_end` and transition `actions`. `recording.db` provides SQLite `frames` and `events` tables with an event index on `(frame_id,id)`. For example, use `SELECT source,action,t_ns FROM events WHERE frame_id=42 ORDER BY id;`.
+- `transcript.md` groups actions by time. Open `review.html` with its adjacent `review.js` and video for [offline replay](usage.md).
+
 ### Display and pointer control
 
 Full accepts `display.set` with `width` 640–8192, `height` 480–8192 and any positive integer `refreshHz` (common presets or custom `Hz`). With `live:true` Seat requests the mode and reads it back. Compare `display.actualWidth`, `actualHeight` and `actualRefreshHz` (and `display.modeMatched`) with the request. A resize rebuilds preview without changing `sessionGeneration` or stopping the Worker. Reobserve before coordinate actions.
@@ -14,7 +45,7 @@ After a GPU frame, `preview.outputLuid`, `captureLuid` and `viewerLuid` identify
 
 `viewer.set {"relativeMouse":true}` requires a focused, interactive GPU frame. `viewer.get.relativeMouse` defaults to false. Esc or Ctrl+Alt+M releases the cursor. See [manual controls](usage.md).
 
-Applies to AlongDesk 1.0.0 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, and Client SDK binaries must come from the same build. This document covers Host JSON RPC and `alongdeskctl`; for Worker methods see [Worker Interface](executor-interface.md), and for method naming rules see [Naming Conventions](interface-naming.md).
+Applies to AlongDesk 1.0.1 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, and Client SDK binaries must come from the same build. This document covers Host JSON RPC and `alongdeskctl`; for Worker methods see [Worker Interface](executor-interface.md), and for method naming rules see [Naming Conventions](interface-naming.md).
 
 `host.capabilities.sessionRoutes` lists both routes. `session.status.sessionGeneration` identifies one login across viewer restarts. Pass it with `sessionId` on session-specific calls to reject a recycled Windows ID (`session_changed`). Keep the returned application record intact for `application.terminate`. Host process tokens are bound to the login. Seat and the protected Full runtime are excluded from app management. Only normal-privilege Full helpers may use Seat as a fallback if Task Scheduler fails to deliver them. Elevated launches always require the elevated path.
 

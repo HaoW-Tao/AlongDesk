@@ -269,7 +269,9 @@ Always inspect the receipt fields even when the CLI envelope reports `ok: true` 
 
 ## 6. MCP Managed Entrypoint (`--toolset agent`)
 
-Run `alongdesk-mcp.exe --toolset agent` over stdio MCP to expose the 6 managed tools: `computer_open`, `computer_status`, `computer_observe`, `computer_act`, `computer_control`, and `computer_close`. They accept the same JSON parameters; the first `content` item is the JSON receipt text, followed by the primary `type: "image"` PNG block (and optional annotated or keyframe comparison images). Disconnecting the MCP stdio pipe automatically reclaims its owned managed task. For handshake negotiation and classic toolsets see [MCP Server and Computer Use Guide](mcp-computer-use.md).
+Run `alongdesk-mcp.exe --toolset agent` over stdio MCP for 10 tools. The six managed tools are `computer_open`, `computer_status`, `computer_observe`, `computer_act`, `computer_control` and `computer_close`. They accept the same JSON parameters as the CLI. The first `content` item is the JSON receipt text, followed by the primary `type: "image"` PNG block and optional annotated or keyframe comparison images.
+
+The Host also provides `recording_sources`, `recording_start`, `recording_status` and `recording_stop` independently of the task. Closing the MCP connection releases its managed task. A recording continues through Worker shutdown, so call `recording_stop` to finalize it and retrieve the file paths. See [recording tools](mcp-computer-use.md#recording-in-all-toolsets).
 
 ## 7. Common Error Reference
 

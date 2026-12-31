@@ -78,6 +78,10 @@ You can enter a positive integer refresh rate beyond the available presets. The 
 
 The viewer supports aspect-ratio scaling, 1:1 pixel mapping, and cropping. It maps pointer coordinates to the displayed image automatically. Automation tools can capture individual windows while the viewer is active.
 
+## Record and review a session
+
+Select **Record** for synchronized video and keyboard and mouse events from the companion desktop or a chosen window. The default is 60 FPS at original size with the cursor. Automation and manual takeover remain available while recording. Install FFmpeg and ffprobe locally for this optional feature. [Controls and offline replay](docs/usage.md) · [Recording API and file formats](docs/interfaces.md)
+
 ## Built-in background Computer Use
 
 AlongDesk includes a background automation runtime for AI agents and desktop automation tools. The release ships with an MCP server, a command-line interface, a reusable agent skill, and Python and C# clients.
@@ -293,7 +297,7 @@ Both session routes share the same automation interfaces. MCP clients can launch
 
 ### MCP server
 
-The release includes a standard stdio MCP server. For general-purpose AI agents, the six-tool mode covers task creation, status queries, UI observation, actions, control, and task cleanup.
+The release includes a standard stdio MCP server. The recommended `agent` toolset gives general-purpose AI agents 10 tools. Six manage automation tasks and four list recording sources, start recording, check progress and stop recording.
 
 Replace the executable path below with the actual location of your extracted release.
 
@@ -308,7 +312,7 @@ Replace the executable path below with the actual location of your extracted rel
 }
 ```
 
-In six-tool mode, the host maintains task context across calls and supports execution receipts and post-action screenshots. The default full toolset exposes 27 tools for finer-grained control.
+In `agent` mode, the host maintains task context across calls and supports execution receipts and post-action screenshots. The default `all` toolset exposes 31 tools for finer-grained control.
 
 [MCP configuration and tool reference](docs/mcp-computer-use.md)
 

@@ -86,8 +86,11 @@ internal static class NativeDesktop
     internal static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool BringWindowToTop(IntPtr window);
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool AllowSetForegroundWindow(uint processId);
+    [DllImport("user32.dll")] internal static extern IntPtr SetActiveWindow(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern IntPtr CreateWindowEx(uint exStyle, string className, string title, uint style,
+        int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr parameter);
+    [DllImport("user32.dll")] internal static extern bool DestroyWindow(IntPtr window);
     [DllImport("kernel32.dll")] internal static extern uint GetCurrentThreadId();
     [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool AttachThreadInput(uint from, uint to, bool attach);
@@ -111,16 +114,30 @@ internal static class NativeDesktop
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, Input[] inputs, int size);
 
+    private static uint SendAutomation(Input[] inputs)
+    {
+        foreach (ref var input in inputs.AsSpan())
+        {
+            if (input.Type == 1) input.Data.Keyboard.Extra = InputOrigin.Automation;
+            else
+            {
+                ref var mouse = ref input.Data.Mouse;
+                mouse.Extra = InputOrigin.Mouse(InputOrigin.Automation, mouse.Flags, mouse.X, mouse.Y);
+            }
+        }
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+    }
+
     public static void Send(params Input[] inputs)
     {
-        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length)
+        if (SendAutomation(inputs) != inputs.Length)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "输入未全部插入；可能被权限或桌面状态阻止。请重新观察，勿自动重试。");
     }
 
     internal static void SendTracked(Input[] inputs, DispatchEvidence evidence)
     {
         evidence.Begin();
-        uint accepted = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+        uint accepted = SendAutomation(inputs);
         int error = Marshal.GetLastWin32Error();
         evidence.Acknowledge(accepted);
         if (accepted != inputs.Length)
@@ -131,7 +148,7 @@ internal static class NativeDesktop
     public static bool InputReleased => _unreleased.Length == 0;
     public static void Release(params Input[] inputs)
     {
-        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+        uint sent = SendAutomation(inputs);
         if (sent < inputs.Length) _unreleased = _unreleased.Concat(inputs.Skip((int)sent)).ToArray();
     }
     public static bool RetryRelease()

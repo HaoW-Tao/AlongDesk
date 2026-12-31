@@ -25,6 +25,7 @@ internal sealed partial class DiagnosticLog(string component, string? directory 
         "startup", "shutdown", "event", "export", "input-method-helper", "input-method-maintenance", "full.cleanup", "full.handshake", "full.audio_rebind_required"];
     private static readonly HashSet<string> Events = new(StringComparer.Ordinal)
     {
+        "recording.failed",
         "session.full_exit", "auth.save_failed", "auth.import_failed", "preview.dxgiFailed",
         "audio.muted", "auth.cleared", "auth.policy_adjusted", "auth.saved", "display.changed", "display.requested", "host.error", "host.started", "inputMethod.changed", "process.launch_requested",
         "preview.started", "preview.fallback", "profile.deleted", "session.changed", "session.state", "session.wait_timeout", "settings.changed", "startup.restore_failed",
@@ -33,6 +34,7 @@ internal sealed partial class DiagnosticLog(string component, string? directory 
     };
     private static readonly HashSet<string> Errors = new(StringComparer.Ordinal)
     {
+        "recording_active", "recording_inactive", "recording_failed",
         "invalid_request", "timeout", "access_denied", "operation_failed", "app_not_allowed", "application_conflict", "audio_unavailable", "busy",
         "capture_too_large", "capture_unavailable", "capture_unsupported", "clipboard_busy", "clipboard_changed",
         "clipboard_unavailable", "clipboard_write_failed", "credential_required", "focus_changed", "focus_not_acquired", "frame_stream_unavailable", "host_desktop_isolated", "host_not_running", "host_stopping", "policy_conflict", "repair_failed",

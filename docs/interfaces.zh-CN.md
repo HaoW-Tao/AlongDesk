@@ -2,6 +2,37 @@
 
 [English](interfaces.md) · **简体中文** · [返回首页](../README.zh-CN.md) · [Worker 接口说明](executor-interface.zh-CN.md) · [命名约定](interface-naming.zh-CN.md)
 
+## 屏幕与键鼠同步录制
+
+以下四个 Host 方法从主会话调用，支持 `alongdeskctl` 直连、`worker.bridge` 和[客户端 SDK](client-quickstart.zh-CN.md)。列出来源或开始录制需要 RDP 或 Full 子会话已就绪。每个 Host 同时管理一条录制，采集进程独立运行在子会话中。子会话 PATH 需要能找到本机的 `ffmpeg.exe` 与 `ffprobe.exe`。原有 Worker 步骤记录器 `recorder.*` 仍独立工作。
+
+| 方法 | 请求与结果 |
+| --- | --- |
+| `recording.sources` | 返回 `desktop` 和 `windows[]`。可见且未最小化的顶层窗口包含 `windowId`、`title`、`processId`、`executable`、`bounds`、`clientBounds`。窗口 ID 可与 Worker 通用。 |
+| `recording.start` | 所有参数都可省略。`target` 默认为 `"desktop"`，也可传窗口 ID。`fps` 默认 60，支持整数 1–240。`maxHeight` 默认 0 表示原始尺寸，或传正偶数作为上限。等比缩小、宽高取偶数，小画面不放大。`captureCursor` 默认 true。`outputDirectory` 默认 `%LOCALAPPDATA%\AlongDesk\recordings`。`note` 为可选备注。首帧到达后返回录制快照。 |
+| `recording.status` | 返回 `active`、当前录制 `current`、本次 Host 最近完成的录制 `last` 及 `error`。快照包含 `status`、`durationSeconds`、`frames`、`repeats`、`events`。 |
+| `recording.stop` | 等待编码结束，建立 SQLite 索引并核对行数，再校验逐包 PTS 和总帧数。返回完成快照，含 `directory` 和文件名到绝对路径的 `files` 映射。 |
+
+```powershell
+.\alongdeskctl.exe recording.sources
+.\alongdeskctl.exe recording.start --json '{"fps":37,"maxHeight":720,"captureCursor":false,"note":"复盘"}'
+.\alongdeskctl.exe recording.status
+.\alongdeskctl.exe recording.stop
+```
+
+Host 在断开、注销或退出前完成录制收尾。关面板、隐藏查看窗、暂停接管或关闭自动化客户端都不会结束录制。源关闭或尺寸改变时自动收尾，`reason` 为 `source_closed` 或 `source_resized`。重复开始返回 `recording_active`，无活动录制时停止返回 `recording_inactive`。
+
+### 文件与时钟
+
+每次录制创建独立时间戳目录。WGC 采集子会话整屏或窗口，以首帧对应的 QPC 时刻为原点。D3D11 在 GPU 上把 BGRA 转为 NV12。FFmpeg 首选 `h264_nvenc`，编码探测失败时使用 `libx264` 和 YUV 4:2:0，输出无文字叠加的恒帧率 H.264 视频。
+
+- `video.mp4` 保存视频。`session.json` 包含 `schema`、`note`、`mode`、`target`、`fps`、`captureCursor`、`sourceSize`、`videoSize`、`encoder`、`firstFrameQpcNs`、`stopQpcNs`、`frames`、`repeats`、`events`、`status`。
+- `frames.csv` 列为 `frame_id,pts_ns,capture_ns,repeat`。帧号从 0 开始，时间以相对首帧的纳秒数表示。静止时重复最近可用画面。每帧覆盖半开区间 `[pts_ns, end_ns)`，最后一帧截止于停止时刻。
+- `inputs.jsonl` 每行含 `id`、`t_ns`、`frame_id`、`source`、`action`，并按需记录键码、扫描码、按钮、滚轮、位移与坐标。`x,y` 为视频像素，`screen_x,screen_y` 为子桌面屏幕像素，`inside` 表示是否在源内。整屏仅记录子会话输入。单窗要求目标或其同进程所属弹窗位于前台。失焦写 `blur`，清空按住状态并暂停输入记录，重获前台写 `focus`，期间画面继续。
+- `manual` 表示查看器人工操作及接管，`automation` 表示 Worker 自动化（含 RDP、Seat 和 Unicode），`session` 表示会话内事件。原生 RDP 不带逐事件来源标签，采集端按 Host 分发记录匹配，未匹配的原生输入根据查看器是否可交互归类。输入日志可能包含键入内容。
+- `actions.jsonl` 按帧记录 `before`、累计 `dx,dy`、`cursor_end` 与状态变化 `actions`。`recording.db` 包含 SQLite 的 `frames` 和 `events` 表及事件索引 `(frame_id,id)`。可用 `SELECT source,action,t_ns FROM events WHERE frame_id=42 ORDER BY id;` 查询。
+- `transcript.md` 按时间聚合动作。将 `review.html` 与 `review.js` 和视频放在一起，直接打开网页即可[离线回看](usage.zh-CN.md)。
+
 ### 显示与鼠标控制
 
 Full 的 `display.set` 接受 `width` 640–8192、`height` 480–8192 和任意正整数 `refreshHz`（支持常用预设或自定义 `Hz`）。`live:true` 时 Seat 向系统请求该模式并回读。请对照 `display.actualWidth`、`actualHeight`、`actualRefreshHz`（及 `display.modeMatched`）和请求值。调整时仅重建预览，`sessionGeneration` 不变，Worker 持续运行。坐标操作前重新观察。
@@ -14,7 +45,7 @@ GPU 首帧后，`preview.outputLuid`、`captureLuid` 和 `viewerLuid` 分别标�
 
 `viewer.set {"relativeMouse":true}` 要求可交互的 GPU 预览已聚焦并显示首帧。`viewer.get.relativeMouse` 默认 false。按 Esc 或 Ctrl+Alt+M 释放光标。见[人工操作](usage.zh-CN.md)。
 
-适用 AlongDesk 1.0.0（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。
+适用 AlongDesk 1.0.1（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。
 
 `host.capabilities.sessionRoutes` 列出两条路线。`session.status.sessionGeneration` 标识一次登录，重建预览不会改变它。指定会话时可随 `sessionId` 传入该值，防止 Windows 编号复用（`session_changed`）。请把原应用记录完整传给 `application.terminate`。Host 进程令牌绑定本次登录。应用管理排除 Seat 及 Full 受保护运行目录。计划任务投递失败时，只有普通权限的 Full 辅助进程可由 Seat 代启动。提升请求始终走提升路径。
 

@@ -142,7 +142,9 @@ internal sealed partial class DesktopActions
     private async Task<JsonElement> PrepareRdpKeyboardAsync(JsonElement p, WindowRef targetWindow, bool verifyCapture, CancellationToken cancellation)
     {
         IntPtr targetHandle = targetWindow.Handle != IntPtr.Zero ? targetWindow.Handle : GetForegroundWindow();
-        if (targetHandle == IntPtr.Zero) throw new ApiException("focus_not_acquired", "No foreground window in child desktop for RDP keyboard input.");
+        if (targetHandle == IntPtr.Zero)
+            throw new ApiException("focus_not_acquired", "No foreground window in child desktop for RDP keyboard input.")
+                { Details = FocusDetails(targetWindow, "keyboard_prepare", false) };
         using CancellationTokenSource prepare = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         prepare.CancelAfter(TimeSpan.FromSeconds(3));
         JsonElement keyboard = await _host.CallAsync("input.forward", new { channel = options.Channel, instanceId = options.InstanceId,

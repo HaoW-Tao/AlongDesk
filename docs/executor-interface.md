@@ -8,7 +8,7 @@ Pick `route` at `host.start`, `session.connect` or `computer.open`. The same Wor
 
 Use `left/right/middle/x1/x2` and `horizontal:true` for side scrolling. Coordinates refer to the capture. Viewer bars and cropping never adjust Worker coordinates. `viewer.set {"relativeMouse":true}` is for human takeover (Ctrl+Alt+M, Esc to exit). Worker relative motion uses `input.move` with `mode:"relative"`.
 
-Applies to AlongDesk 1.0.0 (protocol `0.9`). The Host, Worker, Client SDK, CLI bridge, and built-in `alongdesk-mcp.exe` are part of the core runtime. For keyboard/mouse transports and IME locking see [Input Reference](input.md); for agent workflows see [SKILL.md](../SKILL.md) and [Managed Agent Protocol](computer-agent.md).
+Applies to AlongDesk 1.0.1 (protocol `0.9`). The Host, Worker, Client SDK, CLI bridge, and built-in `alongdesk-mcp.exe` are part of the core runtime. For keyboard/mouse transports and IME locking see [Input Reference](input.md); for agent workflows see [SKILL.md](../SKILL.md) and [Managed Agent Protocol](computer-agent.md).
 
 Both routes expose the same Worker methods. `worker.status` reports `sessionRoute` and `inputTransports.effectiveRdp`. On Full, `transport:"rdp"` and `defaultTransport:"rdp"` use the authenticated Seat and report `effectiveTransport:"sendInput"`. Hiding the viewer leaves automation active. Disconnecting ends the Worker connection.
 
@@ -70,7 +70,7 @@ Host, Worker, and client binaries must come from the same build. Processes launc
 | --- | --- | --- |
 | `window.list` | Optional `processId`, `titleContains`, `maxResults` (`1..128`, default `32`) | Up to `maxResults` allowed visible windows plus `truncated` |
 | `window.wait` | `processId` or `titleContains`; optional `maxResults`, `timeoutSeconds` (`1..90`), `requireForeground` | Waits for a matching visible window (`requireForeground: true` requires foreground focus and anchors the receiver inside managed batches) |
-| `window.select` | `windowId` | Selects and attempts to focus the target window |
+| `window.select` | `windowId` | Commits the selection only after verifying the target is in the foreground and restored |
 | `window.get` | `{}` | Actual `bounds`, `state`, title, process info, and foreground state of the selected window |
 | `window.set` | `bounds:{x,y,width,height}` and/or `state:"normal"\|"minimized"\|"maximized"` | Returns actual `window` and `applied`; invalidates prior capture and element IDs |
 | `window.capture` | `source:"screen"\|"window"\|"desktop"` (default `screen`); optional `crop`, `maxWidth`, `maxHeight`, `returnImageBase64`, `writeFile` | Single-pass crop/downscale/PNG encode in Worker (returns physical source `width/height` and delivered `imageWidth/imageHeight`), `captureId`, `imageOrigin`, `window`, `capturedAt` |
@@ -139,7 +139,7 @@ Enable `enableAudioTap: true` on the Host and reconnect once so the child sessio
 
 Takeover flow: `worker.pause` → verify `paused: true, inputReleased: true` → Host `viewer.show` (disable `viewOnly` if enabled) → manual user interaction → `worker.resume` → re-select window and capture a fresh observation.
 
-Worker states are `ready`, `busy`, `pausing`, `paused`, and `release_failed`. Pausing closes the action gate and waits up to 5 seconds for in-flight work (`pause_unconfirmed` on timeout; `input_release_unconfirmed` if a key release cannot be verified). While paused, regular methods return `worker_paused` while `status/resume/pause/stop` remain available on the independent control lane. Errors, cancellations, pause, stop, and client exit all release inputs held by the Worker.
+Worker states are `ready`, `busy`, `pausing`, `paused`, and `release_failed`. Pausing closes the action gate and waits up to 5 seconds for in-flight work. A timeout returns `pause_unconfirmed`. An unverified release returns `input_release_unconfirmed`. While paused, regular methods return `worker_paused` while `status/resume/pause/stop` remain available on the independent control lane. Cancellation, pause, stop, client exit and action errors release held inputs, except that a failed `window.select` or `window.capture` leaves existing holds alone.
 
 ### Process Tracking and Environment
 
@@ -147,6 +147,8 @@ Launch cancellation propagates from Worker to Host: cancelling before submission
 
 ### Windows and UI Automation
 
+- `window.select` and `window.capture` never inject keyboard or mouse events. A failed selection retains the Worker's previous selection, capture and UIA references. Check the actual foreground before continuing. Normal focus, geometry and expiry checks still apply.
+- For `focus_not_acquired` or a capture-time `focus_changed`, inspect `error.details` (`ApiException.Details` in C#). It reports `stage`, `anchorFocused` and snapshots of `target` and `foreground` with `hwnd`, `pid`, `className`, `ownerHwnd`, `enabled` and `minimized`. Handles are hexadecimal strings. An empty foreground has `hwnd: "0"` and `pid: 0`.
 - `window.get/set` operate on the currently selected window using child-session screen pixels (`width/height` `64..16384`, `x/y` `-32768..32768`, intersecting the child desktop). Pass `state: "normal"` explicitly when resizing minimized or maximized windows.
 - UIA queries prefetch the selected window's Control View via `IUIAutomationCacheRequest` (`TreeScope_Element | TreeScope_Children`), supporting cross-process child hosts within the same child session (such as WebView2, XAML Islands, and common file dialogs; when `--allow-exe` is configured, UIA writes also verify the owning executable of cross-process child controls). Per-provider timeout is 1 second with a 5-second total query budget.
 - `filter: "interactive"` scans up to 4096 nodes and returns up to 128 interactive nodes (max depth 16), distinguishing display truncation (`truncated`) from exhaustive negative evidence (`complete`). Password fields redact name and value; `list/find` truncate `name`/`value` to `128`/`256` chars and `automationId`/`className` to `96`/`64` chars, while read-only `element.check` matches against full untruncated attributes and unpruned ancestors.

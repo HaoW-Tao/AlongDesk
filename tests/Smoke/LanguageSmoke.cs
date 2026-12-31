@@ -16,6 +16,7 @@ internal static class LanguageSmoke
                 {
                     UiText.Language = language;
                     CheckComparison();
+                    CheckRecording(language, previewDirectory);
                     HostSettings settings = new("normal", true, 75, false, language, RedirectAudio: language == "zh-CN");
                     using SettingsForm form = new(settings);
                     // Render the real settings controls inside an off-screen, non-activating test window.
@@ -101,6 +102,33 @@ internal static class LanguageSmoke
         thread.Start();
         if (!thread.Join(TimeSpan.FromSeconds(15))) throw new Exception("Settings UI smoke timed out");
         if (failure is not null) throw new Exception("Settings UI smoke failed", failure);
+    }
+
+    private static void CheckRecording(string language, string? previewDirectory)
+    {
+        RecordingOptions? request = null;
+        using var panel = new RecordingPanel(() => throw new Exception("Unexpected refresh"),
+            options => Task.FromResult<object?>(request = options), () => throw new Exception("Unexpected stop"),
+            () => System.Text.Json.JsonSerializer.SerializeToElement(new { active = false, current = (object?)null,
+                last = (object?)null, error = (string?)null }));
+        using PreviewHost preview = new() { ClientSize = new Size(900, 450) };
+        panel.TopLevel = false;
+        preview.Controls.Add(panel);
+        panel.Show();
+        preview.Show();
+        panel.PerformLayout();
+        var body = panel.Controls.OfType<TableLayoutPanel>().Single();
+        if (!panel.ClientRectangle.Contains(body.Bounds)) throw new Exception("Recording controls clipped");
+        var start = body.Controls.OfType<FlowLayoutPanel>().SelectMany(row => row.Controls.OfType<Button>())
+            .Single(b => b.Text == (language == "en" ? "Start recording" : "开始录制"));
+        start.PerformClick();
+        if (request is not { Target: "desktop", Fps: 60, MaxHeight: 0, CaptureCursor: true })
+            throw new Exception("Incorrect recording panel defaults");
+        if (previewDirectory == null) return;
+        Directory.CreateDirectory(previewDirectory);
+        using Bitmap image = new(panel.Width, panel.Height);
+        panel.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
+        image.Save(Path.Combine(previewDirectory, "recording-" + language + ".png"));
     }
 
     private static void CheckComparison()

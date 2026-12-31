@@ -8,14 +8,14 @@ Use coordinates from the observation image, excluding viewer bars and window off
 
 `alongdesk-mcp.exe` speaks standard MCP over stdio (JSON-RPC 2.0) and shares the bundled `runtime/` folder with the Host. It supports both legacy `2025-11-25` initialization handshakes and stateless `2026-07-28` per-request metadata negotiation.
 
-Use `computer_open` in `agent` (6 tools) or `desktop_host_start` in `all` (27 tools) with optional `route` (`rdp` or `full`). Check `sessionRoute` before acting. Both routes use the same tool names.
+Use `computer_open` in `agent` or `desktop_host_start` in `all` with optional `route` (`rdp` or `full`). Check `sessionRoute` before acting. Both routes use the same tool names.
 
 | Goal | Toolset | Scope |
 | --- | --- | --- |
-| General AI agent operating the child desktop | `--toolset agent` | **6 managed tools**: Host-owned session handle, UIA/visual observations, compound `steps`, inline PNG blocks, and cancellation |
-| Fine-grained / legacy MCP workflows | `all` (default), `semantic`, or `computer` | `27`, `26`, or `10` tools respectively; the MCP process owns a direct Worker binding |
+| General AI agent operating the child desktop | `--toolset agent` | **10 tools** including 6 for Host-managed automation and 4 for recording |
+| Fine-grained / legacy MCP workflows | `all` (default), `semantic`, or `computer` | **31**, **30**, or **14** tools respectively, each including the same 4 recording tools. The MCP process owns the automation Worker |
 
-Use one entrypoint per active task—while one Worker owns the child desktop, concurrent tasks receive `busy` rather than preempting it. Agents without MCP support can use `alongdeskctl.exe` directly via [SKILL.md](../SKILL.md).
+Only one automation Worker can own the child desktop at a time. A second Worker receives `busy`. Recording can run alongside either managed or direct automation. Agents without MCP support can use `alongdeskctl.exe` directly via [SKILL.md](../SKILL.md).
 
 ## 1. Command-Line Flags (`alongdesk-mcp.exe`)
 
@@ -38,7 +38,7 @@ Note: `--toolset agent` delegates Worker lifecycle and automatic `plainLayout` g
 
 ## 2. Client Configuration (`mcpServers`)
 
-### Recommended Managed Agent Toolset (`6` tools)
+### Recommended Managed Agent Toolset (`10` tools)
 
 Run `alongdeskctl.exe computer.describe` locally to inspect exact paths, then register:
 
@@ -53,7 +53,7 @@ Run `alongdeskctl.exe computer.describe` locally to inspect exact paths, then re
 }
 ```
 
-### Full Classic Toolset (`27` tools)
+### Full Classic Toolset (`31` tools)
 
 ```json
 {
@@ -93,6 +93,19 @@ Run `alongdeskctl.exe computer.describe` locally to inspect exact paths, then re
 | `computer_act` | Requires `computerId`, unique `operationId`, and either `method` + `params` or compound `steps` (`1..16` items supporting in-batch `window.wait` modal handoff, `element.wait`, `expect.receiver`, `expect.focused`, and partial-progress receipts), plus `observationId` and optional `after` |
 | `computer_control` | Requires `computerId` and `action: "pause"|"resume"|"cancel"` (`cancel` also takes active `operationId`) |
 | `computer_close` | Closes `computerId`, releases inputs, restores original child IME and viewer click gate, and leaves child apps running. For temporary cold-started sessions/tests, follow up via `alongdeskctl` with `session.logoff` (before quitting Host) and `host.quit` |
+
+### Recording in all toolsets
+
+These tools call the Host directly. They need neither a Worker nor a `desktopId` or `computerId`. List sources and start recording in a ready companion session. Record only with the user's permission. A recording can include sensitive screen content and key events.
+
+| Tool | Host RPC | Use |
+| --- | --- | --- |
+| `recording_sources` | `recording.sources` | Pass `{}` to list the desktop and visible, non-minimized windows. Use a returned `windowId` as `target` for a single window. |
+| `recording_start` | `recording.start` | Pass `{}` for the full child desktop at 60 FPS, original size and visible cursor. Optional fields are `target` (`"desktop"` or a window ID), integer `fps` (1–240), `maxHeight` (0 or a positive even integer), `captureCursor`, `outputDirectory` and `note`. |
+| `recording_status` | `recording.status` | Pass `{}` to read `active`, live `current` duration, frame and event counters, and the `last` recording summary. |
+| `recording_stop` | `recording.stop` | Pass `{}` to finish encoding and verify video timing and the SQLite index. Check `status` and use `files` to open the completed recording and local review page. |
+
+A window recording keeps the video running during focus loss. It records input while the window or a related popup in the same process is in the foreground. Input events identify `manual`, `automation` or `session` as their source. Pausing automation, handing over to a person or closing the Worker leaves the recording active. The Host finalizes it before disconnect, sign-out or exit. The separate `desktop_recorder` tool controls the Worker's in-memory flight recorder.
 
 ### Verifying Image Delivery
 

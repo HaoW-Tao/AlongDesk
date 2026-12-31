@@ -4,19 +4,25 @@
 
 显式选线可在 `session.connect` 中传 `{"route":"rdp"}` 或 `{"route":"full"}`。Full 的 `transport:"rdp"` 返回带 `effectiveTransport:"sendInput"` 的 Seat 回执。按钮名为 `left/right/middle/x1/x2`，横滚用 `horizontal:true`。人工操作也可用 `viewer.set {"relativeMouse":true}` 切换。
 
+### 录制伴随桌面
+
+连接子桌面后点击「录制」，面板可以和其他操作并行使用。默认录制伴随桌面整屏。点击「刷新窗口」，按标题、进程名和尺寸选择已还原的窗口。默认原始尺寸、60 FPS、勾选「录入鼠标指针」。可选 15、24、30、60、120 FPS 或直接输入 1–240 的整数，可将高度上限设为 1080p 或 720p。按需填写备注和选择输出目录。
+
+点击「开始录制」查看时长、帧数与事件数。关闭面板会继续录制，重新打开后点击「停止录制」。可直接「打开目录」或「回看上次录制」。保留整个录制目录，在本地打开 `review.html`，空格播停、左右方向键逐帧，支持切换倍速和跳到下一按键或点击。运行条件、产物格式与输入来源见[录制接口说明](interfaces.zh-CN.md)。录制期间请避免键入敏感信息。
+
 ### 人工鼠标操作
 
 聚焦 GPU 预览并等到首帧后，点「相对鼠标」或按 **Ctrl+Alt+M**。RDP 请先开启 GPU 预览。Host 会限制并隐藏本地光标，把未按画面缩放的相对位移发往子桌面。按 **Esc** 或再次按快捷键恢复。失焦、隐藏、锁屏、切到幽灵窗或仅查看、恢复自动化、画面或输入连接中断时也会释放。默认关闭。拒绝合成输入的游戏可能忽略位移。
 
 智能缩放将整个桌面或裁切区域等比居中。黑边不接受新的按下，拖出画面后停在最近边缘，松开仍然生效。关闭缩放按原始像素显示。Full 可在设置页在线调整，实际尺寸和 Hz 见状态栏。画面对比在 Full 测三档，在 RDP 测五档。
 
-适用 AlongDesk 1.0.0。
+适用 AlongDesk 1.0.1。
 
 `AlongDesk.exe --full` 在同一个双语 Host 中选择 [Full](../HeadlessSession/README.zh-CN.md)，加 `--connect` 才登录。默认仍为 `rdp`。两条路线共用登录凭据。Full 支持 GPU 预览和人工接管。两条路线均支持 Worker 自动化、MCP 和 Computer Use。Full 登录可能中断主桌面声音。
 
 ## 1. 准备与启动
 
-将 `AlongDesk-1.0.0-win-x64.zip` 完整解压到 Windows 10 或 Windows 11（x64）上的独立目录。Host（`AlongDesk.exe`）、命令行（`alongdeskctl.exe`）、执行器（`alongdesk-worker.exe`）、MCP 服务（`alongdesk-mcp.exe`）与随包示例共用 `runtime/` 目录内的 .NET 10 桌面运行时。
+将 `AlongDesk-1.0.1-win-x64.zip` 完整解压到 Windows 10 或 Windows 11（x64）上的独立目录。Host（`AlongDesk.exe`）、命令行（`alongdeskctl.exe`）、执行器（`alongdesk-worker.exe`）、MCP 服务（`alongdesk-mcp.exe`）与随包示例共用 `runtime/` 目录内的 .NET 10 桌面运行时。
 
 在主桌面右键 `AlongDesk.exe` 选择「以管理员身份运行」（从受限终端或隔离桌面启动时，可运行 `alongdeskctl.exe host.start` 拉起至主交互 `WinSta0\Default` 桌面）。启动后先显示管理窗口，点击「连接桌面」时：
 - **本地无密码账户只适用 RDP**。创建会话期间临时放行本机空密码登录并直接建立连接，就绪后立即恢复原策略；

@@ -28,7 +28,7 @@
 
 单次 Full 登录可向 `session.connect` 传 `{"route":"full","fullAudioMode":"native"}`，也可选 `"relay"`，通过 `appliedFullAudioMode` 核实。已登录的 Full 在注销前保留原音频绑定。[诊断中心](diagnostics.zh-CN.md)的 `retryNative` 会失去两桌面的独立混音，`retryRdp` 会放弃 Full 独立显示。两者均要求 Host 空闲。CLI 试连不写偏好，界面可勾选验证成功后保存默认设置。两条路线均不静默修改 `DevicePasswordLessBuildVersion`，`passwordless` 需确认并可独立还原。
 
-`alongdesk-worker.exe`、CLI、.NET 和 Python SDK、MCP 的 6 个托管工具及 27 个完整工具都复用同一套操作。Full 下旧请求 `transport:"rdp"` 经 Seat 执行，返回 `effectiveTransport:"sendInput"` 和批次回执。见[输入契约](input.zh-CN.md)和[通用 Agent 接入](computer-agent.zh-CN.md)。
+两条路线共用 Worker、CLI 和 SDK 接口。所有 [MCP 工具集](mcp-computer-use.zh-CN.md)均包含 4 个 Host 录制工具。`agent` 共 10 个工具，其中 6 个用于托管自动化，`all` 共 31 个工具。Full 下旧请求 `transport:"rdp"` 经 Seat 执行，返回 `effectiveTransport:"sendInput"` 和批次回执。见[输入契约](input.zh-CN.md)和[通用 Agent 接入](computer-agent.zh-CN.md)。
 
 ## 兼容入口与显示设置
 
@@ -43,7 +43,7 @@
 ## 从 0.9.0 升级
 
 1. 等自动化结束并退出旧 Host，整目录替换。保留原路径可沿用已有配置。旧 Host 如果仍在运行，可能继续占用同一管道。运行任务前可核对 `host.capabilities.hostVersion` 和 `session.status.sessionRoute`。
-2. CLI、Host、Worker、MCP 使用同一发行包。管道协议保持 `0.9`，Computer Use 协议保持 `1`，共享内存帧头保持 `ADFRM001` 第 1 版。现有 .NET 10 与 Python 公共调用方式不变。严格校验返回字段的项目需允许新增字段，锁定构建号的项目需允许 1.0.0。自行打包的副本需单独更新。
+2. CLI、Host、Worker、MCP 使用同一发行包。管道协议保持 `0.9`，Computer Use 协议保持 `1`，共享内存帧头保持 `ADFRM001` 第 1 版。现有 .NET 10 与 Python 公共调用方式不变。严格校验返回字段的项目需允许新增字段，锁定构建号的项目需允许 1.0.1。自行打包的副本需单独更新。
 3. `host.capabilities.fullSession.installed` 检查原生组件和 Worker，无法据此判断 Windows 能否登录。`automation` 为 true。两条路线的新字段和 `viewer.benchmark` 见[接口说明](interfaces.zh-CN.md)。GPU 预览只影响查看窗口，Worker 独立帧流上限仍是 120 FPS。画面对比会临时覆盖子桌面，只适合空闲时运行。
 
 4. 使用定制 Worker 的项目需保留配套版本，迁移前先将专用能力移至下游应用。.NET 8 可调用 CLI 桥接，直接引用 SDK 则需升级到 .NET 10。见[客户端示例](client-quickstart.zh-CN.md)。

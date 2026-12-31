@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -36,6 +35,10 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
     public void Invalidate() { _selected = null; _modalParent = null; _desktopObserved = false; ForgetObservation(); _keyboardNeedsSelection = true; }
     public void Dispose() => _frames.Dispose();
 
+    // A failed selection or observation must not synthesize even a key/button up.
+    internal Task ReleaseOnErrorAsync(string method) =>
+        method is "window.select" or "window.capture" ? Task.CompletedTask : ReleaseInputAsync();
+
     public async Task<object> ExecuteAsync(string method, JsonElement p, CancellationToken cancellation, DispatchEvidence? dispatch = null)
     {
         _dispatch = dispatch;
@@ -56,9 +59,12 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
         {
             if (_recorder.Enabled)
                 _recorder.Record(method, p, sw.Elapsed.TotalMilliseconds, false, Protocol.ErrorCode(error), _selected?.Id, null, _lastPngBytes);
-            if (options.ManagedComputer) ForgetObservation();
-            else _capture = null;
-            await ReleaseInputAsync();
+            if (method != "window.select")
+            {
+                if (options.ManagedComputer) ForgetObservation();
+                else _capture = null;
+            }
+            await ReleaseOnErrorAsync(method);
             throw;
         }
         finally { _dispatch = null; }
@@ -72,19 +78,15 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
             case "window.list": return ListWindows(p);
             case "window.select":
                 RequireNoHeldInput();
-                string[] identity = Text(p, "windowId").Split(':');
-                if (identity.Length != 3) throw new ArgumentException("windowId 格式错误，请重新列出窗口。");
-                WindowRef selected = new(new IntPtr(long.Parse(identity[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture)),
-                    uint.Parse(identity[1]), long.Parse(identity[2]));
-                CheckWindow(selected);
-                _selected = selected;
+                WindowRef selected = ParseWindowRef(Text(p, "windowId"));
+                await FocusAsync(selected, cancellation);
+                object description = Describe(selected);
+                ForgetObservation();
                 _modalParent = null;
                 _desktopObserved = false;
-                _capture = null;
-                _elements.Clear();
-                await FocusAsync(selected, cancellation);
+                _selected = selected;
                 _dispatch?.Complete();
-                return Describe(selected);
+                return description;
             case "window.capture":
                 string source = OptionalText(p, "source") ?? "screen";
                 return source switch { "screen" => await CaptureAsync(p, cancellation),
@@ -530,94 +532,136 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
             throw new ApiException("app_not_allowed", "此应用不在执行器的 --allow-exe 范围内。");
     }
 
-    private async Task FocusAsync(WindowRef window, CancellationToken cancellation)
+    private static bool Focused(IntPtr handle) => GetForegroundWindow() == handle && !IsIconic(handle);
+
+    private static void Activate(IntPtr handle)
+    {
+        BringWindowToTop(handle);
+        SetForegroundWindow(handle);
+        SetActiveWindow(handle);
+    }
+
+    private void ActivateWithForeground(IntPtr target, IntPtr foreground)
+    {
+        uint foregroundThread = GetWindowThreadProcessId(foreground, out uint pid);
+        uint current = GetCurrentThreadId();
+        if (foregroundThread == 0 || foregroundThread == current ||
+            !ProcessIdToSessionId(pid, out uint session) || session != options.SessionId ||
+            !AttachThreadInput(current, foregroundThread, true)) return;
+        try
+        {
+            uint targetThread = GetWindowThreadProcessId(target, out _);
+            bool attach = targetThread != foregroundThread && targetThread != current;
+            if (attach && !AttachThreadInput(current, targetThread, true)) return;
+            try { Activate(target); }
+            finally { if (attach) AttachThreadInput(current, targetThread, false); }
+        }
+        finally { AttachThreadInput(current, foregroundThread, false); }
+    }
+
+    // The temporary HWND and both ends of the attachment stay on their original
+    // threads until the target owns the foreground. Never await inside this scope.
+    private static string? ActivateWithAnchor(IntPtr target, CancellationToken cancellation, out bool anchorFocused)
+    {
+        const uint WS_EX_TOOLWINDOW = 0x80, WS_POPUP = 0x80000000, WS_VISIBLE = 0x10000000;
+        anchorFocused = false;
+        IntPtr anchor = CreateWindowEx(WS_EX_TOOLWINDOW, "STATIC", "", WS_POPUP | WS_VISIBLE,
+            -32000, -32000, 1, 1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        if (anchor == IntPtr.Zero) return "anchor_create";
+        try
+        {
+            uint current = GetCurrentThreadId();
+            uint targetThread = GetWindowThreadProcessId(target, out _);
+            bool attach = targetThread != current;
+            if (attach && !AttachThreadInput(current, targetThread, true)) return "anchor_attach";
+            try
+            {
+                Activate(anchor);
+                anchorFocused = GetForegroundWindow() == anchor;
+                if (!anchorFocused) return "anchor_focus";
+                Activate(target);
+                long deadline = Environment.TickCount64 + 500;
+                while (!Focused(target))
+                {
+                    if (Environment.TickCount64 >= deadline) return "anchor_target";
+                    cancellation.WaitHandle.WaitOne(10);
+                    cancellation.ThrowIfCancellationRequested();
+                    PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
+                }
+            }
+            finally { if (attach) AttachThreadInput(current, targetThread, false); }
+        }
+        finally { DestroyWindow(anchor); }
+        return Focused(target) ? null : "anchor_recheck";
+    }
+
+    private async Task<bool> FocusAsync(WindowRef window, CancellationToken cancellation)
     {
         CheckWindow(window);
         RequireNoHeldInput();
         if (!IsWindowEnabled(window.Handle)) throw new ApiException("modal_active", "目标窗口已被模态对话框禁用；请列出并选择该对话框。");
         cancellation.ThrowIfCancellationRequested();
-        if (GetForegroundWindow() == window.Handle && !IsIconic(window.Handle)) return;
+        IntPtr handle = window.Handle;
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground == handle && !IsIconic(handle)) return false;
         _dispatch?.Begin();
+        if (IsIconic(handle))
+        {
+            ShowWindowAsync(handle, 9);
+            for (int i = 0; i < 10 && IsIconic(handle); ++i)
+                await Task.Delay(50, cancellation).ConfigureAwait(false);
+        }
+        if (foreground != IntPtr.Zero)
+        {
+            SetForegroundWindow(handle);
+            foreground = GetForegroundWindow();
+            if (foreground != IntPtr.Zero && foreground != handle)
+            {
+                PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
+                ActivateWithForeground(handle, foreground);
+            }
+        }
+        bool anchorFocused = false;
+        if (!Focused(handle) && ActivateWithAnchor(handle, cancellation, out anchorFocused) is string stage)
+            throw new ApiException("focus_not_acquired", "未获得子会话内目标窗口的焦点；未发送输入。")
+                { Details = FocusDetails(window, stage, anchorFocused) };
         _keyboardNeedsSelection = true;
-        if (IsIconic(window.Handle)) ShowWindowAsync(window.Handle, 9);
-        AllowSetForegroundWindow(window.ProcessId);
-        SetForegroundWindow(window.Handle);
-        if (GetForegroundWindow() != window.Handle)
-        {
-            PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
-            IntPtr foreground = GetForegroundWindow();
-            uint foregroundThread = GetWindowThreadProcessId(foreground, out uint foregroundPid);
-            uint targetThread = GetWindowThreadProcessId(window.Handle, out _);
-            uint currentThread = GetCurrentThreadId();
-            if (foregroundThread != 0 && foregroundThread != currentThread)
-            {
-                using Process process = Process.GetProcessById((int)foregroundPid);
-                if ((uint)process.SessionId == options.SessionId && AttachThreadInput(currentThread, foregroundThread, true))
-                {
-                    bool targetAttached = targetThread != currentThread && targetThread != foregroundThread &&
-                        AttachThreadInput(currentThread, targetThread, true);
-                    try
-                    {
-                        BringWindowToTop(window.Handle);
-                        SetForegroundWindow(window.Handle);
-                    }
-                    finally
-                    {
-                        if (targetAttached) AttachThreadInput(currentThread, targetThread, false);
-                        AttachThreadInput(currentThread, foregroundThread, false);
-                    }
-                }
-            }
-            if (GetForegroundWindow() != window.Handle)
-            {
-                // Empty foreground (e.g. after launcher exit): claim foreground briefly with a tiny parking anchor.
-                using Form anchor = new()
-                {
-                    FormBorderStyle = FormBorderStyle.None,
-                    ShowInTaskbar = false,
-                    StartPosition = FormStartPosition.Manual,
-                    Bounds = new Rectangle(-32000, -32000, 1, 1),
-                    Opacity = 0.01
-                };
-                anchor.Show();
-                SetForegroundWindow(anchor.Handle);
-                bool attachedTarget = targetThread != currentThread && AttachThreadInput(currentThread, targetThread, true);
-                try
-                {
-                    AllowSetForegroundWindow(window.ProcessId);
-                    BringWindowToTop(window.Handle);
-                    SetForegroundWindow(window.Handle);
-                }
-                finally
-                {
-                    if (attachedTarget) AttachThreadInput(currentThread, targetThread, false);
-                }
-            }
-        }
-        for (int attempt = 0; attempt < 10; attempt++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (GetForegroundWindow() == window.Handle && !IsIconic(window.Handle)) return;
-            // Creating a Form can install a WinForms synchronization context.
-            // This Worker thread has no UI loop to pump a posted continuation.
-            await Task.Delay(50, cancellation).ConfigureAwait(false);
-        }
-        throw new ApiException("focus_not_acquired", "未获得子会话内目标窗口的焦点；未发送输入。");
+        return anchorFocused;
     }
 
-    private void CheckForeground(WindowRef window, bool verifyProcess = true)
+    private static JsonElement FocusDetails(WindowRef window, string stage, bool anchorFocused)
     {
-        if (verifyProcess) CheckWindow(window);
-        GetWindowThreadProcessId(window.Handle, out uint pid);
-        if (pid != window.ProcessId || GetForegroundWindow() != window.Handle || IsIconic(window.Handle))
-            throw new ApiException("focus_changed", "子会话焦点已改变，请重新选择并截图。");
+        static object State(IntPtr handle)
+        {
+            GetWindowThreadProcessId(handle, out uint pid);
+            return new
+            {
+                hwnd = handle.ToInt64().ToString("X"), pid, className = ClassName(handle),
+                ownerHwnd = GetWindow(handle, 4).ToInt64().ToString("X"),
+                enabled = IsWindowEnabled(handle), minimized = IsIconic(handle)
+            };
+        }
+        IntPtr foreground = GetForegroundWindow();
+        return JsonSerializer.SerializeToElement(new { stage, anchorFocused,
+            target = State(window.Handle), foreground = State(foreground) }, Protocol.Json);
+    }
+
+    private static ApiException FocusChanged(WindowRef window, string stage, string message, bool anchorFocused = false) =>
+        new("focus_changed", message) { Details = FocusDetails(window, stage, anchorFocused) };
+
+    private void CheckForeground(WindowRef window, string stage = "foreground_check", bool anchorFocused = false)
+    {
+        CheckWindow(window);
+        if (!Focused(window.Handle))
+            throw FocusChanged(window, stage, "子会话焦点已改变，请重新选择并截图。", anchorFocused);
     }
 
     private async Task<object> CaptureAsync(JsonElement parameters, CancellationToken cancellation)
     {
         WindowRef window = _selected ?? throw new ApiException("no_window", "请先选择窗口。");
-        if (InputReleased && !options.ManagedComputer) await FocusAsync(window, cancellation);
-        else CheckForeground(window); // Observing a held gesture must not attach queues or reset keyboard state.
+        bool anchorFocused = false;
+        if (InputReleased && !options.ManagedComputer) anchorFocused = await FocusAsync(window, cancellation);
+        else CheckForeground(window, "capture_before"); // Observing a held gesture must not attach queues or reset keyboard state.
         Rectangle bounds = Bounds(window);
         SurfaceRef[] surfaces = Surfaces(window);
         Rectangle desktop = SystemInformation.VirtualScreen;
@@ -644,7 +688,7 @@ internal sealed partial class DesktopActions(WorkerOptions options) : IDisposabl
             graphics.FillRectangle(Brushes.DimGray, 0, 0, region.Width, region.Height);
         }
         cancellation.ThrowIfCancellationRequested();
-        CheckForeground(window);
+        CheckForeground(window, "capture_after", anchorFocused);
         if (Bounds(window) != bounds || !surfaces.SequenceEqual(Surfaces(window)))
             throw new ApiException("window_changed", "截图期间窗口或关联弹出窗口改变。请重新截图。");
         bool returnImageBase64 = parameters.TryGetProperty("returnImageBase64", out JsonElement ib) && ib.GetBoolean();

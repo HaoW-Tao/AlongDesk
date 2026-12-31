@@ -9,7 +9,7 @@ internal sealed class SeatInputs
     internal SeatInputs(Func<SessionInput.Native, bool> inject, int width, int height)
     {
         Manual = new(inject, width, height);
-        worker = new(inject, width, height) { Other = Manual };
+        worker = new(inject, width, height, InputOrigin.Automation) { Other = Manual };
         Manual.Other = worker;
     }
 

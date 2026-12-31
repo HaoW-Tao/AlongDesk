@@ -1,3 +1,4 @@
+using System.IO.MemoryMappedFiles;
 using System.Text.Json;
 using AlongDesk;
 using static AlongDesk.NativeDesktop;
@@ -71,6 +72,48 @@ internal static class InputSmoke
         catch (ArgumentException) { Check(sink.Events.Count == beforeInvalid, "Validate whole RDP batch before dispatch"); }
         try { rdp.Forward(Json(new { events = new[] { new { kind = "key", scanCode = 30, extended = false, up = false, repeat = false } } }), true, 1920, 1080); throw new Exception("Paused input accepted"); }
         catch (ApiException error) { Check(error.Code == "worker_paused", "Paused RDP gate"); }
+        RecordingSources();
+    }
+
+    private static void RecordingSources()
+    {
+        using var memory = MemoryMappedFile.CreateNew(null, RecordingDispatchMap.Size);
+        using var host = new RecordingDispatchMap(memory.CreateViewAccessor());
+        using var child = new RecordingDispatchMap(memory.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read));
+        var sink = new RecordingRdp();
+        var worker = new RdpInput(() => sink) { Dispatch = e => host.Publish(e, false) };
+        var manual = new RdpInput(() => sink) { Dispatch = e => host.Publish(e, true) };
+        worker.Move(10, 20);
+        worker.Move(11, 22);
+        worker.Key(0x1D, true, false, false);
+        worker.ReleaseAll();
+        manual.MouseButton(0, false);
+        manual.ReleaseAll();
+        Check(child.Match(SeatCommand.Move, 11, 22) == "automation" &&
+            child.Match(SeatCommand.Key, 0x1D, 1) == "automation" && child.Match(SeatCommand.Key, 0x1D, 3) == "automation",
+            "RDP coalesced moves, extended key and automatic release");
+        Check(child.Match(SeatCommand.Button, 2, 0) == "manual" && child.Match(SeatCommand.Button, 4, 0) == "manual" &&
+            child.Match(SeatCommand.Button, 4, 0) == "session", "RDP takeover and single-use dispatch");
+        manual.Wheel(120);
+        Check(sink.Events[^1] == "wheel:120" && child.Match(SeatCommand.Wheel, 120, 0) == "manual" &&
+            child.Match(SeatCommand.Wheel, 120, 0) == "session", "RDP viewer wheel dispatch and source");
+        host.NativeViewer = true;
+        Check(child.Match(SeatCommand.Wheel, 120, 0) == "manual", "Native RDP viewer gate");
+        using var motion = new RecordingMotion();
+        List<SessionInput.Native> wire = [];
+        var seat = new SeatInputs(e => { wire.Add(e); return true; }, 1920, 1080);
+        seat.Manual.Relative(-8, 3);
+        seat.Execute(1, [new(SeatCommand.Key, 0x1E), new(SeatCommand.Relative, 2, -5)]);
+        seat.Close();
+        Check(motion.Take((uint)wire[0].mouseExtra) == ("manual", -8, 3) && wire[1].keyExtra == InputOrigin.Automation &&
+            motion.Take((uint)wire[2].mouseExtra) == ("automation", 2, -5) && wire[3].keyExtra == InputOrigin.Automation,
+            "Seat owner tags, signed relative motion and release");
+        foreach (var (x, y) in new[] { (4, 3), (-8192, 8192), (0, 0), (int.MinValue, int.MaxValue) })
+        {
+            uint ticket = (uint)InputOrigin.Mouse(InputOrigin.Automation, 1, x, y);
+            Check(motion.Take(ticket) == ("automation", x, y) && motion.Take(ticket) == null,
+                "A single DWORD identifies each pair of original relative deltas once");
+        }
     }
     private sealed class RecordingRdp : IRdpInputSink
     {

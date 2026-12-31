@@ -72,6 +72,19 @@ internal static class McpTools
     private const string XY = ",\"x\":{\"type\":\"integer\",\"minimum\":0},\"y\":{\"type\":\"integer\",\"minimum\":0}";
     private const string Filter = ",\"processId\":{\"type\":\"integer\",\"minimum\":1},\"titleContains\":{\"type\":\"string\"},\"maxResults\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":128}";
 
+    private static readonly McpTool[] Recording =
+    [
+        McpTool.Define("recording_sources", "recording.sources", "List the companion desktop and visible restored windows.", "", readOnly: true),
+        McpTool.Define("recording_start", "recording.start", "Start synchronized child-session screen and input recording with user authorization. Use desktop or a windowId. Independent of automation.",
+            """
+            "target":{"type":"string","default":"desktop"},"fps":{"type":"integer","minimum":1,"maximum":240,"default":60},
+            "maxHeight":{"type":"integer","minimum":0,"multipleOf":2,"default":0},"captureCursor":{"type":"boolean","default":true},
+            "outputDirectory":{"type":"string"},"note":{"type":"string"}
+            """),
+        McpTool.Define("recording_status", "recording.status", "Read current recording counters and the last recording summary.", "", readOnly: true),
+        McpTool.Define("recording_stop", "recording.stop", "Finalize the recording, verify video and index, and return paths and counters.", "")
+    ];
+
     public static readonly McpTool[] Semantic =
     [
         McpTool.Define("desktop_host_start", "host.start", "Ensure AlongDesk Host is running on the interactive Default Windows desktop (escaping isolated desktops like exebox-*). Optionally connects and waits until ready.",
@@ -126,12 +139,12 @@ internal static class McpTools
 
     public static McpTool[] SelectToolset(string mode) => mode switch
     {
-        "semantic" => Semantic,
+        "semantic" => [.. Semantic, .. Recording],
         "computer" => [.. Semantic.Where(t => t.Name is "desktop_host_start" or "desktop_status" or "desktop_viewer" or
             "desktop_input_method" or "desktop_start" or "desktop_stop" or "desktop_windows" or "desktop_select" or "desktop_launch"),
-            ComputerUseTool.Definition],
-        "agent" => ComputerTools.Catalog.Select(McpTool.FromComputer).ToArray(),
-        _ => [.. Semantic, ComputerUseTool.Definition]
+            ComputerUseTool.Definition, .. Recording],
+        "agent" => [.. ComputerTools.Catalog.Select(McpTool.FromComputer), .. Recording],
+        _ => [.. Semantic, ComputerUseTool.Definition, .. Recording]
     };
 
     public static string Instructions(McpTool[] tools)

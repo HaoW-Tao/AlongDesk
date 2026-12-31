@@ -9,7 +9,33 @@ import uuid
 from pathlib import Path
 
 
-class AlongDeskClient:
+class AlongDeskError(RuntimeError):
+    def __init__(self, error):
+        super().__init__(f'{error["code"]}: {error["message"]}')
+        self.details = error.get("details")
+
+
+class _Recording:
+    def recording_sources(self):
+        return self.call("recording.sources")
+
+    def recording_start(self, target="desktop", fps=60, max_height=0, capture_cursor=True,
+                        output_directory=None, note=None):
+        options = dict(target=target, fps=fps, maxHeight=max_height, captureCursor=capture_cursor)
+        if output_directory is not None:
+            options["outputDirectory"] = str(output_directory)
+        if note is not None:
+            options["note"] = note
+        return self.call("recording.start", **options)
+
+    def recording_status(self):
+        return self.call("recording.status")
+
+    def recording_stop(self):
+        return self.call("recording.stop")
+
+
+class AlongDeskClient(_Recording):
     def __init__(self, executable: str | Path, host_session: int):
         self.executable = str(Path(executable).resolve())
         self.host_session = host_session
@@ -34,16 +60,15 @@ class AlongDeskClient:
             capture_output=True,
             encoding="utf-8",
             creationflags=subprocess.CREATE_NO_WINDOW,
-            timeout=65,
+            timeout=190 if method.startswith("recording.") or method in ("session.disconnect", "session.logoff") else 65,
         )
         response = json.loads(result.stdout)
         if not response["ok"]:
-            error = response["error"]
-            raise RuntimeError(f'{error["code"]}: {error["message"]}')
+            raise AlongDeskError(response["error"])
         return response["result"]
 
 
-class AlongDeskWorkerBridge:
+class AlongDeskWorkerBridge(_Recording):
     """Persistent stdio JSON-RPC bridge backed by `alongdeskctl worker.bridge`."""
 
     def __init__(
@@ -96,8 +121,7 @@ class AlongDeskWorkerBridge:
             raise RuntimeError(f"worker.bridge EOF: {err}")
         response = json.loads(raw)
         if not response["ok"]:
-            error = response["error"]
-            raise RuntimeError(f'{error["code"]}: {error["message"]}')
+            raise AlongDeskError(response["error"])
         return response["result"]
 
     def click(self, capture_id: str, x: int, y: int, button: str = "left", **options):

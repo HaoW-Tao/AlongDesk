@@ -30,7 +30,7 @@ internal static class FullAutomationSmoke
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var agent = McpTools.SelectToolset("agent");
         var all = McpTools.SelectToolset("all");
-        Check(agent.Length == 6 && all.Length == 27, "MCP tool counts");
+        Check(agent.Length == 10 && all.Length == 31, "MCP tool counts");
         foreach (var tool in new[] { agent.Single(t => t.Name == "computer_open"), all.Single(t => t.Name == "desktop_host_start") })
             Check(tool.InputSchema.GetProperty("properties").GetProperty("route").GetProperty("enum")
                 .Deserialize<string[]>()!.SequenceEqual(SessionCoordinator.Routes), "MCP route schema");

@@ -4,19 +4,25 @@
 
 For an explicit login use `session.connect` with `{"route":"rdp"}` or `{"route":"full"}`. On Full, `transport:"rdp"` returns a Seat receipt with `effectiveTransport:"sendInput"`. Buttons are `left/right/middle/x1/x2` and horizontal scrolling uses `horizontal:true`. The manual toggle is also available through `viewer.set {"relativeMouse":true}`.
 
+### Record the companion desktop
+
+With the child connected, select **Record**. The panel can stay open while you work. Choose the entire companion desktop or use **Refresh Windows** to select a restored window by title, executable and size. The panel defaults to 60 FPS, **Original**, and **Capture Cursor**. Choose 15, 24, 30, 60 or 120 FPS or type any integer from 1 to 240. Select 1080p or 720p to cap height, add a note and choose a folder if desired.
+
+Select **Start recording** to see elapsed time, frame count and event count. Closing the panel keeps recording active. Reopen it to **Stop recording**. Use **Open folder** or **Review last recording**. Open `review.html` locally to play or pause with Space, step with ← or →, change speed and jump to the next key or click. Keep the folder together. The [recording reference](interfaces.md) covers requirements, file formats and input sources. Avoid typing secrets during recording.
+
 ### Manual mouse control
 
 On a focused GPU preview, use **Relative mouse** or **Ctrl+Alt+M** after the first frame. Enable GPU preview on RDP first. The Host hides and confines the local pointer and sends unscaled relative mouse motion to the child. Press **Esc** or repeat the shortcut to restore the cursor. Losing focus, hiding, locking, changing to ghost or view-only, resuming automation, and losing the preview or input connection also release capture. Capture defaults to off. Games that reject synthetic input may ignore it.
 
 Smart sizing fits the whole desktop or crop without stretching. Bars ignore new presses. A drag continues to the nearest image edge and can end outside. Turn smart sizing off for 1:1 pixels. Full supports live changes in Settings. Check the status bar for the actual size and Hz. Compare previews tests three modes on Full and five on RDP.
 
-Applies to AlongDesk 1.0.0.
+Applies to AlongDesk 1.0.1.
 
 `AlongDesk.exe --full` selects [Full](../HeadlessSession/README.md) in the same bilingual Host. Add `--connect` to sign in. The default route is `rdp`. Full uses the shared DPAPI credential, supports manual input and uses GPU preview. Both routes support Worker automation, MCP and Computer Use. Full login can interrupt console audio.
 
 ## 1. Extract and Launch
 
-Extract `AlongDesk-1.0.0-win-x64.zip` into its own folder on Windows 10 or Windows 11 (x64). The Host (`AlongDesk.exe`), CLI (`alongdeskctl.exe`), Worker (`alongdesk-worker.exe`), MCP Server (`alongdesk-mcp.exe`), and bundled examples share the included .NET 10 desktop runtime under `runtime/`.
+Extract `AlongDesk-1.0.1-win-x64.zip` into its own folder on Windows 10 or Windows 11 (x64). The Host (`AlongDesk.exe`), CLI (`alongdeskctl.exe`), Worker (`alongdesk-worker.exe`), MCP Server (`alongdesk-mcp.exe`), and bundled examples share the included .NET 10 desktop runtime under `runtime/`.
 
 Right-click `AlongDesk.exe` on your main desktop and choose **Run as administrator** (or run `alongdeskctl.exe host.start` when invoking from a restricted terminal so the Host starts on `WinSta0\Default`). Opening the Host displays the management window without connecting automatically.
 

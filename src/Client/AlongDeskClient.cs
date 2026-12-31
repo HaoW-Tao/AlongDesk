@@ -35,7 +35,8 @@ public sealed class AlongDeskClient : IAsyncDisposable
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(TimeSpan.FromSeconds(method switch
         {
-            "session.connect" => 185,
+            "session.connect" or "session.logoff" or "session.disconnect" or "recording.start" or
+                "recording.sources" or "recording.stop" => 185,
             "process.wait" => 100,
             "process.launch" => Protocol.LaunchRpcTimeoutSeconds,
             _ => 30
@@ -115,6 +116,15 @@ public sealed class AlongDeskClient : IAsyncDisposable
 
     public Task<JsonElement> GetViewerAsync(CancellationToken cancellationToken = default) =>
         CallHostAsync("viewer.get", cancellationToken: cancellationToken);
+    public Task<JsonElement> GetRecordingSourcesAsync(CancellationToken cancellationToken = default) =>
+        CallHostAsync("recording.sources", cancellationToken: cancellationToken);
+    public Task<JsonElement> StartRecordingAsync(string target = "desktop", int fps = 60, int maxHeight = 0,
+        bool captureCursor = true, string? outputDirectory = null, string? note = null, CancellationToken cancellationToken = default) =>
+        CallHostAsync("recording.start", new { target, fps, maxHeight, captureCursor, outputDirectory, note }, cancellationToken);
+    public Task<JsonElement> GetRecordingStatusAsync(CancellationToken cancellationToken = default) =>
+        CallHostAsync("recording.status", cancellationToken: cancellationToken);
+    public Task<JsonElement> StopRecordingAsync(CancellationToken cancellationToken = default) =>
+        CallHostAsync("recording.stop", cancellationToken: cancellationToken);
     public Task<JsonElement> SetRelativeMouseAsync(bool enabled, CancellationToken cancellationToken = default) =>
         SetViewerAsync(new { relativeMouse = enabled }, cancellationToken);
     public Task<JsonElement> SetViewerAsync(object parameters, CancellationToken cancellationToken = default) =>

@@ -39,6 +39,10 @@ if (args.Length == 0 || args.Contains("--help"))
         profile.delete       删除指定的隔离配置目录
         viewer.get / set     查询或设置查看窗口模式 (normal/pip/ghost)、裁切、置顶、透传与接管
         viewer.benchmark     对比当前连接的画面模式（保持窗口可见，建议 --timeout 75）
+        recording.sources    列出伴随桌面和可录制窗口
+        recording.start      开始同步录制（target、fps、maxHeight、captureCursor、outputDirectory、note）
+        recording.status     查看当前和最近录制
+        recording.stop       停止录制并校验视频和索引
         worker.bridge        常驻 stdio JSON-RPC 桥接（直连执行器通道，供 Python/非 .NET 调用）
         session.disconnect   断开连接，保留子会话程序
         session.logoff       注销子会话，结束其中的程序
@@ -115,7 +119,8 @@ try
     bool audioPlugin = method is "audioPlugin.status" or "audioPlugin.reset" or "audioPlugin.uninstall";
     bool local = audioPlugin || diagnostic || method is "system.inspect" or "diagnostic.export";
     int timeout = requestedTimeout ?? (method switch { "process.launch" => Protocol.LaunchRpcTimeoutSeconds,
-        "session.connect" or "session.logoff" => 185, "diagnostic.repair" => 195, "host.start" => 60, "computer.open" => 195, "computer.act" or "computer.observe" => 140, _ => 30 });
+        "session.connect" or "session.logoff" or "session.disconnect" or "recording.sources" or "recording.start" or "recording.stop" => 185,
+        "diagnostic.repair" => 195, "host.start" => 60, "computer.open" => 195, "computer.act" or "computer.observe" => 140, _ => 30 });
     if (string.IsNullOrWhiteSpace(method) || (hostSessionId == 0 && !local) || timeout is < 1 or > 300)
         throw new ArgumentException("需要方法名、交互会话编号，超时范围为 1～300 秒。");
     using JsonDocument document = JsonDocument.Parse(parameters ?? "{}");

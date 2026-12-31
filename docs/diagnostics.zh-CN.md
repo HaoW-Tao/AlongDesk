@@ -10,7 +10,7 @@
 
 Host 的 `--watch-policy` 进程看守待恢复的 LSA 变更。请勿为强制重试而编辑或删除恢复日志。见[安全边界](../SECURITY.zh-CN.md)。
 
-适用 AlongDesk 1.0.0（协议 `0.9`）。AlongDesk 在本地记录结构化元数据日志，并提供 `alongdeskctl diagnostic.export` 离线打包工具，无遥测采集或自动上传。
+适用 AlongDesk 1.0.1（协议 `0.9`）。AlongDesk 在本地记录结构化元数据日志，并提供 `alongdeskctl diagnostic.export` 离线打包工具，无遥测采集或自动上传。
 
 ## 本地日志结构
 

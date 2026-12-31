@@ -287,7 +287,7 @@ internal sealed class FullSessionBackend(FullRun? runner = null, Func<SessionIde
     internal void LaunchHelper(SessionIdentity login, SeatCommand kind, Guid ticket)
     {
         var writer = commands?.Writer;
-        if (kind is not (SeatCommand.Preview or SeatCommand.Launch or SeatCommand.Benchmark) || login != Current ||
+        if (kind is not (SeatCommand.Preview or SeatCommand.Launch or SeatCommand.Benchmark or SeatCommand.Recording) || login != Current ||
             writer?.TryWrite(FullTransport.Frame(kind, 0, ticket)) != true)
             throw SessionCoordinator.Changed();
     }

@@ -23,7 +23,8 @@ foreach ($name in @('AlongDesk.exe','alongdeskctl.exe','alongdesk-worker.exe','a
 # Check the actual shared native ABI, without starting a capture or opening an adapter.
 $preview = [Runtime.InteropServices.NativeLibrary]::Load((Join-Path $root 'AlongDesk.Preview.dll'))
 try {
-    foreach ($export in 'ProbePreview','OpenViewerOnAdapter','PresentNext','CloseViewer','CaptureDesktop','CaptureDxgi','DrawBenchmark','ReadBenchmark','SyncViewer') {
+    foreach ($export in 'ProbePreview','OpenViewerOnAdapter','PresentNext','CloseViewer','CaptureDesktop','CaptureDxgi','DrawBenchmark','ReadBenchmark','SyncViewer',
+        'OpenRecording','StartRecording','ReadRecording','CloseRecording') {
         [void][Runtime.InteropServices.NativeLibrary]::GetExport($preview, $export)
     }
 } finally {
@@ -63,7 +64,7 @@ if ($LASTEXITCODE -or !$description.ok -or $description.result.protocolVersion -
 
 $list = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
 foreach ($mode in 'agent','all') {
-    $expected = if ($mode -eq 'agent') { 6 } else { 27 }
+    $expected = if ($mode -eq 'agent') { 10 } else { 31 }
     $reply = $list | & "$root/alongdesk-mcp.exe" --toolset $mode | ConvertFrom-Json
     if ($LASTEXITCODE -or $reply.result.tools.Count -ne $expected) { throw "Unexpected MCP $mode toolset." }
     Write-Output "MCP $mode tools: $expected"

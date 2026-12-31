@@ -12,9 +12,37 @@ The .NET pointer helpers accept `button: "x1"` or `"x2"`. `ScrollAsync` takes `h
 
 `session.status.sessionRoute` reports the selected `rdp` (default) or `full` route. `host.start`, `session.connect` and `computer.open` accept an optional `route`. Omit it to keep the current route. `host.capabilities.fullSession` reports `installed`, `supported` (console and Windows exports) and `automation:true`. Check the route before launching automation. [Session routes](session-routes.md)
 
+## Record a child session
+
+Use these Host methods on a ready session with or without a Worker. Replace `desktop` with a `windowId` from the source list for one window. See [options and files](interfaces.md).
+
+```csharp
+var sources = await client.GetRecordingSourcesAsync();
+await client.StartRecordingAsync(target: "desktop", fps: 37, maxHeight: 720);
+try
+{
+    await Task.Delay(2000);
+    Console.WriteLine(await client.GetRecordingStatusAsync());
+}
+finally { Console.WriteLine(await client.StopRecordingAsync()); }
+```
+
+Both clients in the existing Python example expose the same calls.
+
+```python
+import time
+sources = client.recording_sources()
+client.recording_start(target="desktop", fps=37, max_height=720, capture_cursor=False)
+try:
+    time.sleep(2)
+    print(client.recording_status())
+finally:
+    print(client.recording_stop()["files"])
+```
+
 ## 1. Run the Bundled QuickStart
 
-1. Extract `AlongDesk-1.0.0-win-x64.zip`, start `AlongDesk.exe` as administrator, click **Connect desktop**, and wait until the status is **Ready**.
+1. Extract `AlongDesk-1.0.1-win-x64.zip`, start `AlongDesk.exe` as administrator, click **Connect desktop**, and wait until the status is **Ready**.
 2. Open PowerShell under the same Windows account in the extracted directory and run:
 
 ```powershell
@@ -34,7 +62,7 @@ Source files: `examples/QuickStart/Program.cs` and `examples/DemoApp/DemoForm.cs
 
 ## 2. Custom-Painted Launcher and Second-Process Example
 
-With a ready **1.0.0 Host** child desktop and no other active Worker, run QuickStart in visual/RDP mode:
+With a ready **1.0.1 Host** child desktop and no other active Worker, run QuickStart in visual/RDP mode:
 
 ```powershell
 .\examples\QuickStart\AlongDesk.QuickStart.exe --visual .\alongdesk-worker.exe .\examples\DemoApp\AlongDesk.DemoApp.exe

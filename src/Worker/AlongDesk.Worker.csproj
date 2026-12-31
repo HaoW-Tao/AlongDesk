@@ -10,6 +10,7 @@
   </PropertyGroup>
   <Import Project="..\Shared\AlongDesk.Shared.props" />
   <ItemGroup>
+    <EmbeddedResource Include="review.html" LogicalName="AlongDesk.review.html" />
     <Reference Include="AlongDesk.UIAutomation.Interop">
       <HintPath>Interop\AlongDesk.UIAutomation.Interop.dll</HintPath>
       <EmbedInteropTypes>true</EmbedInteropTypes>

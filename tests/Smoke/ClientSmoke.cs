@@ -37,7 +37,15 @@ internal static class ClientSmoke
         try
         {
             Check((await client.GetSessionAsync(limit.Token)).Ready, "typed session");
+            Check((await client.GetRecordingSourcesAsync(limit.Token)).GetProperty("method").ValueEquals("recording.sources"), "Recording sources without a Worker");
+            var recording = await client.StartRecordingAsync(cancellationToken: limit.Token);
+            var defaults = RecordingOptions.Parse(recording.GetProperty("options"));
+            Check(recording.GetProperty("method").ValueEquals("recording.start") &&
+                defaults == new RecordingOptions("desktop", 60, 0, true, RecordingOptions.DefaultDirectory, null) &&
+                defaults == RecordingOptions.Parse(JsonSerializer.SerializeToElement(new { })), "SDK and Host recording defaults");
             SDK.WorkerBinding worker = await client.StartWorkerAsync(limit.Token);
+            Check((await client.GetRecordingStatusAsync(limit.Token)).GetProperty("method").ValueEquals("recording.status") &&
+                (await client.StopRecordingAsync(limit.Token)).GetProperty("method").ValueEquals("recording.stop"), "Host recording with active Worker");
             Check(worker.SessionId == host.ChildId && client.Worker == worker, "typed binding");
             SDK.ProcessInfo process = await client.LaunchProcessAsync(new(Environment.ProcessPath!)
                 { Environment = new() { ["REMOVE"] = null, ["TEXT"] = "中文" } }, limit.Token);

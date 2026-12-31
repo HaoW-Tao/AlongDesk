@@ -177,7 +177,7 @@ internal sealed partial class MainForm : Form
         MinimumSize = new Size(200, 120);
         _viewOnly.Checked = _settings.ViewOnly;
         _viewport.Resize += (_, _) => { if (_gpu != null) SyncGpu(); };
-        _toolbar.Items.AddRange([_connect, _fullDesktop, _disconnect, _endSession, _hide, _applications, _launch, _inputMethod,
+        _toolbar.Items.AddRange([_connect, _fullDesktop, _disconnect, _endSession, _hide, _recordButton, _applications, _launch, _inputMethod,
             _pauseWorker, _resumeWorker, _stopWorker, _fullScreenButton, _relativeButton, _viewOnly, _settingsButton, _compareButton, _restore]);
         _statusBar.Items.Add(_status);
         _workspace.Controls.Add(_viewport);
@@ -187,7 +187,8 @@ internal sealed partial class MainForm : Form
 
         _connect.Click += async (_, _) => await UiActionAsync(ConnectAsync);
         _fullDesktop.Click += (_, _) => UiAction(() => SelectRoute(Full ? "rdp" : "full"));
-        _disconnect.Click += (_, _) => UiAction(Disconnect);
+        _disconnect.Click += async (_, _) => await UiActionAsync(DisconnectAndStatusAsync);
+        _recordButton.Click += (_, _) => UiAction(ShowRecordingPanel);
         _endSession.Click += async (_, _) => await UiActionAsync(ConfirmEndSessionAsync);
         _applications.Click += (_, _) => UiAction(ChooseApplications);
         _launch.ButtonClick += async (_, _) => await UiActionAsync(() => ChooseProgramAsync());
@@ -212,7 +213,7 @@ internal sealed partial class MainForm : Form
         _trayShow.Click += (_, _) => ShowViewer();
         _trayHide.Click += (_, _) => HideViewer();
         _trayConnect.Click += async (_, _) => await UiActionAsync(ConnectAsync);
-        _trayDisconnect.Click += (_, _) => UiAction(Disconnect);
+        _trayDisconnect.Click += async (_, _) => await UiActionAsync(DisconnectAndStatusAsync);
         _trayEnd.Click += async (_, _) => await UiActionAsync(ConfirmEndSessionAsync);
         _trayApplications.Click += (_, _) => UiAction(ChooseApplications);
         _trayExit.Click += async (_, _) => await UiActionAsync(ChooseQuitAsync);
@@ -334,6 +335,12 @@ internal sealed partial class MainForm : Form
         else
         {
             _exiting = true;
+            if (_recording != null)
+            {
+                e.Cancel = true;
+                BeginInvoke(async () => { await FinishRecordingAsync(); if (!IsDisposed) Close(); });
+                return;
+            }
             StopGpu();
             var drain = Task.WhenAll(_api.StopAsync(), _gpuClosed);
             if (!_closingComputer && _computers.CloseCurrent() is { } close && !close.IsCompleted &&
@@ -748,6 +755,7 @@ internal sealed partial class MainForm : Form
 
     private void CancelSetup()
     {
+        _recording?.Stop();
         _connectCycle++;
         _attempt = null;
         StopGpu();
@@ -900,6 +908,7 @@ internal sealed partial class MainForm : Form
         var before = _sessions.Snapshot;
         var identity = _sessions.Refresh();
         if (before == identity && identity?.SessionId == _childSessionId) return;
+        _recording?.Stop();
         uint? current = identity?.SessionId;
         StopGpu();
         StopPointer();
@@ -1130,9 +1139,7 @@ internal sealed partial class MainForm : Form
                 }
                 if (_endingSession) throw new ApiException("busy", "Wait for the current session operation.");
                 RequireSession(p);
-                if (Full || IsConnected()) Disconnect();
-                else return DisconnectSessionAsync(_childSessionId!.Value);
-                return Status();
+                return Full || IsConnected() ? DisconnectAndStatusAsync() : DisconnectSessionAsync(_childSessionId!.Value);
             case "session.logoff":
                 RequireSession(p);
                 return EndAndStatusAsync();
@@ -1222,6 +1229,10 @@ internal sealed partial class MainForm : Form
             case "worker.stop":
                 if (method == "worker.resume") SetInputGate(false);
                 return _worker.ControlAsync(method, cancellation, _computers.Interrupt());
+            case "recording.sources": return RecordingSourcesAsync(cancellation);
+            case "recording.start": return StartRecordingAsync(RecordingOptions.Parse(p));
+            case "recording.status": return RecordingStatus();
+            case "recording.stop": return StopRecordingAsync();
             case "viewer.get": return ViewerSnapshot();
             case "viewer.benchmark": return CompareFromApiAsync(p, cancellation);
             case "viewer.set": return SetViewerAsync(p, cancellation);
@@ -1491,6 +1502,7 @@ internal sealed partial class MainForm : Form
         _fullDesktop.Text = Full ? UiText.Choose("切换到 RDP", "Switch to RDP") : UiText.Choose("切换到 Full（实验）", "Switch to Full (experimental)");
         _fullDesktop.ToolTipText = UiText.Choose("仅切换当前路线，不修改默认设置。", "Switch route without changing the saved default.");
         _disconnect.Text = UiText.Choose("断开（保留应用）", "Disconnect (keep apps)");
+        UpdateRecordButton();
         _endSession.Text = UiText.Choose("结束子桌面", "End child desktop");
         _applications.Text = UiText.Choose("子桌面应用…", "Child apps…");
         _endSession.ToolTipText = UiText.Choose("注销子会话，结束其中所有应用并释放资源。", "Sign out of the child session, end its apps and release resources.");
@@ -1570,6 +1582,7 @@ internal sealed partial class MainForm : Form
         UpdateButtons();
         try
         {
+            await FinishRecordingAsync();
             try { await _sessions.Active.LogoffAsync(session); }
             finally { if (Full && _fullExit != null) await _fullExit; }
         }
@@ -1738,6 +1751,7 @@ internal sealed partial class MainForm : Form
             !_manualTakeoverActive && worker == null && _rdpInput.Released && _viewerInput.Released);
         if (_gpu != null) _gpu.AcceptInput = allow;
         if (_rdp is { IsDisposed: false }) _rdp.Enabled = allow && _gpu?.Active != true;
+        _viewerInput.GateChanged?.Invoke();
     }
     private object ViewerSnapshot()
     {
@@ -2100,6 +2114,7 @@ internal sealed partial class MainForm : Form
     private async Task<object?> DisconnectSessionAsync(uint session)
     {
         _endingSession = true;
+        await FinishRecordingAsync();
         CancelSetup();
         RestoreGuard();
         _ready = false;

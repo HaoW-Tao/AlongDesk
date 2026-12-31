@@ -17,6 +17,8 @@ internal sealed record ApiError(string Code, string Message)
     public string? DiagnosticStage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Dispatch { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Details { get; init; }
 }
 internal sealed record ApiResponse(string Id, bool Ok, object? Result, ApiError? Error);
 public sealed class ApiException(string code, string message) : Exception(message)
@@ -24,13 +26,15 @@ public sealed class ApiException(string code, string message) : Exception(messag
     public string Code { get; } = code;
     internal string? Dispatch { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Details { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DiagnosticCode { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DiagnosticStage { get; init; }
     internal static ApiException Read(JsonElement error)
     {
         var value = error.Deserialize<ApiError>(Protocol.Json) ?? throw new InvalidDataException();
-        return new(value.Code, value.Message) { Dispatch = value.Dispatch,
+        return new(value.Code, value.Message) { Dispatch = value.Dispatch, Details = value.Details,
             DiagnosticCode = value.DiagnosticCode, DiagnosticStage = value.DiagnosticStage };
     }
 }
@@ -102,6 +106,7 @@ internal static class Protocol
         new ApiError(ErrorCode(error), error.GetBaseException().Message)
         {
             Dispatch = (error as ApiException)?.Dispatch,
+            Details = (error as ApiException)?.Details,
             DiagnosticCode = (error as ApiException)?.DiagnosticCode,
             DiagnosticStage = (error as ApiException)?.DiagnosticStage
         });
