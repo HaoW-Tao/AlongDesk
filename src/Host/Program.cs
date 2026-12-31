@@ -55,8 +55,6 @@ internal static class Program
                 return;
             }
             using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-            if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
-                throw new InvalidOperationException(UiText.Choose("请以管理员身份运行伴随桌面。", "Run AlongDesk as administrator."));
             if (!HostSettings.Portable) InteractiveDesktopLauncher.RegisterInstallation();
             uint parentId = (uint)Process.GetCurrentProcess().SessionId;
             if (parentId == 0) throw new InvalidOperationException(UiText.Choose("请从已登录的交互桌面启动。", "Start from a signed-in interactive desktop."));
@@ -68,7 +66,7 @@ internal static class Program
                 string executable = Environment.ProcessPath ?? throw new InvalidOperationException("Host executable unavailable.");
                 string forwarded = string.Join(" ", args.Select(CommandLine.Quote).Append("--relaunch-guard"));
                 InteractiveDesktopLauncher.LaunchInSession(parentId, executable, forwarded, AppContext.BaseDirectory,
-                    elevated: true, description: "Launch AlongDesk Host onto interactive Default desktop.");
+                    description: "Launch AlongDesk Host onto interactive Default desktop.");
                 WaitForHostPipe(parentId, TimeSpan.FromSeconds(15));
                 return;
             }

@@ -12,8 +12,6 @@ internal static class FullSeat
     // The authenticated Host supplies only the ticket. No path or arbitrary command crosses this pipe.
     internal static void StartHelper(SeatCommand kind, Guid ticket, int id, Process host)
     {
-        using var identity = WindowsIdentity.GetCurrent();
-        if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) return;
         string args = kind switch
         {
             SeatCommand.Launch => $"--launch-helper AlongDesk-Launch-{ticket:N} {id}",

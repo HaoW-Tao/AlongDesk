@@ -6,7 +6,6 @@
     <Product>AlongDesk</Product>
     <AssemblyTitle>AlongDesk</AssemblyTitle>
     <Description>Companion desktop and background Computer Use runtime for Windows.</Description>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
     <AlongDeskSharedRole>Host</AlongDeskSharedRole>
   </PropertyGroup>
   <Import Project="..\Shared\AlongDesk.Shared.props" />

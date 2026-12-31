@@ -67,7 +67,7 @@ internal sealed class GpuPreview(IViewerInput input, Size desktop, Rectangle sou
                         start.CancelAfter(TimeSpan.FromSeconds(12));
                         using var pipe = PipeApiServer.CreateSameUserPipe("AlongDesk-Preview-" + ticket.Name);
                         string args = $"--rdp-preview {host} {target.Id} {ticket.Name} {Environment.ProcessId}";
-                        await ChildSessionProcessLauncher.ConnectAsync(target, worker, args, Path.GetDirectoryName(worker)!, false, pipe,
+                        await ChildSessionProcessLauncher.ConnectAsync(target, worker, args, Path.GetDirectoryName(worker)!, pipe,
                             SeatCommand.Preview, Guid.ParseExact(ticket.Name, "N"), start.Token);
                         if (!PipeApiServer.GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session) || session != target.Id ||
                             !FullTransport.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out int peer) ||

@@ -205,7 +205,7 @@ internal sealed class SessionInputMethods : IDisposable
         {
             string executable = Environment.ProcessPath ?? throw new InvalidOperationException("Host executable unavailable.");
             await Task.Run(() => ChildSessionProcessLauncher.Launch(child, executable,
-                $"--input-method-helper {name} {child.Id}", AppContext.BaseDirectory, elevated: true), limit.Token);
+                $"--input-method-helper {name} {child.Id}", AppContext.BaseDirectory), limit.Token);
             await pipe.WaitForConnectionAsync(limit.Token);
             if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint actual) || actual != child.Id)
                 throw new ApiException("wrong_session", "Input-method helper connected from the wrong session.");

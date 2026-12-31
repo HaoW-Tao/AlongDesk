@@ -4,7 +4,7 @@
 
 ## 屏幕与键鼠同步录制
 
-以下四个 Host 方法从主会话调用，支持 `alongdeskctl` 直连、`worker.bridge` 和[客户端 SDK](client-quickstart.zh-CN.md)。列出来源或开始录制需要 RDP 或 Full 子会话已就绪。每个 Host 同时管理一条录制，采集进程独立运行在子会话中。子会话 PATH 需要能找到本机的 `ffmpeg.exe` 与 `ffprobe.exe`。原有 Worker 步骤记录器 `recorder.*` 仍独立工作。
+以下四个 Host 方法从主会话调用，支持 `alongdeskctl` 直连、`worker.bridge` 和[客户端 SDK](client-quickstart.zh-CN.md)。Host 在已就绪的 RDP 或 Full 子会话中以管理员身份枚举录制源和执行采集。每个 Host 同时管理一条录制，采集进程独立运行。子会话 PATH 需要能找到本机的 `ffmpeg.exe` 与 `ffprobe.exe`。原有 Worker 步骤记录器 `recorder.*` 仍独立工作。
 
 | 方法 | 请求与结果 |
 | --- | --- |
@@ -21,6 +21,8 @@
 ```
 
 Host 在断开、注销或退出前完成录制收尾。关面板、隐藏查看窗、暂停接管或关闭自动化客户端都不会结束录制。源关闭或尺寸改变时自动收尾，`reason` 为 `source_closed` 或 `source_resized`。重复开始返回 `recording_active`，无活动录制时停止返回 `recording_inactive`。
+
+`recording.stop` 返回 `status:"completed"` 表示视频和索引核验通过。`focus` 可能只记录初始状态。两者都不能证明键鼠事件完整，需对照实际操作逐条核验 `inputs.jsonl` 中的按放顺序、数量和来源。
 
 ### 文件与时钟
 
@@ -47,7 +49,7 @@ GPU 首帧后，`preview.outputLuid`、`captureLuid` 和 `viewerLuid` 分别标�
 
 适用 AlongDesk 1.0.1（`protocolVersion: "0.9"`）。Host、Worker、CLI、MCP 与 Client SDK 须使用同一版本配套构建。本文说明 Host RPC 与 `alongdeskctl`；Worker 方法见[执行器接口](executor-interface.zh-CN.md)，命名规则见[命名约定](interface-naming.zh-CN.md)。
 
-`host.capabilities.sessionRoutes` 列出两条路线。`session.status.sessionGeneration` 标识一次登录，重建预览不会改变它。指定会话时可随 `sessionId` 传入该值，防止 Windows 编号复用（`session_changed`）。请把原应用记录完整传给 `application.terminate`。Host 进程令牌绑定本次登录。应用管理排除 Seat 及 Full 受保护运行目录。计划任务投递失败时，只有普通权限的 Full 辅助进程可由 Seat 代启动。提升请求始终走提升路径。
+`host.capabilities.sessionRoutes` 列出两条路线。`session.status.sessionGeneration` 标识一次登录，重建预览不会改变它。指定会话时可随 `sessionId` 传入该值，防止 Windows 编号复用（`session_changed`）。请把原应用记录完整传给 `application.terminate`。Host 进程令牌绑定本次登录。应用管理排除 Seat 及 Full 受保护运行目录。RDP 指针助手和 Full Seat 均在各自子会话内以管理员身份运行。计划任务未能启动 AlongDesk 辅助进程时，Full Seat 可在同一子会话内以相同权限代为启动。
 
 `session.status.sessionRoute` 返回当前选择的 `rdp`（默认）或 `full`。`host.start`、`session.connect` 和 `computer.open` 均可传 `route`，省略时沿用当前路线。`host.capabilities.fullSession` 返回 `installed`、`supported`（控制台与 Windows 导出）和 `automation:true`。开始自动化前请核对路线。[两种会话](session-routes.zh-CN.md)
 
@@ -89,7 +91,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 {"id":"request-2","ok":false,"result":null,"error":{"code":"not_ready","message":"子会话尚未就绪，请读取 session.status。"}}
 ```
 
-`id` 用于关联响应，`params` 必须为 JSON 对象（无参传 `{}`）。管道按当前登录用户个人 SID 显式设置 DACL，允许同账户下普通权限客户端与已提权宿主互通，拒绝其他账户；服务端通过 [GetNamedPipeClientSessionId](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientsessionid) 校验真实会话编号，仅接受主会话与当前子会话（会话与查看窗控制仅限主会话调用）。
+`id` 用于关联响应，`params` 必须为 JSON 对象（无参传 `{}`）。Host 以管理员身份运行，同一 Windows 账户下的 CLI 和 MCP 客户端继承调用方权限。管道按当前登录用户的 SID 设置 DACL，服务端通过 [GetNamedPipeClientSessionId](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientsessionid) 校验真实会话编号，仅接受主会话与当前子会话（会话与查看窗控制仅限主会话调用）。
 
 ## 会话与程序接口
 
@@ -185,7 +187,9 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 | `settingsError` / `lastError` / `recoveryError` | 配置读取错误、最近运行错误与启动项恢复错误 |
 | `latestEvent` | 最新状态事件序号 |
 
-`host.start`（`alongdeskctl.exe` 本机命令）接受可选参数 `{"connect":true,"hidden":false,"waitReady":true,"timeoutSeconds":60,"viewOnly":false,"suppressStartup":true}`。当主会话宿主未运行时，优先触发同账户按需计划任务 `AlongDesk-OnDemand-<SID>` 免 UAC 将 `AlongDesk.exe` 拉起至 `WinSta0\Default`（未注册按需任务时回退标准 UAC 提权），自动逃逸 `exebox-*` 等隔离桌面和命令行 Job Object。
+`host.start`（`alongdeskctl.exe` 本机命令）接受可选参数 `{"connect":true,"hidden":false,"waitReady":true,"timeoutSeconds":60,"viewOnly":false,"suppressStartup":true}`。当主会话宿主未运行时，管理员 CLI 通过计划任务在主会话的 `WinSta0\Default` 启动 `AlongDesk.exe`，脱离 `exebox-*` 等隔离桌面和命令行 Job Object。
+
+普通权限下，`host.start` 优先使用已有的同账户按需任务，任务不可用时请求 UAC 授权。使用 `allowIsolatedDesktop:true` 直接启动新 Host 时，调用方需要管理员权限。`audioPlugin.status` 和 Full 支持检测会启动需要管理员权限的本机工具，请从管理员终端查询音频插件状态或获取完整诊断结果。
 
 启动请求示例（`process.launch`）：
 
@@ -203,7 +207,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 
 传入 `profileName`（1～64 个 `[A-Za-z0-9._-]` 字符）且宿主开启 `allowProfileIsolation: true` 时，自动在 `%LOCALAPPDATA%\AlongDesk\profiles\<profileName>` 创建独立的 `AppData\Roaming`、`AppData\Local`、`AppData\LocalLow`、`Temp`、`UserProfile`，并为该子进程注入 `APPDATA`、`LOCALAPPDATA`、`TEMP`/`TMP`、`ALONGDESK_PROFILE`（及可选 `USERPROFILE`），实现同款软件多开与配置目录隔离。可通过 `profile.list` 与 `profile.delete` 管理。
 
-`executable` 为目标 EXE 路径（支持环境变量展开，建议传绝对路径）；`arguments` 按原样传给进程，不经 shell 解释。Host 与 Worker 启动默认普通权限，传 `elevated: true` 请求提权，支持单次 `environment` 覆盖。返回 `processToken`、`processId`、`processStartedAt`、`sessionId`、`state`、`exitCode` 与 `accepted: true`（`applicationReady: false` 表示界面就绪需另行观察）。提交前取消返回 `operation_cancelled`；提交后无法确认返回 `launch_unconfirmed`（先查 `application.list`）。
+`executable` 为目标 EXE 路径（支持环境变量展开，建议传绝对路径），`arguments` 按原样传给进程，不经 shell 解释。外部应用默认以普通权限启动，传 `elevated:true` 请求管理员权限。`computer.act` 的步骤参数也支持该字段。随包 DemoApp 必须传 `elevated:true`。支持单次 `environment` 覆盖。返回 `processToken`、`processId`、`processStartedAt`、`sessionId`、`state`、`exitCode` 与 `accepted: true`（`applicationReady: false` 表示界面就绪需另行观察）。提交前取消返回 `operation_cancelled`。提交后无法确认返回 `launch_unconfirmed`（先查 `application.list`）。
 
 ### 跨桌面实例冲突与应用管理
 
@@ -262,7 +266,7 @@ alongdeskctl [--host-session ID] METHOD [--params JSON | --json JSON | --params-
 - `enableFrameStream` / `allowProfileIsolation`：是否允许 WGC 共享内存视频流与 `profileName` 目录隔离。
 - `enableFlightRecorder` / `flightRecorderCapacity`：Worker 是否默认开启飞行黑匣子及环形缓冲容量（`8..128`）。
 - `enableAudioTap`：开启并重连一次后使子会话保持音频输出端点供 `audio.sample` 静默采样；当 `redirectAudio: false` 时自动将主会话 `AlongDesk.exe` 静音，之后切换 `redirectAudio` 无需重连即可实时生效。
-- `enableOnDemandLaunch`：默认 `true`，维护同账户无自启触发器的按需任务 `AlongDesk-OnDemand-<SID>` 以便普通权限工具调用 `host.start` 免 UAC 唤醒宿主；设为 `false` 立即移除该任务。
+- `enableOnDemandLaunch` 默认 `true`，维护同账户无登录触发器的按需任务 `AlongDesk-OnDemand-<SID>`。设为 `false` 立即移除该任务。
 - `clearSavedPassword`（可选动作字段）：传 `true` 立即清除当前用户保存的 DPAPI 子会话凭据（`session-credential.dat`）。
 - `language`：接受 `zh-CN` 或 `en`，立即更新宿主界面文案，无需重连；程序化调用应始终依赖稳定的 `error.code`。
 - `redirectClipboard` / `redirectAudio`：均默认 `false`，在下次连接生效（未开启 `enableAudioTap` 时切换声音需断开等待 `connected: false` 后重连，详见[使用指南](usage.zh-CN.md)与 [AudioRedirectionMode 文档](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings5-audioredirectionmode)）。

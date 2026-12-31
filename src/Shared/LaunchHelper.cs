@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Pipes;
-using System.Security.Principal;
+using System.Runtime.InteropServices;
+using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 
@@ -12,7 +13,7 @@ internal sealed record LaunchRequest(string Executable, string Arguments, string
     bool CaptureOutput = false, int WaitSeconds = 15, bool RequireElevation = false);
 internal sealed record LaunchedProcess(int ProcessId, long StartedAt);
 
-// A short-lived helper starts the target under the Task Scheduler-selected token.
+// The helper is always elevated. The request selects only the target's privileges.
 // It retains the initial process until Host takes ownership of tracking, including immediate exits.
 internal static class LaunchHelper
 {
@@ -33,12 +34,6 @@ internal static class LaunchHelper
         {
             LaunchRequest request = JsonSerializer.Deserialize<LaunchRequest>(await Protocol.ReadLineAsync(reader, limit.Token), Protocol.Json)!;
             if (request.SessionId != expectedSession) throw new ApiException("wrong_session", "Launch request session changed.");
-            if (request.RequireElevation)
-            {
-                using var identity = WindowsIdentity.GetCurrent();
-                if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
-                    throw new ApiException("access_denied", "Task Scheduler did not supply an elevated token.");
-            }
             ProcessStartInfo info = new(request.Executable, request.Arguments)
             { UseShellExecute = false, WorkingDirectory = request.WorkingDirectory };
             if (request.CaptureOutput)
@@ -67,10 +62,15 @@ internal static class LaunchHelper
             await writer.WriteLineAsync(JsonSerializer.Serialize(new ApiResponse("launch", true, new { prepared = true }, null), Protocol.Json).AsMemory(), limit.Token);
             if (await Protocol.ReadLineAsync(reader, limit.Token) != "start")
                 throw new ApiException("operation_cancelled", "Launch was not committed.");
-            using Process process = Process.Start(info) ?? throw new IOException("No process was created.");
+            bool pipes = !request.RequireElevation && request.CaptureOutput;
+            using var output = pipes ? new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable) : null;
+            using var errorOutput = pipes ? new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable) : null;
+            using Process process = request.RequireElevation
+                ? Process.Start(info) ?? throw new IOException("No process was created.")
+                : StartStandard(info, output, errorOutput);
             _ = process.Handle;
-            BufferCapture? outCapture = request.CaptureOutput ? new(process.StandardOutput.BaseStream) : null;
-            BufferCapture? errCapture = request.CaptureOutput ? new(process.StandardError.BaseStream) : null;
+            BufferCapture? outCapture = request.CaptureOutput ? new(output ?? process.StandardOutput.BaseStream) : null;
+            BufferCapture? errCapture = request.CaptureOutput ? new(errorOutput ?? process.StandardError.BaseStream) : null;
             await writer.WriteLineAsync(JsonSerializer.Serialize(new ApiResponse("launch", true,
                 new LaunchedProcess(process.Id, process.StartTime.ToUniversalTime().Ticks), null), Protocol.Json).AsMemory(), limit.Token);
             string reply = await Protocol.ReadLineAsync(reader, limit.Token);
@@ -112,6 +112,49 @@ internal static class LaunchHelper
             try { writer.Dispose(); }
             catch (IOException) { }
         }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInformation
+    {
+        public nint Process, Thread;
+        public int Id, ThreadId;
+    }
+
+    [DllImport("AlongDesk.Preview.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+    private static extern int StartStandardApplication(string executable, StringBuilder command, string directory,
+        string environment, nint output, nint errorOutput, out ProcessInformation started);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern uint ResumeThread(nint thread);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(nint handle);
+    [DllImport("kernel32.dll")] private static extern bool TerminateProcess(nint process, uint exitCode);
+
+    private static Process StartStandard(ProcessStartInfo info, AnonymousPipeServerStream? output, AnonymousPipeServerStream? error)
+    {
+        var command = new StringBuilder($"\"{info.FileName}\" {info.Arguments}");
+        string environment = string.Join('\0', info.Environment.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(x => $"{x.Key}={x.Value}")) + "\0\0";
+        int code = StartStandardApplication(info.FileName, command, info.WorkingDirectory, environment,
+            output?.ClientSafePipeHandle.DangerousGetHandle() ?? 0, error?.ClientSafePipeHandle.DangerousGetHandle() ?? 0, out var started);
+        if (code != 0) throw new Win32Exception(code);
+        Process? process = null;
+        try
+        {
+            output?.DisposeLocalCopyOfClientHandle();
+            error?.DisposeLocalCopyOfClientHandle();
+            // Hold a managed handle before allowing even an immediate exit.
+            process = Process.GetProcessById(started.Id);
+            _ = process.Handle;
+            if (ResumeThread(started.Thread) == uint.MaxValue) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return process;
+        }
+        catch
+        {
+            TerminateProcess(started.Process, 1);
+            process?.Dispose();
+            throw;
+        }
+        finally { CloseHandle(started.Thread); CloseHandle(started.Process); }
     }
 
     private sealed class BufferCapture

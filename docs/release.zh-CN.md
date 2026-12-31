@@ -4,6 +4,8 @@
 
 ## 发行包结构与离线检查
 
+**主程序、Worker、录制、输入组件及测试均须以管理员身份运行。** `alongdeskctl.exe` 和 `alongdesk-mcp.exe` 继承调用方权限，普通权限的 IDE 和 Python 脚本可直接通过标准输入输出调用。需要管理员权限的本地操作仍要从管理员终端执行。
+
 | 位置 | 内容 |
 | --- | --- |
 | 根目录 | Host、CLI、Worker、MCP、两条路线共用的 `AlongDesk.Preview.dll`、`AlongDesk-环境诊断与修复.cmd` 及声明 |
@@ -48,7 +50,7 @@ CI 递归检出子模块。`tests/Check-Package.ps1` 核对原生导出、MIT �
 
 - `dotnet run --project tests/Live -c Release -- --run`（将发行包解压至 `dist/AlongDesk-1.0.1` 后附加 `--dist` 可测试打包二进制）。
 - `dotnet run --project tests/InputLive -c Release -- --run` 配合 `tests/InteractionProbe` 验证跨调用持键、重复按键、鼠标轨迹、拖拽以及 `sendInput` / `rdp` 双输入通道。
-- `dotnet run --project tests/Smoke -c Release -- --recording-live <输出目录>` 检查整屏和单窗口录制。测试暂停 Worker 后，由子会话内的测试程序模拟水平和垂直滚轮，核对输入来源。测试不激活主桌面的查看器，也不开启人工接管。
+- 分别连接 RDP 和 Full，各运行一次 `dotnet run --project tests/Smoke -c Release -- --recording-live <输出目录>`。每次以 60 FPS 录制子会话整屏，再以 37 FPS 录制管理员权限的测试窗口。测试逐条核对子窗口控件收到的 6 次按键、4 次鼠标点击及其释放事件，共 20 条，并核验录制事件的顺序、数量和来源，覆盖 SendInput、Unicode 和两组相对鼠标位移。暂停 Worker 后，子会话内的测试程序模拟水平和垂直滚轮，测试核对两条事件的来源均为 `manual`。全程不抢占主桌面前台，也不开启人工接管。
 - `.\tests\Live\ComputerUse.ps1 -Package <解压路径> -Run` 使用独立 CLI 进程对随包示例应用验证托管 `computer.*` 全链路。
 
 代码仓库：[HaoW-Tao/AlongDesk](https://github.com/HaoW-Tao/AlongDesk)。分发受 GPL 约束的二进制包时，请附带对应版本的源码与构建说明，并保留组件许可声明（详见 [THIRD_PARTY.zh-CN.md](../THIRD_PARTY.zh-CN.md)）。

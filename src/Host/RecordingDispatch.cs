@@ -16,7 +16,7 @@ internal sealed class RecordingDispatch : IDisposable
         this.automation = automation;
         this.viewer = viewer;
         using var identity = WindowsIdentity.GetCurrent();
-        // The Host is elevated, the child can run with a standard user token.
+        // Host and recorder share this mapping across two logon sessions of the same account.
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW($"D:(A;;GA;;;{identity.User!.Value})", 1, out var sd, out _))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         try

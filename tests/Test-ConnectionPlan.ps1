@@ -1,3 +1,4 @@
+#Requires -RunAsAdministrator
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/Import-ConnectionFixtures.ps1"
 $script:passed = 0

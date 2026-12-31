@@ -1,4 +1,5 @@
-﻿# Simulate actions without calling Windows service or WTS APIs.
+#Requires -RunAsAdministrator
+# Simulate actions without calling Windows service or WTS APIs.
 $ErrorActionPreference = 'Stop'
 $src = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\scripts\AlongDesk-Diagnostics.ps1'))
 $tree = [scriptblock]::Create($src).Ast

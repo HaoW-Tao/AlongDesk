@@ -32,7 +32,7 @@ Direct action and control pipes drain their own responses independently. If a ca
 
 1. Call `session.status` to obtain `instanceId`, `hostSessionId`, and `childSessionId`, and verify `ready: true`.
 2. Generate a 32-digit hex GUID (`N` format) as `workerId`. The channel name is `alongdesk-<workerId>` (`Protocol.WorkerChannelPrefix`).
-3. Launch `alongdesk-worker.exe` inside the child session via Host `process.launch`:
+3. Set `elevated:true` in Host `process.launch` to start `alongdesk-worker.exe` inside the child session with the following command line.
 
 ~~~text
 alongdesk-worker.exe --host-session <main> --session <child> --instance <instanceId> --channel alongdesk-<workerId> --owner-process <clientPid> --owner-started <clientStartUtcTicks> [--allow-exe <absoluteExePath> | --allow-any-exe] [--default-transport sendInput|rdp] [--flight-recorder] [--flight-recorder-capacity 8..128]
@@ -62,7 +62,7 @@ Pause, resume, status, cancel, and stop messages pass `control: true` on the out
 
 5. Typical sequence: list or wait for windows → `window.select` → `window.capture` → send input referencing `captureId` → observe again to verify.
 
-Host, Worker, and client binaries must come from the same build. Processes launched through the Host run unelevated by default (`elevated: true` requests elevation); the Worker enforces its executable allowlist and queries only `processToken` handles it launched.
+Use the same build for the Host, Worker and clients. The Host and Worker require administrator privileges. The CLI (including `worker.bridge`) and MCP server inherit the caller’s privileges. External applications launched through `process.launch` default to standard privileges. Pass `elevated:true` to request administrator privileges or to run the bundled DemoApp. The Worker enforces its executable allowlist and queries only `processToken` handles it launched.
 
 ## Worker Methods
 

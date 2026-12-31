@@ -1,5 +1,6 @@
-# Windows PowerShell. Start a stock FFplay on the console. Only the fixed renderer
-# runs as LocalService in session 0. No media path is passed to the elevated worker.
+#Requires -Version 7.0
+# Only the fixed renderer runs in Session 0. The console sender owns FFplay
+# and the media path. Both sides use the same administrator account.
 [CmdletBinding(DefaultParameterSetName='Play')]
 param(
     [Parameter(Position=0,ParameterSetName='Play')][string]$Media,
@@ -28,8 +29,27 @@ $dir=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\out\Audio'))
 $hostExe=Join-Path $dir 'AudioRelay.exe'
 $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 $admin=([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$pwsh=Join-Path $PSHOME 'pwsh.exe'
+if(![Environment]::Is64BitProcess){throw 'Requires 64-bit PowerShell 7.'}
+if(!$admin){
+    if($PSCmdlet.ParameterSetName -eq 'Receive'){throw 'The renderer must be started by the elevated player.'}
+    $start=[Diagnostics.ProcessStartInfo]::new($pwsh)
+    $start.UseShellExecute=$true
+    $start.Verb='runas'
+    $start.WindowStyle='Hidden'
+    $start.WorkingDirectory=$PWD.ProviderPath
+    foreach($arg in '-NoProfile','-STA','-File',$PSCommandPath){$start.ArgumentList.Add($arg)}
+    foreach($entry in $PSBoundParameters.GetEnumerator()){
+        $switch=$entry.Value -is [switch]
+        if($switch -and !$entry.Value){continue}
+        $start.ArgumentList.Add("-$($entry.Key)")
+        if(!$switch){$start.ArgumentList.Add([string]$entry.Value)}
+    }
+    $playerProcess=[Diagnostics.Process]::Start($start)
+    try {$playerProcess.WaitForExit(); exit $playerProcess.ExitCode}
+    finally {$playerProcess.Dispose()}
+}
 if($PSCmdlet.ParameterSetName -eq 'Receive'){
-    if(!$admin -or ![Environment]::Is64BitProcess){throw 'Requires elevated 64-bit Windows PowerShell.'}
     $process=Get-Process -Id $Sender
     if(!$process.SessionId -or $process.Path -ne $hostExe){throw 'Unexpected sender.'}
     $task="AlongDesk-Render-$Key"
@@ -41,13 +61,14 @@ if($PSCmdlet.ParameterSetName -eq 'Receive'){
     try {
         if(Test-Path -LiteralPath $work){throw 'Duplicate relay directory.'}
         $acl=New-Object System.Security.AccessControl.DirectorySecurity
-        $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;LS)')
-        $folder=[IO.Directory]::CreateDirectory($work,$acl)
+        $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+        $folder=[IO.DirectoryInfo]::new($work)
+        [IO.FileSystemAclExtensions]::Create($folder,$acl)
         if($folder.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected relay directory.'}
         $created=$true
         [IO.File]::Copy($hostExe,$image,$false)
         if((Get-RelayDigest $image) -ne $Hash){throw 'Relay build changed.'}
-        $account=New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount -RunLevel Limited
+        $account=New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType S4U -RunLevel Highest
         $action=New-ScheduledTaskAction -Execute $image -Argument "receive $Key $Sender"
         $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
         $null=Register-ScheduledTask -TaskName $task -Principal $account -Action $action -Settings $settings
@@ -75,7 +96,6 @@ if($PSCmdlet.ParameterSetName -eq 'Receive'){
     }
     exit $code
 }
-if($admin){throw 'Run the player from a normal console. Only the relay setup needs elevation.'}
 if($Mixer){
     $Key=$Mixer
     $arguments="mixer $Key $OwnerPid"
@@ -103,21 +123,20 @@ if($Mixer){
 if(!$Log){$Log=Join-Path $env:TEMP "AlongDesk-Render-$Key.log"}
 if((Test-Path -LiteralPath $Log) -or (Test-Path -LiteralPath "$Log.err")){throw 'Use a new log name.'}
 $Hash=Get-RelayDigest $hostExe
-$ps="$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe"
 $source=$null
 $setup=$null
 try {
     $source=Start-Process -FilePath $hostExe -WorkingDirectory $dir -ArgumentList $arguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $Log -RedirectStandardError "$Log.err"
     for($i=0;$i -lt 75;$i++){
         if($source.HasExited){throw "Relay sender failed. $Log.err"}
-        if((Get-Content -LiteralPath $Log -First 1) -match 'waiting for LocalService'){break}
+        if((Get-Content -LiteralPath $Log -First 1) -eq 'waiting for renderer'){break}
         Start-Sleep -Milliseconds 50
     }
     if($i -eq 75){throw 'Sender initialization timeout.'}
-    $setup=Start-Process -FilePath $ps -ArgumentList "-NoProfile -NonInteractive -File ""$PSCommandPath"" -Key $Key -Sender $($source.Id) -Hash $Hash" -Verb RunAs -WindowStyle Hidden -PassThru
+    $setup=Start-Process -FilePath $pwsh -ArgumentList "-NoProfile -NonInteractive -File ""$PSCommandPath"" -Key $Key -Sender $($source.Id) -Hash $Hash" -WindowStyle Hidden -PassThru
     Write-Output "Audio log $Log"
     while(!$source.WaitForExit(500)){
-        if($setup.HasExited -and $setup.ExitCode){throw "LocalService setup or renderer exited with $($setup.ExitCode)."}
+        if($setup.HasExited -and $setup.ExitCode){throw "Renderer task exited with $($setup.ExitCode)."}
     }
     $source.WaitForExit()
     if(!$setup.WaitForExit(15000) -or $setup.ExitCode -or $source.ExitCode){

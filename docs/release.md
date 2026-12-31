@@ -4,6 +4,8 @@
 
 ## Release layout and offline checks
 
+**Run the Host, Worker, recorder, input helpers and tests as administrator.** `alongdeskctl.exe` and `alongdesk-mcp.exe` inherit the caller’s privileges. An ordinary IDE or Python script can start them with redirected input and output. Use an elevated terminal for local operations that need administrator access.
+
 | Location | Contents |
 | --- | --- |
 | Root | Host, CLI, Worker, MCP, `AlongDesk.Preview.dll` for both routes, `AlongDesk-环境诊断与修复.cmd` and notices |
@@ -48,7 +50,7 @@ Live child-session tests are opt-in local operations on a prepared interactive W
 
 - `dotnet run --project tests/Live -c Release -- --run` (pass `--dist` after extracting a release ZIP into `dist/AlongDesk-1.0.1` to test packaged binaries).
 - `dotnet run --project tests/InputLive -c Release -- --run` exercises held keys, repeats, mouse paths, drag-and-drop, and both `sendInput` and `rdp` transports via `tests/InteractionProbe`.
-- `dotnet run --project tests/Smoke -c Release -- --recording-live <output-directory>` checks desktop and single-window recording. It pauses the Worker and simulates horizontal and vertical scrolling in the child fixture to verify input sources. It never activates the main desktop viewer or enables manual takeover.
+- Run `dotnet run --project tests/Smoke -c Release -- --recording-live <output-directory>` once with RDP connected and once with Full connected. Each run records the entire companion desktop at 60 FPS and an elevated test window at 37 FPS. The test checks all 20 forwarded transitions (six key presses and four mouse clicks, including releases) against what the child control received. It verifies the order, count and source of recorded events, including SendInput, Unicode and two relative mouse movements. With the Worker paused, the child simulates horizontal and vertical scrolling and checks for `manual` attribution. The test leaves foreground focus on the main desktop undisturbed and never enables manual takeover.
 - `.\tests\Live\ComputerUse.ps1 -Package <extracted-path> -Run` exercises multi-process CLI `computer.*` operations against the bundled demo apps.
 
 Repository: [HaoW-Tao/AlongDesk](https://github.com/HaoW-Tao/AlongDesk). When distributing GPL-covered binaries, provide the corresponding source code and build instructions and preserve component notices (see [THIRD_PARTY.md](../THIRD_PARTY.md)).

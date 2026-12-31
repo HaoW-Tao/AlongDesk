@@ -22,7 +22,7 @@ internal sealed class RecordingSession(SessionTarget target, string worker)
         using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         startup.CancelAfter(TimeSpan.FromSeconds(Protocol.LaunchTimeoutSeconds));
         await ChildSessionProcessLauncher.ConnectAsync(target, worker,
-            $"--recording {target.Id} {Ticket:N} {Environment.ProcessId}", Path.GetDirectoryName(worker)!, false,
+            $"--recording {target.Id} {Ticket:N} {Environment.ProcessId}", Path.GetDirectoryName(worker)!,
             pipe, SeatCommand.Recording, Ticket, startup.Token);
         if (!PipeApiServer.GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint id) || id != target.Id ||
             !FullTransport.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out int pid)) throw SessionCoordinator.Changed();

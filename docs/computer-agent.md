@@ -213,7 +213,7 @@ If the toggle became `"on"` between observation and execution, the Worker return
 
 | `method` | Key Parameters and Observation Requirements |
 | --- | --- |
-| `process.launch` | No observation needed. Pass absolute `executable` path; optional `arguments`, `workingDirectory`, `profileName`, `profileRedirectTemp`, `redirectUserProfile`, `allowExistingInstance`, `captureOutput`, `waitSeconds` |
+| `process.launch` | No observation needed. Pass an absolute `executable` path. External apps use standard privileges by default. Set `params.elevated` to `true` to run as administrator. The bundled DemoApp requires this flag. Other options include `arguments`, `workingDirectory`, `profileName`, `profileRedirectTemp`, `redirectUserProfile`, `allowExistingInstance`, `captureOutput`, `waitSeconds` |
 | `window.select` | No observation needed. Selects and focuses `windowId` from `scope: "windows"` |
 | `window.set` | Observation required. Pass `state: "normal" \| "minimized" \| "maximized"` or `bounds: {x,y,width,height}` |
 | `element.invoke / setValue / toggle / select / expand / collapse` | Requires `elementId` from the active tree and matching UIA pattern. `setValue` takes `value` (replaces edit text or selects a matching `ComboBox` option by text); `expand / collapse` operates combo boxes and tree nodes |

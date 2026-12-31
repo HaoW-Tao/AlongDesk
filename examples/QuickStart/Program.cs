@@ -37,7 +37,7 @@ try
         Console.WriteLine("Done. The demo windows remain open; the Worker has stopped.");
         return 0;
     }
-    ProcessInfo process = await client.LaunchProcessAsync(new(demo) { AllowExistingInstance = true }, stop.Token);
+    ProcessInfo process = await client.LaunchProcessAsync(new(demo) { AllowExistingInstance = true, Elevated = true }, stop.Token);
     WindowList windows = await client.WaitForWindowAsync(process.ProcessId!.Value, timeoutSeconds: 45, cancellationToken: stop.Token);
     if (windows.Truncated || windows.Windows.Length != 1) throw new InvalidOperationException("Expected exactly one demo window.");
     await client.SelectWindowAsync(windows.Windows[0].WindowId, stop.Token);
@@ -75,7 +75,7 @@ static async Task RunVisualAsync(AlongDeskClient client, string demo, Cancellati
     var methods = await client.CallHostAsync("inputMethod.list", new { sessionId = session.ChildSessionId }, cancellation);
     if (methods.GetProperty("selectedId").GetString()?.StartsWith("layout:", StringComparison.Ordinal) != true)
         throw new InvalidOperationException("Select an enabled child keyboardLayout before running --visual.");
-    var launch = await client.LaunchProcessAsync(new(demo) { Arguments = $"--launcher {runId}", AllowExistingInstance = true }, cancellation);
+    var launch = await client.LaunchProcessAsync(new(demo) { Arguments = $"--launcher {runId}", AllowExistingInstance = true, Elevated = true }, cancellation);
     var windows = await client.WaitForWindowAsync(launch.ProcessId!.Value, timeoutSeconds: 45, cancellationToken: cancellation);
     if (windows.Truncated || windows.Windows is not [var launcher] || launcher.Title != $"AlongDesk launcher {runId}")
         throw new InvalidOperationException("Expected one launcher window.");

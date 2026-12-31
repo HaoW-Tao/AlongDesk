@@ -62,7 +62,7 @@ internal sealed partial class MainForm
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(token);
             startup.CancelAfter(TimeSpan.FromSeconds(8));
             await ChildSessionProcessLauncher.ConnectAsync(Target(), worker, $"--rdp-preview {_parentSessionId} {child} {channel}",
-                Path.GetDirectoryName(worker)!, false, pipe, SeatCommand.Benchmark, Guid.ParseExact(channel, "N"), startup.Token);
+                Path.GetDirectoryName(worker)!, pipe, SeatCommand.Benchmark, Guid.ParseExact(channel, "N"), startup.Token);
             if (!PipeApiServer.GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session) || session != child)
                 throw new InvalidOperationException("Unexpected benchmark session.");
             await PreviewNegotiation.WriteAsync(pipe, new PreviewRequest("benchmark", fps), startup.Token);

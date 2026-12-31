@@ -348,6 +348,20 @@ static int launchSeat(DWORD id){
     HANDLE token=nullptr;
     if(!WTSQueryUserToken(id,&token)){outcome.error=GetLastError();return 92;}
     DWORD check=0,bytes=0;
+    // The input seat must be able to send to elevated windows in this login.
+    // Use only the linked token of the same user, then verify its session below.
+    TOKEN_ELEVATION_TYPE elevation{};
+    if(!GetTokenInformation(token,TokenElevationType,&elevation,sizeof(elevation),&bytes)){
+        outcome.error=GetLastError();CloseHandle(token);return 93;
+    }
+    if(elevation==TokenElevationTypeLimited){
+        TOKEN_LINKED_TOKEN linked{};
+        if(!GetTokenInformation(token,TokenLinkedToken,&linked,sizeof(linked),&bytes)){
+            outcome.error=GetLastError();CloseHandle(token);return 93;
+        }
+        CloseHandle(token);
+        token=linked.LinkedToken;
+    }
     LPVOID env=nullptr;
     BOOL queried=GetTokenInformation(token,TokenSessionId,&check,sizeof(check),&bytes);
     if(!queried||check!=id||!CreateEnvironmentBlock(&env,token,FALSE)){

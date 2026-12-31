@@ -135,7 +135,7 @@ internal static class InteractiveDesktopLauncher
                 if (callerElevated)
                 {
                     await Task.Run(() => LaunchInSession(hostSessionId, hostExe, arguments,
-                        Path.GetDirectoryName(hostExe)!, elevated: true,
+                        Path.GetDirectoryName(hostExe)!,
                         description: "Start AlongDesk Host in interactive Default desktop."), limit.Token).ConfigureAwait(false);
                 }
                 else
@@ -198,7 +198,7 @@ internal static class InteractiveDesktopLauncher
     }
 
     public static void LaunchInSession(uint sessionId, string executablePath, string arguments,
-        string workingDirectory, bool elevated = true, string description = "Launch one target via AlongDesk.")
+        string workingDirectory, string description = "Launch one target via AlongDesk.")
     {
         executablePath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(executablePath));
         workingDirectory = Path.GetFullPath(Environment.ExpandEnvironmentVariables(workingDirectory));
@@ -246,7 +246,7 @@ internal static class InteractiveDesktopLauncher
             definition.Settings.ExecutionTimeLimit = "PT0S";
             definition.Principal.UserId = userId;
             definition.Principal.LogonType = TaskLogonInteractiveToken;
-            definition.Principal.RunLevel = elevated ? TaskRunLevelHighest : 0;
+            definition.Principal.RunLevel = TaskRunLevelHighest;
 
             actionObject = definition.Actions.Create(TaskActionExecute);
             dynamic action = actionObject;

@@ -12,6 +12,8 @@ If this skill is available, read it before claiming Windows GUI automation is un
 
 ## 1. Routing & Context Isolation
 
+- The CLI (including `worker.bridge`) and MCP server inherit the caller’s privileges. A standard-user IDE or script can use both. Run the Host, Worker, recorder, input helpers and tests as administrator. Local repairs and audio plugin management require an elevated CLI. Third-party apps launched via `process.launch` default to standard privileges. Use `elevated:true` for the bundled DemoApp or when an administrator launch is requested.
+- CLI（含 `worker.bridge`）和 MCP 服务继承调用方权限，普通权限的 IDE 或脚本可直接使用。Host、Worker、录制、输入组件及测试均以管理员身份运行。本地修复及音频插件管理需用管理员终端。第三方应用默认普通权限，用户指定管理员启动或启动内置 DemoApp 时传 `elevated:true`。
 - **Never hijack the user's main desktop or strand GUI apps in invisible terminal sandboxes**:
   - Do **not** invoke foreground host Computer Use tools (such as `@oai/sky` or main-session `SendInput`) when AlongDesk can run the task in the background companion session.
   - If your shell runs inside an isolated Win32 desktop or sandbox (such as `WinSta0\exebox-*`), **never** launch interactive GUI apps directly in that shell—they will be invisible and unreachable. Always launch GUI apps inside AlongDesk via `process.launch`.
@@ -120,7 +122,8 @@ if (-not $ctl -or -not (Test-Path $ctl)) { $ctl = @("$PWD\alongdeskctl.exe", (Ge
 - Record only when requested. Input logs can include typed content. All MCP toolsets expose `recording_sources`, `recording_start`, `recording_status` and `recording_stop`. CLI and `worker.bridge` use the corresponding dotted Host methods. No Worker or computer handle is needed. The existing `recorder.*` flight recorder is separate.
 - On a ready child with local FFmpeg and ffprobe, call `recording.sources` for window IDs. Start with `& $ctl recording.start --json '{"target":"desktop","fps":60,"maxHeight":0,"captureCursor":true}'`. Use a window ID as `target` to scope input to the foreground target and related popups. Optional fields include `note` and `outputDirectory`. FPS accepts 1–240. Height is original (0) or an even cap.
 - Track `recording.status` (`active`, `current`, `last`, `error`). Automation and human takeover can run during recording. Call `recording.stop` for a take you started and check `status:"completed"` and `files` before reporting success. Disconnect, sign-out and Host exit finalize active recordings. Open `review.html` locally to compare `manual`, `automation` and `session` events.
-- 仅在用户要求时录制。默认子会话整屏、60 FPS、原始尺寸、录入指针。录制与自动化可分别启停。窗口失焦期间继续录画面，暂停记录键鼠。停止后检查视频、索引与复盘文件，详见[录制接口](docs/interfaces.zh-CN.md)。
+- The recorder runs as administrator inside the companion desktop. Compare known key and button transitions, relative movement and sources against `inputs.jsonl`. A completed video or a focus event alone cannot confirm input capture.
+- 仅在用户要求时录制。录制进程以管理员权限运行在子会话中，默认整屏、60 FPS、原始尺寸、录入指针。录制与自动化可分别启停。窗口失焦期间继续录画面，暂停记录键鼠。停止后检查视频和索引，将实际操作与 `inputs.jsonl` 的按下、释放、相对位移及来源逐项核对。只有 `focus` 不能证明录到了键鼠。详见[录制接口](docs/interfaces.zh-CN.md)。
 - Failed `window.select` keeps the previous Worker selection. Selection and capture use no keyboard or mouse injection. Inspect `error.details.stage`, `anchorFocused`, `target` and `foreground` on a focus failure.
 
 ## 6. Safety, Prompt-Injection & Human Takeover (Uncheck View-Only!)

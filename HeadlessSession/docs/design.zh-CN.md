@@ -4,7 +4,7 @@
 
 ## 每一层负责什么
 
-Host 通过 `FullHost.dll` 的 `RunDesktopInDirectory` 启动临时 Broker。受保护的 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` 保存固定原生组件、Worker 路径和 `broker.json`。Broker 在新登录的默认桌面启动 `alongdesk-worker.exe --full-seat`。双方核对管道进程、会话编号和登录时间，Seat 负责显示握手、混音、人工输入与 Worker 批次回执，两类输入分别跟踪按下状态。预览由独立 Worker 通道承载。
+Host 通过 `FullHost.dll` 的 `RunDesktopInDirectory` 启动临时 Broker。受保护的 `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` 保存固定原生组件、Worker 路径和 `broker.json`。Broker 在子会话默认桌面以管理员身份启动 `alongdesk-worker.exe --full-seat`。计划任务未能启动 AlongDesk 辅助进程时，Seat 可在同一子会话内以相同权限代为启动。双方核对管道进程、会话编号和登录时间，Seat 负责显示握手、混音、人工输入与 Worker 批次回执，两类输入分别跟踪按下状态。预览由独立 Worker 通道承载。
 
 Host 和 Worker 从 `HeadlessSession/out/Audio` 加载 `WinPcmFork.dll`。AlongDesk 还会把此 DLL、`WinPcmForkSetup.exe`、`WinPcmForkEffect.dll` 放到受保护运行目录中的 Broker 旁。Broker 管理会话 0 接收端。附着后，即便音量不变，Host 也每秒查询一次 `WPF_GetStatus`，通过 `session.status.fullAudioRebindRequired` 反映当前绑定状态。恢复前，Host 核对注销结果并枚举 WTS 会话，再将获准的依赖服务交给 WinPcmFork。
 

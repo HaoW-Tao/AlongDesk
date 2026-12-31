@@ -1,3 +1,4 @@
+#Requires -RunAsAdministrator
 # Offline fixtures only. No registry, network, printer, account or Host access.
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/Import-ConnectionFixtures.ps1"

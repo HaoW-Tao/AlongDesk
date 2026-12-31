@@ -114,7 +114,7 @@ internal static class ReliabilitySmoke
         try
         {
             return await launches.CompleteHandshakeAsync(new(executable, arguments, AppContext.BaseDirectory,
-                Json(new { environment = new { ALONGDESK_TEST_VALUE = "child-only" } }), session, CaptureOutput: captureOutput, WaitSeconds: 10), pipe, cancellation);
+                Json(new { environment = new { ALONGDESK_TEST_VALUE = "child-only" } }), session, CaptureOutput: captureOutput, WaitSeconds: 10, RequireElevation: true), pipe, cancellation);
         }
         finally { await helper.WaitAsync(cancellation); }
     }

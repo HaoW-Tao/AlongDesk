@@ -82,6 +82,8 @@ The viewer supports aspect-ratio scaling, 1:1 pixel mapping, and cropping. It ma
 
 Select **Record** for synchronized video and keyboard and mouse events from the companion desktop or a chosen window. The default is 60 FPS at original size with the cursor. Automation and manual takeover remain available while recording. Install FFmpeg and ffprobe locally for this optional feature. [Controls and offline replay](docs/usage.md) · [Recording API and file formats](docs/interfaces.md)
 
+For live verification, run the [`--recording-live` test](docs/release.md) once on RDP and once on Full. It checks desktop and single-window recordings against input received by an elevated test window in the companion session, leaving foreground focus on the main desktop undisturbed.
+
 ## Built-in background Computer Use
 
 AlongDesk includes a background automation runtime for AI agents and desktop automation tools. The release ships with an MCP server, a command-line interface, a reusable agent skill, and Python and C# clients.
@@ -97,7 +99,9 @@ For computer vision and real-time recognition, AlongDesk also provides a shared-
 
 ## System requirements
 
-AlongDesk supports Windows 10 and 11 x64. The release includes the .NET 10 Desktop Runtime, and the host runs as administrator.
+AlongDesk supports Windows 10 and 11 x64. The release includes the .NET 10 Desktop Runtime.
+
+**Run the Host, Worker, recorder, input helpers and tests as administrator.** `alongdeskctl.exe` and `alongdesk-mcp.exe` inherit the caller’s privileges. An ordinary IDE or Python script can start them with redirected input and output. Use an elevated terminal for local operations that need administrator access.
 
 The default RDP route supports both blank-password local accounts and password-protected accounts; Full requires Windows 11 25H2 and a non-empty Windows account password. A Windows Hello PIN cannot replace your account password, and you can inspect your environment through [Diagnose and repair](docs/diagnostics.md) in the host.
 

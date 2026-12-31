@@ -57,7 +57,7 @@ try
     Check((await Host("host.capabilities", new { })).GetProperty("requirements").GetProperty("environment").GetString() == "per_launch", "Shared launch environment support");
 
     await Error(() => Call("process.launch", new { executable = Path.Combine(Environment.SystemDirectory, "notepad.exe") }), "app_not_allowed");
-    JsonElement launch = await Result("process.launch", new { executable = fixture,
+    JsonElement launch = await Result("process.launch", new { executable = fixture, elevated = true,
         arguments = CommandLine.Quote(evidence) + " " + parent,
         environment = new { ALONGDESK_TEST_VALUE = "child-only" } });
     fixturePid = launch.GetProperty("processId").GetInt32();
@@ -201,8 +201,8 @@ try
         JsonElement childApp = default;
         try
         {
-            await Error(() => Host("process.launch", new { sessionId = child, executable = fixture, arguments = "--lifetime-fixture" }), "application_conflict");
-            await Host("process.launch", new { sessionId = child, executable = fixture, arguments = "--lifetime-fixture", allowExistingInstance = true });
+            await Error(() => Host("process.launch", new { sessionId = child, executable = fixture, elevated = true, arguments = "--lifetime-fixture" }), "application_conflict");
+            await Host("process.launch", new { sessionId = child, executable = fixture, elevated = true, arguments = "--lifetime-fixture", allowExistingInstance = true });
             for (int attempt = 0; attempt < 30; attempt++)
             {
                 JsonElement apps = await Host("application.list", new { sessionId = child });

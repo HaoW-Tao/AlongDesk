@@ -82,6 +82,8 @@ Full 基于 Windows 实验性无头会话接口 `EXPERIMENTAL_WTSCreateHeadlessS
 
 点击「录制」可同步保存伴随桌面整屏或指定窗口的画面与键鼠事件。默认原始尺寸、60 FPS、录入指针。录制期间仍可运行自动化或暂停接管。此功能需要本机安装 FFmpeg 与 ffprobe。[面板与离线回看](docs/usage.zh-CN.md) · [录制接口和产物格式](docs/interfaces.zh-CN.md)
 
+如需实机验证，可在 RDP 和 Full 路线下各运行一次 [`--recording-live` 测试](docs/release.zh-CN.md)，对照子会话内以管理员身份运行的测试窗口收到的输入，核验整屏与单窗口录制。测试不抢占主桌面前台。
+
 ## 内置后台 Computer Use
 
 AlongDesk 内置面向 AI Agent 和自动化程序的后台执行器，开箱提供 MCP 服务、命令行、多 Agent Skill、Python 与 C# 客户端。
@@ -97,7 +99,9 @@ AlongDesk 内置面向 AI Agent 和自动化程序的后台执行器，开箱提
 
 ## 系统要求
 
-AlongDesk 支持 Windows 10 / 11 x64。发行包内置 .NET 10 桌面运行时，主程序需以管理员身份运行。
+AlongDesk 支持 Windows 10 / 11 x64。发行包内置 .NET 10 桌面运行时。
+
+**主程序、Worker、录制、输入组件及测试均须以管理员身份运行。** `alongdeskctl.exe` 和 `alongdesk-mcp.exe` 继承调用方权限，普通权限的 IDE 和 Python 脚本可直接通过标准输入输出调用。需要管理员权限的本地操作仍要从管理员终端执行。
 
 默认 RDP 路线同时支持本地空密码账户与有密码账户；Full 路线需要 Windows 11 25H2 及非空的 Windows 账户密码。Windows Hello PIN 无法替代账户密码，本机环境可通过主程序内的[诊断与修复](docs/diagnostics.zh-CN.md)检查。
 

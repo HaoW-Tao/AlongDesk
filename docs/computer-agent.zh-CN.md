@@ -213,7 +213,7 @@ CLI 默认将观察图片写入 `%LOCALAPPDATA%\AlongDesk\computer\<computerId>\
 
 | `method` | 参数要点与观察要求 |
 | --- | --- |
-| `process.launch` | 无需观察。传 `executable` 绝对路径，可选 `arguments`、`workingDirectory`、`profileName`、`profileRedirectTemp`、`redirectUserProfile`、`allowExistingInstance`、`captureOutput`、`waitSeconds` |
+| `process.launch` | 无需观察。传 `executable` 绝对路径。外部应用默认以普通权限启动，将 `params.elevated` 设为 `true` 请求管理员权限。随包 DemoApp 必须开启此项。其他可选参数包括 `arguments`、`workingDirectory`、`profileName`、`profileRedirectTemp`、`redirectUserProfile`、`allowExistingInstance`、`captureOutput`、`waitSeconds` |
 | `window.select` | 无需观察。传入枚举所得 `windowId` 切换并聚焦目标窗口 |
 | `window.set` | 需有效观察。传 `state: "normal" \| "minimized" \| "maximized"` 或 `bounds: {x,y,width,height}` |
 | `element.invoke / setValue / toggle / select / expand / collapse` | 需当次树中的 `elementId` 及对应 Pattern。`setValue` 传 `value`（编辑框替换文本，`ComboBox` 支持按选项名直接匹配选中）；`expand / collapse` 展开或折叠下拉框与树节点 |

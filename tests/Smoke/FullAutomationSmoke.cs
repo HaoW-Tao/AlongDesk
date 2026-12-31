@@ -124,7 +124,7 @@ internal static class FullAutomationSmoke
         var helper = LaunchHelper.RunAsync(name, id);
         await pipe.WaitForConnectionAsync(token);
         var request = new LaunchRequest(Environment.ProcessPath!, "--profile-fixture", folder, Json(new { }), id,
-            "profile-" + route, folder, CaptureOutput: true, WaitSeconds: 5);
+            "profile-" + route, folder, CaptureOutput: true, WaitSeconds: 5, RequireElevation: true);
         var result = Json((await launches.CompleteHandshakeAsync(request, pipe, token, token, target))!);
         Check(await helper == 0 && result.Text("profileName") == request.ProfileName && result.Text("stdout")?.Trim() == request.ProfileName,
             "profile or captured output lost");

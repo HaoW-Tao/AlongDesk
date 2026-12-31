@@ -4,7 +4,7 @@
 
 ## Synchronized recording
 
-These four parent-session Host methods work directly through `alongdeskctl`, through `worker.bridge` and in [SDK clients](client-quickstart.md). A ready RDP or Full desktop is required to enumerate or start. One Host manages one recording in a separate child process. It needs local `ffmpeg.exe` and `ffprobe.exe` on the child PATH. The existing `recorder.*` Worker flight recorder remains independent.
+These four parent-session Host methods work directly through `alongdeskctl`, through `worker.bridge` and in [SDK clients](client-quickstart.md). The Host runs source enumeration and recording as administrator inside the ready RDP or Full child session. It manages one recording at a time in a separate process. The child PATH must include local `ffmpeg.exe` and `ffprobe.exe`. The existing `recorder.*` Worker flight recorder remains independent.
 
 | Method | Request and result |
 | --- | --- |
@@ -21,6 +21,8 @@ These four parent-session Host methods work directly through `alongdeskctl`, thr
 ```
 
 The Host finalizes before disconnect, sign-out or exit. Closing the control panel, hiding the viewer, pausing for takeover or closing an automation client leaves the take running. Closing or resizing the recorded source ends the take with `reason` set to `source_closed` or `source_resized`. A second start returns `recording_active`. Stopping without an active take returns `recording_inactive`.
+
+`recording.stop` returns `status:"completed"` after the video and index checks pass. A `focus` event can be the initial state. Neither proves that every input was captured. Compare `inputs.jsonl` with the actions actually performed, including press and release order, counts and sources.
 
 ### Recording files and clock
 
@@ -47,7 +49,7 @@ After a GPU frame, `preview.outputLuid`, `captureLuid` and `viewerLuid` identify
 
 Applies to AlongDesk 1.0.1 (`protocolVersion: "0.9"`). Host, Worker, CLI, MCP, and Client SDK binaries must come from the same build. This document covers Host JSON RPC and `alongdeskctl`; for Worker methods see [Worker Interface](executor-interface.md), and for method naming rules see [Naming Conventions](interface-naming.md).
 
-`host.capabilities.sessionRoutes` lists both routes. `session.status.sessionGeneration` identifies one login across viewer restarts. Pass it with `sessionId` on session-specific calls to reject a recycled Windows ID (`session_changed`). Keep the returned application record intact for `application.terminate`. Host process tokens are bound to the login. Seat and the protected Full runtime are excluded from app management. Only normal-privilege Full helpers may use Seat as a fallback if Task Scheduler fails to deliver them. Elevated launches always require the elevated path.
+`host.capabilities.sessionRoutes` lists both routes. `session.status.sessionGeneration` identifies one login across viewer restarts. Pass it with `sessionId` on session-specific calls to reject a recycled Windows ID (`session_changed`). Keep the returned application record intact for `application.terminate`. Host process tokens are bound to the login. Seat and the protected Full runtime are excluded from app management. The RDP pointer helper and Full Seat run as administrator in their respective child sessions. If Task Scheduler fails to deliver an AlongDesk helper, Full Seat can start it in the same session with the same privileges.
 
 `session.status.sessionRoute` reports the selected `rdp` (default) or `full` route. `host.start`, `session.connect` and `computer.open` accept an optional `route`. Omit it to keep the current route. `host.capabilities.fullSession` reports `installed`, `supported` (console and Windows exports) and `automation:true`. Check the route before launching automation. [Session routes](session-routes.md)
 
@@ -89,7 +91,7 @@ Error response:
 {"id":"request-2","ok":false,"result":null,"error":{"code":"not_ready","message":"Child session is not ready; check session.status."}}
 ```
 
-`id` correlates the response (`params` must be a JSON object, `{}` when empty). The server explicitly ACLs the pipe to the current interactive user's SID—allowing unelevated clients and an elevated Host under the same Windows account to communicate while rejecting all other accounts—and checks [GetNamedPipeClientSessionId](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientsessionid) so only the main session and active child session are accepted (session lifecycle and viewer controls are restricted to the main session).
+`id` correlates the response (`params` must be a JSON object, `{}` when empty). Run the Host as administrator. CLI and MCP clients under the same Windows account inherit their caller’s privileges. The server restricts the pipe to the current interactive user's SID and checks [GetNamedPipeClientSessionId](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientsessionid) so only the main session and active child session are accepted (session lifecycle and viewer controls are restricted to the main session).
 
 ## Session and Application RPCs
 
@@ -185,7 +187,9 @@ Key `session.status` fields:
 | `settingsError` / `lastError` / `recoveryError` | Settings load error, latest runtime error, and startup restoration error |
 | `latestEvent` | Latest state event sequence number |
 
-`host.start` (`alongdeskctl.exe` local command) accepts optional `{"connect":true,"hidden":false,"waitReady":true,"timeoutSeconds":60,"viewOnly":false,"suppressStartup":true}`. When the Host is not running in the main session, it triggers the per-user on-demand scheduled task `AlongDesk-OnDemand-<SID>` to wake `AlongDesk.exe` onto `WinSta0\Default` without a UAC prompt (falling back to standard UAC elevation if unregistered), escaping isolated `exebox-*` desktops and CLI Job Objects.
+`host.start` (`alongdeskctl.exe` local command) accepts optional `{"connect":true,"hidden":false,"waitReady":true,"timeoutSeconds":60,"viewOnly":false,"suppressStartup":true}`. If the Host is absent, the elevated CLI starts `AlongDesk.exe` on the main session's `WinSta0\Default` through Task Scheduler, outside isolated `exebox-*` desktops and CLI Job Objects.
+
+With standard privileges, `host.start` first tries the existing per-user on-demand task and otherwise requests UAC approval. Starting a new Host with `allowIsolatedDesktop:true` requires an elevated caller. Use an elevated CLI for `audioPlugin.status` and full diagnostic coverage. Local audio setup and the Full support probe launch administrator tools.
 
 Example `process.launch` request:
 
@@ -203,7 +207,7 @@ Example `process.launch` request:
 
 When `profileName` (`1..64` `[A-Za-z0-9._-]` characters) is supplied and `allowProfileIsolation: true` is enabled on the Host, AlongDesk creates dedicated `AppData\Roaming`, `AppData\Local`, `AppData\LocalLow`, `Temp`, and `UserProfile` folders under `%LOCALAPPDATA%\AlongDesk\profiles\<profileName>` and injects `APPDATA`, `LOCALAPPDATA`, `TEMP`/`TMP`, `ALONGDESK_PROFILE` (and optional `USERPROFILE`) into the launched process so single-account apps can run isolated side-by-side profiles. Manage profiles with `profile.list` and `profile.delete`.
 
-`executable` is an EXE path (environment variables expanded; prefer absolute paths) and `arguments` is passed verbatim to Win32 process creation without shell evaluation. Launches default to standard user privileges (`elevated: true` requests elevation) and accept per-launch `environment` overrides. Responses return `processToken`, `processId`, `processStartedAt`, `sessionId`, `state`, `exitCode`, and `accepted: true` (`applicationReady: false` indicates UI readiness must be observed separately). Cancelling before submission returns `operation_cancelled`; uncertain post-submission outcome returns `launch_unconfirmed` (inspect `application.list` before retrying).
+`executable` is an EXE path (environment variables expanded, absolute paths preferred) and `arguments` is passed verbatim to Win32 process creation without shell evaluation. External applications default to standard privileges. Pass `elevated:true` to request administrator privileges, including in `computer.act` step parameters. The bundled DemoApp requires `elevated:true`. A launch accepts per-process `environment` overrides. Responses return `processToken`, `processId`, `processStartedAt`, `sessionId`, `state`, `exitCode`, and `accepted: true` (`applicationReady: false` indicates UI readiness must be observed separately). Cancelling before submission returns `operation_cancelled`. An uncertain post-submission outcome returns `launch_unconfirmed` (inspect `application.list` before retrying).
 
 ### Cross-Session Instance Conflict and Application Management
 
@@ -262,7 +266,7 @@ Field notes:
 - `enableFrameStream` / `allowProfileIsolation`: enables WGC shared-memory streaming and `profileName` directory isolation.
 - `enableFlightRecorder` / `flightRecorderCapacity`: enables the Worker flight recorder by default with ring capacity `8..128`.
 - `enableAudioTap`: once enabled and reconnected, keeps RDP `AudioRedirectionMode=0` so `audio.sample` can capture child-session loopback audio while automatically muting `AlongDesk.exe` on the main desktop whenever `redirectAudio: false` (allowing live mute/unmute toggles thereafter without reconnecting).
-- `enableOnDemandLaunch`: `true` by default; maintains the per-user on-demand task `AlongDesk-OnDemand-<SID>` (no logon trigger) so unelevated tools calling `host.start` can wake the Host without UAC prompts; setting `false` deletes the task immediately.
+- `enableOnDemandLaunch` defaults to `true` and maintains the per-user task `AlongDesk-OnDemand-<SID>` without a logon trigger. Setting it to `false` deletes the task immediately.
 - `clearSavedPassword` (optional action flag): passing `true` deletes the user's saved DPAPI child-session credential (`session-credential.dat`).
 - `language`: `"zh-CN"` or `"en"`, updating Host UI chrome immediately without reconnecting; callers should always match stable `error.code` strings.
 - `redirectClipboard` / `redirectAudio`: both default to `false` and apply on the next connection (when `enableAudioTap` is off, changing audio requires disconnecting until `connected: false` and reconnecting; see [Usage Guide](usage.md) and [AudioRedirectionMode](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings5-audioredirectionmode)).

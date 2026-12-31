@@ -6,20 +6,20 @@ namespace AlongDesk;
 internal static class ChildSessionProcessLauncher
 {
     public static void Launch(SessionTarget target, string executablePath, string arguments,
-        string workingDirectory, bool elevated = false)
+        string workingDirectory)
     {
         target.Require();
-        InteractiveDesktopLauncher.LaunchInSession(target.Id, executablePath, arguments, workingDirectory, elevated,
+        InteractiveDesktopLauncher.LaunchInSession(target.Id, executablePath, arguments, workingDirectory,
             "Launch one target on the managed Windows desktop.");
     }
 
     // A scheduler success can mean queued, not delivered. Both helpers compete for the same
     // single-instance pipe. Only the authenticated winner can receive the request and commit.
     internal static async Task ConnectAsync(SessionTarget target, string executable, string arguments, string directory,
-        bool elevated, NamedPipeServerStream pipe, SeatCommand kind, Guid ticket, CancellationToken token)
+        NamedPipeServerStream pipe, SeatCommand kind, Guid ticket, CancellationToken token)
     {
-        var seat = elevated ? null : target.Full;
-        await DeliverAsync(() => Task.Run(() => Launch(target, executable, arguments, directory, elevated), token),
+        var seat = target.Full;
+        await DeliverAsync(() => Task.Run(() => Launch(target, executable, arguments, directory), token),
             () => pipe.WaitForConnectionAsync(token), seat == null ? null : () =>
             {
                 target.Require();

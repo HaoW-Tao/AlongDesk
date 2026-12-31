@@ -1,3 +1,4 @@
+#Requires -RunAsAdministrator
 param([Parameter(Mandatory)][string]$Package)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -20,11 +21,19 @@ foreach ($name in @('AlongDesk.exe','alongdeskctl.exe','alongdesk-worker.exe','a
     'docs/session-routes.md','docs/session-routes.zh-CN.md','HeadlessSession/README.zh-CN.md')) {
     if (!(Test-Path -LiteralPath (Join-Path $root $name))) { throw "Missing $name" }
 }
+# Elevated test runs alone cannot detect clients that fail to start from a normal IDE.
+foreach ($name in 'alongdeskctl.exe','alongdesk-mcp.exe','AlongDesk.exe','alongdesk-worker.exe') {
+    $expected = if ($name -in 'alongdeskctl.exe','alongdesk-mcp.exe') { 'asInvoker' } else { 'requireAdministrator' }
+    $image = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $root $name)))
+    if ($image -notmatch '<requestedExecutionLevel\s+level="([^"]+)"' -or $Matches[1] -ne $expected) {
+        throw "$name must request $expected."
+    }
+}
 # Check the actual shared native ABI, without starting a capture or opening an adapter.
 $preview = [Runtime.InteropServices.NativeLibrary]::Load((Join-Path $root 'AlongDesk.Preview.dll'))
 try {
     foreach ($export in 'ProbePreview','OpenViewerOnAdapter','PresentNext','CloseViewer','CaptureDesktop','CaptureDxgi','DrawBenchmark','ReadBenchmark','SyncViewer',
-        'OpenRecording','StartRecording','ReadRecording','CloseRecording') {
+        'OpenRecording','StartRecording','ReadRecording','CloseRecording','StartStandardApplication') {
         [void][Runtime.InteropServices.NativeLibrary]::GetExport($preview, $export)
     }
 } finally {
@@ -70,7 +79,7 @@ foreach ($mode in 'agent','all') {
     Write-Output "MCP $mode tools: $expected"
 }
 
-# Probe only exports and console eligibility. Never create a session or an elevated process.
+# Probe only exports and console eligibility from the administrator test runner. No login.
 $p = Start-Process -FilePath "$root/alongdesk-worker.exe" -ArgumentList '--check-full-support' -WorkingDirectory $root -WindowStyle Hidden -PassThru -Wait
 if ($p.ExitCode -notin 0,30,31,60) { throw "Full runtime probe failed: $($p.ExitCode)" }
 Write-Output "Packaged CLI and Full Worker loaded. Full export probe: $($p.ExitCode). No session created."

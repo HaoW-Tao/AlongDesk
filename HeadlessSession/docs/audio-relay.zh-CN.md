@@ -59,12 +59,14 @@ Host、Worker 和会话 0 的 Broker 使用同一构建的 `WinPcmFork.dll`。`W
 
 ## 可选的单文件入口
 
-使用单文件入口时，以 `-NativeMainAudio` 连接 Full。
-
-主桌面要持续播放本地音频，可在登录 Full **之前**，双击 `HeadlessSession\Play Audio.cmd` 选择文件，或把文件拖到该入口。也可以从普通用户的 PowerShell 运行以下命令。
+在登录 Full **之前**，双击 `HeadlessSession\Play Audio.cmd` 选择本地音频，或把文件拖到该入口。也可用 64 位 PowerShell 7 运行以下命令。如果终端尚未提权，Windows 会在播放前请求管理员授权。
 
 ```powershell
 pwsh -NoProfile -File .\HeadlessSession\Audio\Play.ps1 -Media "E:\Music\example.flac"
 ```
 
-需要可通过 PATH 找到的 64 位 Windows FFplay，构建需包含 LADSPA。发行包不附带 FFplay。可用 `-FFplay` 指定 ffplay.exe 的绝对路径，用 `-Log` 指定尚不存在的日志文件。默认日志在临时目录，文件名为 `AlongDesk-Render-<随机标识>.log`。同名附加 `.err` 记录错误。用户端播放时不要以管理员运行。Windows 会请求提升权限，以创建本次播放用的临时任务。等声音开始后再登录 Full。播放完成会注销临时任务并清理接收端文件。
+请使用可信的 64 位 Windows FFplay，构建需包含 LADSPA。可用 `-FFplay` 指定 ffplay.exe 的绝对路径，也可通过 PATH 查找。发行包不附带 FFplay。AlongDesk 播放器以管理员权限运行，外部 FFplay 仍使用普通权限。用 `-Log` 可指定尚不存在的日志文件。默认日志在临时目录，文件名为 `AlongDesk-Render-<随机标识>.log`。同名附加 `.err` 记录错误。
+
+启动器为同一管理员账户创建一个临时的非交互式 S4U 计划任务，使用最高权限运行。此任务不保存密码，仅在会话 0 运行音频接收端。FFplay 和媒体路径留在主桌面。该账户需要批处理登录权限。播放结束后，启动器会注销任务并清理临时程序。
+
+听到声音后，再用 `-NativeMainAudio` 登录 Full。这个独立播放器与 Full 默认音频路由分开运行。

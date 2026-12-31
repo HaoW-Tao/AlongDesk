@@ -91,7 +91,7 @@ try
         await Result("worker.resume");
         Pass("Host input-method list/set and pause gate; no default-profile write");
     }
-    var launch = await Result("process.launch", new { executable = fixture, arguments = CommandLine.Quote(evidence) + " " + parent, elevated = false,
+    var launch = await Result("process.launch", new { executable = fixture, arguments = CommandLine.Quote(evidence) + " " + parent, elevated = true,
         environment = new Dictionary<string, string> { ["ALONGDESK_TEST_MICROSOFT_IME"] = args.Contains("--ime-microsoft-session") ? "session" : args.Contains("--ime-microsoft") ? "1" : "0" } });
     fixtureIdentity = new(launch.GetProperty("processId").GetInt32(), launch.GetProperty("processStartedAt").GetInt64(), child);
     var windows = await Result("window.wait", new { processId = fixtureIdentity.ProcessId, timeoutSeconds = 15 });

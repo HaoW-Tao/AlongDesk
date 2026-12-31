@@ -32,7 +32,7 @@ Host 接口见[命令行与 JSON 接口](interfaces.zh-CN.md)。保存剪贴板�
 
 1. 查询 `session.status`，获取本次 `instanceId`、`hostSessionId`、`childSessionId`，确认 `ready: true`。
 2. 生成 32 位无分隔符 GUID 作为 `workerId`，通道名固定为 `alongdesk-<workerId>`（`Protocol.WorkerChannelPrefix`）。
-3. 通过 Host `process.launch` 在子会话启动 `alongdesk-worker.exe`：
+3. 调用 Host `process.launch` 时传入 `elevated:true`，在子会话中使用以下命令行启动 `alongdesk-worker.exe`。
 
 ~~~text
 alongdesk-worker.exe --host-session <main> --session <child> --instance <instanceId> --channel alongdesk-<workerId> --owner-process <客户端PID> --owner-started <客户端启动UTC ticks> [--allow-exe <EXE绝对路径> | --allow-any-exe] [--default-transport sendInput|rdp] [--flight-recorder] [--flight-recorder-capacity 8..128]
@@ -62,7 +62,7 @@ alongdesk-worker.exe --host-session <main> --session <child> --instance <instanc
 
 5. 基本调用顺序：列窗或等待窗口 → `window.select` → `window.capture` → 使用当次 `captureId` 输入 → 再次观察确认结果。
 
-Host、Worker 与客户端须使用同一版本构建。应用由 Host 启动，默认普通权限，显式传 `elevated: true` 请求管理员权限；Worker 校验 allowlist 并仅查询自身启动所得 `processToken`。
+Host、Worker 与客户端须使用同一版本构建。Host 和 Worker 以管理员身份运行，CLI（含 `worker.bridge`）和 MCP 服务继承调用方权限。`process.launch` 默认以普通权限启动外部应用，传 `elevated:true` 请求管理员权限。随包 DemoApp 必须传 `elevated:true`。Worker 校验 allowlist 并仅查询自身启动所得 `processToken`。
 
 ## Worker 方法一览
 

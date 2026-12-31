@@ -4,7 +4,7 @@
 
 ## Responsibilities
 
-Host calls `FullHost.dll` through `RunDesktopInDirectory`. The restricted `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` holds native files, the Worker path and `broker.json`. The temporary Broker launches `alongdesk-worker.exe --full-seat` on the new default desktop. The handshake binds pipe PIDs, session ID and logon time. Seat handles display, mixing, manual input and acknowledged Worker batches with separate held-key states. Preview uses a separate Worker channel.
+Host calls `FullHost.dll` through `RunDesktopInDirectory`. The restricted `%ProgramData%\AlongDesk\FullRuns\Full-<guid>` holds native files, the Worker path and `broker.json`. The temporary Broker starts `alongdesk-worker.exe --full-seat` as administrator on the child session's default desktop. Seat can launch AlongDesk helpers in that session with the same privileges if Task Scheduler fails to start them. The handshake binds pipe PIDs, session ID and logon time. Seat handles display, mixing, manual input and acknowledged Worker batches with separate held-key states. Preview uses a separate Worker channel.
 
 Host and Worker load `WinPcmFork.dll` from `HeadlessSession/out/Audio`. AlongDesk also stages that DLL, `WinPcmForkSetup.exe` and `WinPcmForkEffect.dll` beside the Broker in the protected run directory. The Broker owns the Session 0 receiver. The Host polls `WPF_GetStatus` once per second after attachment, even when mixer levels stay constant. `session.status.fullAudioRebindRequired` reflects the current binding. The Host checks sign-out and WTS stations before passing approved dependents to WinPcmFork recovery.
 

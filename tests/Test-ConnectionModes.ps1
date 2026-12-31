@@ -1,3 +1,4 @@
+#Requires -RunAsAdministrator
 # Only use in-memory fakes; never launch a client, change Windows or contact a server.
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/Import-ConnectionFixtures.ps1"

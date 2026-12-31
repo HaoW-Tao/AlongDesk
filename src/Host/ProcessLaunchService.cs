@@ -32,7 +32,7 @@ internal sealed class ProcessLaunchService : IDisposable
             if (!File.Exists(helper)) throw new FileNotFoundException("Keep alongdesk-worker.exe beside AlongDesk.exe.", helper);
             if (target.Id != request.SessionId) throw SessionCoordinator.Changed();
             await ChildSessionProcessLauncher.ConnectAsync(target, helper, $"--launch-helper {name} {request.SessionId}",
-                AppContext.BaseDirectory, elevated, pipe, SeatCommand.Launch, Guid.ParseExact(name[^32..], "N"), limit.Token).ConfigureAwait(false);
+                AppContext.BaseDirectory, pipe, SeatCommand.Launch, Guid.ParseExact(name[^32..], "N"), limit.Token).ConfigureAwait(false);
             if (!GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session) || session != request.SessionId)
                 throw new ApiException("wrong_session", "Launch helper connected from a different session.");
             return await CompleteHandshakeAsync(request with { RequireElevation = elevated }, pipe, limit.Token, timeout.Token, target).ConfigureAwait(false);
@@ -46,7 +46,7 @@ internal sealed class ProcessLaunchService : IDisposable
         PipeSecurity security = new();
         security.SetAccessRuleProtection(true, false);
         security.AddAccessRule(new PipeAccessRule(owner.User!, PipeAccessRights.FullControl, AccessControlType.Allow));
-        // Explicit account ACL permits the same user's non-elevated helper, unlike CurrentUserOnly.
+        // Keep this pipe scoped to the same account across the two logins.
         return NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, security);
     }

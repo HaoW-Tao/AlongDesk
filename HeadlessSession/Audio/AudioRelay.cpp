@@ -1,6 +1,8 @@
 // User-mode player host + session-0 renderer. Only the user host starts a player.
 // The renderer accepts fixed-size stereo blocks, never executable paths or commands.
 #include "SourceRing.hpp"
+#include "../../native/StandardApplication.h"
+#pragma comment(lib, "user32.lib")
 #include <map>
 #include <mutex>
 #include "FullMute.hpp"
@@ -83,9 +85,18 @@ struct Pipe : Handle {
     static std::wstring name(PCWSTR key) { return std::wstring(LR"(\\.\pipe\AlongDeskRender-)") + key; }
     void serve(PCWSTR key) {
         auto path = name(key);
+        // The S4U task uses the same account in Session 0. Only a high-integrity
+        // client with that SID can open the duplex pipe for writing.
+        SE_TOKEN_USER user{};
+        DWORD bytes = 0;
+        win(GetTokenInformation(GetCurrentProcessToken(), TokenUser, &user, sizeof(user), &bytes));
+        LPWSTR sid = nullptr;
+        win(ConvertSidToStringSidW(user.User.Sid, &sid));
+        auto acl = std::wstring(L"D:P(A;;GA;;;") + sid + L")S:(ML;;NW;;;HI)";
+        LocalFree(sid);
         PSECURITY_DESCRIPTOR descriptor = nullptr;
         win(ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;;GA;;;OW)(A;;GA;;;LS)", SDDL_REVISION_1, &descriptor, nullptr));
+            acl.c_str(), SDDL_REVISION_1, &descriptor, nullptr));
         SECURITY_ATTRIBUTES sa{sizeof(sa), descriptor, FALSE};
         h = CreateNamedPipeW(path.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
@@ -93,7 +104,7 @@ struct Pipe : Handle {
         DWORD error = GetLastError();
         LocalFree(descriptor);
         if (h == INVALID_HANDLE_VALUE) throw HRESULT_FROM_WIN32(error);
-        puts("waiting for LocalService"); fflush(stdout);
+        puts("waiting for renderer"); fflush(stdout);
         transfer([&](OVERLAPPED* op, DWORD*) {return ConnectNamedPipe(h, op);}, 0, 45000, true);
         ULONG peer = MAXDWORD;
         win(GetNamedPipeClientSessionId(h, &peer));
@@ -311,8 +322,12 @@ struct Player : Handle {
         win(SetEnvironmentVariableW(L"SDL_AUDIODRIVER", L"wasapi"));
         STARTUPINFOW info{sizeof(info)};
         PROCESS_INFORMATION proc{};
-        win(CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-                           nullptr, cwd.c_str(), &info, &proc));
+        auto environment = GetEnvironmentStringsW();
+        win(environment != nullptr);
+        DWORD result = startStandardApplication(exe, cmd.data(), cwd.c_str(), environment,
+            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, info, proc);
+        FreeEnvironmentStringsW(environment);
+        check(HRESULT_FROM_WIN32(result));
         CloseHandle(proc.hThread);
         h = proc.hProcess;
         pid = proc.dwProcessId;

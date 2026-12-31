@@ -14,7 +14,8 @@ internal sealed partial class ComputerSession
             case "window.select": p.Only("windowId"); p.Id("windowId"); break;
             case "window.set": p.Only("state", "bounds"); break;
             case "process.launch":
-                p.Only("executable", "arguments", "workingDirectory", "profileName", "profileRedirectTemp", "redirectUserProfile", "allowExistingInstance", "captureOutput", "waitSeconds", "environment");
+                p.Only("executable", "arguments", "workingDirectory", "profileName", "profileRedirectTemp", "redirectUserProfile", "elevated", "allowExistingInstance", "captureOutput", "waitSeconds", "environment");
+                _ = p.Bool("elevated");
                 Executable(p.Text("executable"));
                 if (p.Int("waitSeconds") is < 1 or > 45)
                     throw new ArgumentException("waitSeconds must be 1..45.");

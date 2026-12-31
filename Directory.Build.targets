@@ -1,0 +1,14 @@
+<Project>
+  <!-- CLI and MCP must inherit their caller's token for redirected stdio. -->
+  <Choose>
+    <When Condition="('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe')
+                     And '$(AlongDeskSharedRole)' != 'Cli' And '$(AlongDeskSharedRole)' != 'Mcp'">
+      <PropertyGroup>
+        <ApplicationManifest>$(MSBuildThisFileDirectory)src\Host\app.manifest</ApplicationManifest>
+      </PropertyGroup>
+      <ItemGroup>
+        <Compile Include="$(MSBuildThisFileDirectory)src\Administrator.cs" Link="Administrator.cs" />
+      </ItemGroup>
+    </When>
+  </Choose>
+</Project>

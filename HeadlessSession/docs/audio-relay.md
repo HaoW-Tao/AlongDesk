@@ -59,10 +59,14 @@ After routing stops the Host [checks console output](../README.md#main-desktop-a
 
 ## Optional single-file launcher
 
-For the separate single-file route, use `-NativeMainAudio` and open `HeadlessSession\Play Audio.cmd` **before signing in to Full**. Pick a file, drag it to that launcher, or run this command in a normal user shell.
+For single-file playback, open `HeadlessSession\Play Audio.cmd` **before signing in to Full**. Pick a file, drag it to the launcher or run the command below. Use 64-bit PowerShell 7. If the shell is not elevated, Windows asks for administrator approval before playback.
 
 ```powershell
 pwsh -NoProfile -File .\HeadlessSession\Audio\Play.ps1 -Media "E:\Music\example.flac"
 ```
 
-Use a 64-bit Windows FFplay build with LADSPA support on PATH. FFplay is external. Specify its full executable path with `-FFplay` and an unused log path with `-Log`. Default logging uses `AlongDesk-Render-<random id>.log` in the temporary directory with a separate `.err` suffix for errors. Start as a standard user. Windows prompts for elevation to create a temporary playback task. Wait until playback starts before signing in. On completion the launcher unregisters the task and removes its staged executable.
+Use a trusted 64-bit Windows FFplay build with LADSPA support. Supply its full path with `-FFplay` or put it on PATH. The AlongDesk player runs as administrator and starts the external FFplay process with standard user privileges. Choose an unused log path with `-Log`. By default, logs go to `AlongDesk-Render-<random id>.log` in the temporary directory with a separate `.err` file for errors.
+
+The launcher runs a temporary non-interactive S4U task under the same administrator account at the highest run level. The task stores no password and runs only the renderer in Session 0. FFplay and the media path stay on the console. Playback requires permission to run scheduled batch jobs. The launcher removes the task and its temporary executable when playback ends.
+
+Wait until you hear playback, then start Full with `-NativeMainAudio`. This standalone player operates independently of the default Full audio router.

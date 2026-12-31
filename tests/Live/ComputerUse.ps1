@@ -1,3 +1,4 @@
+#Requires -RunAsAdministrator
 # Opt-in integration check. A prepared, idle Host must already be connected to an interactive child.
 param([Parameter(Mandatory)][string]$Package, [switch]$Run)
 $ErrorActionPreference = 'Stop'
@@ -24,7 +25,7 @@ function Invoke-DemoAction([string]$Name, [hashtable]$Arguments, [hashtable]$Aft
     return $result
 }
 function Select-DemoWindow([string]$Caption, [string]$Arguments, [hashtable]$View) {
-    $launch = Invoke-DemoAction 'process.launch' @{ executable=$demo; arguments=$Arguments; allowExistingInstance=$true } @{
+    $launch = Invoke-DemoAction 'process.launch' @{ executable=$demo; arguments=$Arguments; elevated=$true; allowExistingInstance=$true } @{
         scope='windows'; titleContains=$Caption
         wait=@{ method='window.wait'; params=@{titleContains=$Caption;timeoutSeconds=10} }
     }
